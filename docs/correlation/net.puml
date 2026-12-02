@@ -1,0 +1,39 @@
+@startuml
+title net：内核创建 socket → 发送 / 状态跃迁；控制面规则变更
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "内核线程\n(NFS/CIFS/iSCSI/writeback)" as K
+participant "sock_create_kern\nenter / exit 配对" as C
+participant "令牌分配器" as A
+participant "hng_net_sock\nkey=skc_cookie 或 sk*" as M
+participant "sock_sendmsg /\ninet_sock_set_state 探针" as X
+participant "用户进程（nft / iptables）" as U1
+participant "sys_enter_sendmsg /\nsys_enter_setsockopt 探针" as U2
+participant "事件流" as E
+
+== 内核创建 socket ==
+K -> C : sock_create_kern(family, type, protocol, &res)
+C -> C : enter 侧记下 res 指针（只能从 enter 取）
+C -> A : exit 侧取 socket 令牌
+A --> C : id（cookie 可用时直接用 cookie，0 才分配）
+C -> M : 写 {id, creator_pid/start, sk_uid, born_ns}
+C -> E : SOCKET_CREATE 事件（corr.kind=SOCKET）
+
+== 内核发送 ==
+K -> X : sock_sendmsg(sock, msg)
+X -> M : 按 cookie/sk 查
+M --> X : {id, creator}
+X -> E : KERNEL_SEND 事件（五元组 + count + addr_known）
+
+== 状态跃迁（连接建立/关闭） ==
+K -> X : inet_sock_set_state(sk, old, new)
+X -> M : 按 cookie/sk 查（未命中仍提交，corr_orphan++）
+X -> E : 状态跃迁事件（旧/新状态 + 五元组）
+
+== 控制面规则变更（不 kprobe static 函数） ==
+U1 -> U2 : sendmsg(NETLINK_NETFILTER) 或 setsockopt(IPT_SO_SET_REPLACE)
+U2 -> U2 : 校验 fd 的 skc_family/sk_protocol（或 level/optname）
+U2 -> E : CTRL_CHANGE 事件（nlmsg_type / optname，不含报文内容）
+@enduml

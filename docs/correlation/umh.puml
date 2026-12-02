@@ -1,0 +1,41 @@
+@startuml
+title usermodehelper：内核要求执行 → 子进程出生 → exec 落地（三段链）
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "发起者\n(kworker / 任意任务)" as P
+participant "call_usermodehelper_exec 探针" as R
+participant "令牌分配器" as A
+participant "hng_umh_req\nkey=subprocess_info*" as M1
+participant "子任务\n(kernel_thread 入口)" as CH
+participant "call_usermodehelper_exec_async 探针" as B
+participant "hng_umh_child\nkey=child pid" as M2
+participant "sched_process_exec 探针" as X
+participant "事件流" as U
+
+== ① 内核请求执行 ==
+P -> R : call_usermodehelper_exec(sub_info, wait)
+R -> A : 取一个 id
+A --> R : id（链的起点）
+R -> M1 : 写 {id, 发起者, path_hash, wait, ts}
+R -> U : UMH_REQUEST 事件（主体=发起者）
+
+== ② 子进程出生（子任务自己的上下文） ==
+CH -> B : call_usermodehelper_exec_async(sub_info)
+B -> M1 : 按 sub_info 查
+M1 --> B : {id, 发起者, path_hash}
+B -> M2 : 写 child_pid → {id, path_hash, ts}
+
+== ③ exec 落地 ==
+CH -> X : kernel_execve() → sched_process_exec(pid, old_pid, filename)
+X -> M2 : 按 pid 查
+alt 命中
+  M2 --> X : {id, path_hash}
+  X -> M2 : 删除
+  X -> U : UMH_EXEC 事件（match_kind=0，主体=新用户进程）
+else 未命中
+  X -> X : 时间窗 + path_hash 软匹配（match_kind=1）或 corr_orphan++
+  X -> U : UMH_EXEC 事件（仍提交，低频路径允许无发起者）
+end
+@enduml

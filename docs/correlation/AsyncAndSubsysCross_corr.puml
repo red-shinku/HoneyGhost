@@ -2,9 +2,9 @@
 title 异步工作 / 跨子系统事件关联 —— 架构总图
 
 skinparam packageStyle rectangle
-skinparam defaultTextAlignment center
 skinparam componentStyle rectangle
 skinparam shadowing false
+skinparam defaultTextAlignment center
 skinparam rectangle {
   BackgroundColor #FDFDFD
   BorderColor #4B5563
@@ -14,122 +14,93 @@ skinparam database {
   BorderColor #4B5563
 }
 
-' ============================================================
-' 内核侧：一对象 = 一 ringbuf = 一 TYPE = 一条采集线
-' ============================================================
-package "内核：每个 TYPE 一个 BPF 对象 / 一个 ringbuf / 一条采集线" as KERNEL {
+package "内核 · 一对象 / 一 ringbuf / 一 TYPE / 一条采集线" as KERNEL {
 
-  rectangle "令牌分配器（每对象一份）\nBPF_MAP_TYPE_PERCPU_ARRAY(1, u64)\nid = epoch(8) | cpu(8) | seq(48)\n链的起点分配一次，后续各跳只读" as ALLOC
+  rectangle "hng_corr_alloc（每对象一份）\nid = epoch8 | cpu8 | seq48" as ALLOC
 
   package "workqueue.bpf.c   TYPE=workqueue" as WQ {
-    component "入队探针\nqueue_work_on\nqueue_delayed_work_on\nworkqueue_queue_work" as WQ_IN
-    database "hng_wq_pending\nkey = work_struct*" as WQ_P
-    database "hng_wq_timer\nkey = timer*" as WQ_T
-    database "hng_wq_running\nkey = tid" as WQ_R
-    component "执行探针\nexecute_start / execute_end" as WQ_EX
+    component "入队探针" as WQ_IN
+    database "hng_wq_pending\nkey=work*" as WQ_P
+    database "hng_wq_timer\nkey=timer*" as WQ_T
+    database "hng_wq_running\nkey=tid" as WQ_R
+    component "执行探针" as WQ_EX
   }
 
   package "io_uring.bpf.c   TYPE=io_uring" as IO {
-    component "ring / 提交探针\ncreate / register / submit_req" as IO_IN
-    database "hng_iou_ring\nkey = io_ring_ctx*" as IO_RM
-    database "hng_iou_req\nkey = io_kiocb*" as IO_QM
-    component "异步 / 完成探针\nqueue_async_work / complete / req_failed" as IO_EX
+    component "create / register / submit 探针" as IO_IN
+    database "hng_iou_ring\nkey=ctx*" as IO_RM
+    database "hng_iou_req\nkey=io_kiocb*" as IO_QM
+    component "async / complete 探针" as IO_EX
   }
 
   package "net.bpf.c   TYPE=net" as NET {
-    component "创建探针\nsock_create_kern（enter/exit 配对）" as NET_IN
-    database "hng_net_sock\nkey = skc_cookie 或 sk*" as NET_M
-    component "发送 / 状态跃迁探针\nsock_sendmsg / inet_sock_set_state" as NET_EX
+    component "sock_create_kern 探针" as NET_IN
+    database "hng_net_sock\nkey=cookie|sk*" as NET_M
+    component "sendmsg / set_state 探针" as NET_EX
   }
 
   package "umh.bpf.c   TYPE=umh" as UMH {
-    component "请求探针\ncall_usermodehelper_exec" as UMH_IN
-    database "hng_umh_req\nkey = subprocess_info*" as UMH_M1
-    database "hng_umh_child\nkey = child pid" as UMH_M2
-    component "出生探针\ncall_usermodehelper_exec_async" as UMH_C
-    component "落地探针\nsched_process_exec" as UMH_EX
+    component "exec 请求探针" as UMH_IN
+    database "hng_umh_req\nkey=subprocess_info*" as UMH_M1
+    database "hng_umh_child\nkey=child pid" as UMH_M2
+    component "exec_async 探针" as UMH_C
+    component "sched_process_exec 探针" as UMH_EX
   }
 
   package "kthread.bpf.c   TYPE=kthread" as KT {
-    component "诞生 / 退出 / 改名探针\nwake_up_new_task / sched_process_exit / task_rename" as KT_IN
-    note right of KT_IN
-      无关联表：创建者直接来自
-      wake_up_new_task 的 current，
-      写进 corr.initiator_*
-    end note
+    component "birth / rename / exit 探针" as KT_IN
   }
 
-  rectangle "struct event_corr {\n  u64 id;  u32 kind;\n  u32 initiator_pid;\n  u64 initiator_start_time;\n}\n嵌在 <type>_event_head 里，随每条事件下发" as CORR
-
-  rectangle "各对象自己的 ringbuf\n（一对象一个，不共享）" as RB
+  rectangle "struct event_corr {\n  u64 id;  u32 kind;\n  u32 initiator_pid;\n  u64 initiator_start_time;\n}" as CORR
+  rectangle "corr_entry\nid / submit_ts / initiator_* / op_tag / generation" as ENTRY
+  rectangle "各对象自有 ringbuf" as RB
 }
 
-' ============================================================
-' 关联表内部结构（以 workqueue 为例）
-' ============================================================
-rectangle "corr_entry（表项）\nid / submit_ts / initiator_* / op_tag / generation" as ENTRY
-
-' ============================================================
-' 用户态：现有事件链 + 关联的三种呈现
-' ============================================================
-package "HoneyGhost 用户态" as USER {
-  rectangle "Collector\n每线一个 reader（精确长度校验）" as COL
+package "用户态" as USER {
+  rectangle "Collector\n每线一个 reader" as COL
   rectangle "Semantic\n每 TYPE 一个 transform_one" as SEM
-  rectangle "RuntimeEngine\n每 TYPE 一个 handler + AttributionService" as ENG
-  rectangle "订阅流 / CLI\nORIGIN 列、JSON、落盘 -w" as CLI
-  rectangle "关联索引 (kind, id) → 事件集\nhghost chain —— 规划中（P4）" as IDX
+  rectangle "RuntimeEngine\n每 TYPE 一个 handler" as ENG
+  rectangle "CLI / 订阅流\nORIGIN 列、JSON、-w 落盘" as CLI
+  rectangle "chain 索引 (kind,id)\nP4" as IDX
 }
 
-' ============================================================
-' 关系
-' ============================================================
-ALLOC ..> WQ_IN : 入队时分配 id
-ALLOC ..> IO_IN : 建 ring / 提交时分配 id
-ALLOC ..> NET_IN : 建立 socket 时分配 id
-ALLOC ..> UMH_IN : 请求时分配 id
-ALLOC ..> KT_IN : 诞生时分配 id
+ALLOC ..> WQ_IN
+ALLOC ..> IO_IN
+ALLOC ..> NET_IN
+ALLOC ..> UMH_IN
+ALLOC ..> KT_IN
 
-WQ_IN --> WQ_P : 写 {id, 发起者, 时刻}
-WQ_IN --> WQ_T : delayed_work 先按 timer* 入表
-WQ_T --> WQ_P : 到期入队时跳链认领
-WQ_P --> WQ_EX : 开始执行时读取并迁移
-WQ_EX --> WQ_R : pending → running[tid]
-WQ_R --> WQ_EX : 结束时读取并删除
+WQ_IN --> WQ_P : 写 {id, initiator}
+WQ_IN --> WQ_T : delayed_work
+WQ_T --> WQ_P : 到期认领
+WQ_P --> WQ_EX : 读 {id, initiator}
+WQ_EX --> WQ_R : 迁移
+WQ_R --> WQ_EX : end 读
 
-IO_IN --> IO_RM : ring 身份令牌
-IO_IN --> IO_QM : 写 {id, 发起者, opcode}
-IO_QM --> IO_EX : 异步/完成时读取并删除
+IO_IN --> IO_RM
+IO_IN --> IO_QM
+IO_QM --> IO_EX : 读
 
-NET_IN --> NET_M : 写 {id, 创建者}
-NET_M --> NET_EX : 发送/跃迁时读取
+NET_IN --> NET_M
+NET_M --> NET_EX : 读
 
-UMH_IN --> UMH_M1 : 写 {id, 发起者, path_hash}
-UMH_M1 --> UMH_C : 子任务上下文读取
-UMH_C --> UMH_M2 : 写 child_pid → id
-UMH_M2 --> UMH_EX : exec 落地时读取并删除
+UMH_IN --> UMH_M1
+UMH_M1 --> UMH_C : 读
+UMH_C --> UMH_M2
+UMH_M2 --> UMH_EX : 读
 
-WQ_P ..> ENTRY : 表项结构
-WQ_EX ..> CORR : 填 event_corr
+WQ_P ..> ENTRY
+WQ_EX ..> CORR
 IO_EX ..> CORR
 NET_EX ..> CORR
 UMH_EX ..> CORR
 KT_IN ..> CORR
 
-CORR --> RB : 随记录提交
+CORR --> RB
 RB --> COL
 COL --> SEM
 SEM --> ENG
 ENG --> CLI
-ENG ..> IDX : 事件同时进入索引（规划）
-IDX ..> CLI : chain 视图（规划）
-
-note bottom of CORR
-  join 键 = (kind, id)：
-  同一 (kind, id) 的多条事件 = 一条链
-  id 全局唯一由分配器保证
-end note
-
-note "跨子系统相遇 = 令牌相遇：不共享表、不共享 id 空间语义\n表只做「本机指针 → 发起者身份」的翻译" as N_CROSS
-N_CROSS .. WQ_IN
+ENG ..> IDX
 
 @enduml

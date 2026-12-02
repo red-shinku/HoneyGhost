@@ -1,0 +1,68 @@
+@startuml
+title workqueue：入队 → 执行 → 结束（三段链）
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "发起者任务\n(用户进程 / kworker / ksoftirqd)" as P
+participant "入队探针\nqueue_work_on\nqueue_delayed_work_on" as Q
+participant "闸门\nhng_wq_admit" as G
+participant "令牌分配器\nepoch|cpu|seq" as A
+participant "hng_wq_pending\nkey=work*" as M
+participant "hng_wq_timer\nkey=timer*" as T
+participant "workqueue_queue_work\n(tracepoint)" as TQ
+participant "kworker" as K
+participant "execute_start 探针" as X
+participant "hng_wq_running\nkey=tid" as R
+participant "execute_end 探针" as E
+participant "事件流" as U
+
+== 入队 ==
+P -> Q : queue_work(work) / queue_delayed_work(dwork, delay)
+Q -> G : 三条入表判据（任一命中即放行）
+alt 未放行
+  G --> Q : 0
+  Q --> U : （无事件，只计数）
+else 放行
+  G -> A : 取一个 id
+  A --> G : id（链的起点，只生成这一次）
+  alt delay == 0（或无定时器）
+    Q -> M : 写 {id, 发起者身份, 时刻, func, wq_name}
+  else delay > 0
+    Q -> T : 按 &dwork->timer 写 {id, 发起者, expect_work=&dwork->work}
+  end
+  Q -> U : ENQUEUE 事件 + event_corr{id, kind=WORK_ITEM, initiator}
+end
+
+== 延迟工作：定时器回调入队（跳链） ==
+K -> TQ : workqueue_queue_work(work)
+TQ -> M : 先按 work* 查
+alt pending 未命中 且 in_softirq()
+  TQ -> T : 按 work + offsetof(delayed_work, timer) 反推 timer* 查
+  alt expect_work == work（认领成功）
+    T -> M : 提升为 pending 条目（继承 id 与发起者）
+    TQ -> T : 删除 timer 条目
+  else 认领失败
+    TQ -> TQ : chain_reject++
+  end
+end
+
+== 执行 ==
+K -> X : execute_start(work)
+X -> M : 按 work* 查
+alt 命中且校验通过（func 一致、未过期）
+  M --> X : {id, 发起者身份, 时刻}
+  X -> M : 删除 pending
+  X -> R : 写 running[tid] = {id, 发起者, start_ts, func}
+  X -> U : EXECUTE_START 事件 + 同一个 event_corr.id
+else 未命中
+  X -> X : 未提交（闸门语义）或 corr_stale++ / func_mismatch++
+end
+
+== 结束 ==
+K -> E : execute_end(work)
+E -> R : 按 tid 查
+R --> E : {id, 发起者, start_ts}
+E -> R : 删除 running[tid]
+E -> U : EXECUTE_END 事件（同一 id + 延迟）
+@enduml

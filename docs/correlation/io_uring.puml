@@ -1,0 +1,50 @@
+@startuml
+title io_uring：建 ring → 注册 → 提交 → 异步执行 → 完成
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "用户进程（ring 属主）" as P
+participant "create / register 探针" as C
+participant "令牌分配器" as A
+participant "hng_iou_ring\nkey=ctx*" as RM
+participant "submit_req 探针" as S
+participant "hng_iou_req\nkey=io_kiocb*" as QM
+participant "io-wq worker\n(iou-wrk-*, 共享 tgid)" as W
+participant "SQPOLL 线程\n(iou-sqp-*)" as SQ
+participant "queue_async_work /\ncomplete / req_failed 探针" as X
+participant "事件流" as U
+
+== 建 ring ==
+P -> C : io_uring_setup()
+C -> A : 取 ring 令牌
+A --> C : ring_token
+C -> RM : 写 {ring_token, 属主, flags(SQPOLL/IOPOLL), sq_thread_pid}
+C -> U : RING_CREATE 事件（corr.id = ring_token, kind=IO_URING_RING）
+
+== 注册（security 关注点） ==
+P -> C : io_uring_register(opcode, nr_args)
+C -> U : REGISTER 事件（personality / 固定文件 / 缓冲区）
+
+== 提交 ==
+P -> S : io_uring_enter(submit=N)
+S -> A : 取请求令牌
+A --> S : req_token（链的起点，只生成一次）
+S -> QM : 写 {req_token, 发起者, submit_ts, opcode}
+S -> U : SUBMIT 事件（corr.id = req_token, kind=IO_URING_REQ）
+
+== 异步执行 ==
+alt 走 io-wq
+  W -> X : queue_async_work / complete(req)
+  X -> QM : 按 req* 查
+  QM --> X : {req_token, 发起者}
+  X -> U : ASYNC/COMPLETE 事件
+else 走 SQPOLL 线程
+  SQ -> X : complete(req)
+  X -> QM : 按 req* 查
+  QM --> X : {req_token, 发起者}
+  X -> U : COMPLETE 事件（task_kind=TASK_KTHREAD, roleID=0, origin=属主）
+end
+X -> QM : 终态删除（complete / req_failed）
+X -> U : 失败时额外发 REQ_FAILED（越权/非法 opcode）
+@enduml
