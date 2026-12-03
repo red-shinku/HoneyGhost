@@ -22,7 +22,7 @@
 #include "agent/runtime_engine/include/runtime_event_sink.hpp"
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <poll.h>
 #include <sys/types.h>

@@ -13,7 +13,7 @@
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/semantic/include/semantic_factory.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <poll.h>
 #include <sys/types.h>

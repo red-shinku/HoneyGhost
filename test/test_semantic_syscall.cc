@@ -13,7 +13,7 @@
 
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/utf8_sanitize.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <fcntl.h>
 #include <netinet/in.h>

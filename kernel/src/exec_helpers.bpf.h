@@ -1,7 +1,7 @@
 #ifndef HNG_EXEC_HELPERS_BPF_H_
 #define HNG_EXEC_HELPERS_BPF_H_
 
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <bpf/bpf_helpers.h>
 

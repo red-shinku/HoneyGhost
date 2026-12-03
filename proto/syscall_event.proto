@@ -5,8 +5,8 @@ package hng;
 // ============================================================
 // 系统调用语义事件载荷
 //
-// 九个消息与 kernel/include/syscall_event_type.h 中 union 的九种事件一一对应，
-// 字段参照 eBPF 侧原始结构（syscall_event_type.h）重新定义：内容相似但不复用，
+// 九个消息与 kernel/include/syscall_event.h 中 union 的九种事件一一对应，
+// 字段参照 eBPF 侧原始结构（syscall_event.h）重新定义：内容相似但不复用，
 // 不组合任何内核侧数据结构，由语义化模块填充后推向下游。
 // ============================================================
 
@@ -42,7 +42,7 @@ message exec_semantic_data
     string invoked           = 6;
     // 事件时刻进程镜像的真实绝对路径，供取证；不做实例语义化
     string image             = 7;
-    // image 的解析状态位，取值与 kernel/include/syscall_event_type.h 的
+    // image 的解析状态位，取值与 kernel/include/syscall_event.h 的
     // enum path_flag 一致：bit0 路径被截断，bit1 无法解析
     uint32 image_flags       = 8;
     string argv2             = 9;   // argv[2]；参数不足时为空
@@ -91,7 +91,7 @@ message namespace_semantic_data
     string source       = 6;
     // mount 的挂载点、umount2/chroot 的路径
     string target       = 7;
-    // 两条路径的解析状态位，取值与 kernel/include/syscall_event_type.h 的
+    // 两条路径的解析状态位，取值与 kernel/include/syscall_event.h 的
     // enum path_flag 一致
     uint32 source_flags = 8;
     uint32 target_flags = 9;
@@ -112,7 +112,7 @@ message file_syscall_semantic_data
     string path1        = 5;
     // 第二路径：rename 的目标、link 的新名；无第二路径时为空
     string path2        = 6;
-    // 两条路径的解析状态位，取值与 kernel/include/syscall_event_type.h 的
+    // 两条路径的解析状态位，取值与 kernel/include/syscall_event.h 的
     // enum path_flag 一致：bit0 路径被截断，bit1 无法解析为绝对路径（此时
     // 该路径承载的是用户给出的原始串）
     uint32 path1_flags  = 7;
@@ -142,7 +142,7 @@ message memory_semantic_data
     bool anonymous      = 8;  // MAP_ANONYMOUS：匿名内存
     bool wx             = 9;  // prot 同时含 PROT_WRITE 与 PROT_EXEC
     // mmap 的源文件绝对路径；匿名映射或解析失败时为空。解析状态位取值与
-    // kernel/include/syscall_event_type.h 的 enum path_flag 一致
+    // kernel/include/syscall_event.h 的 enum path_flag 一致
     string path         = 10;
     uint32 path_flags   = 11;
 }

@@ -2,7 +2,7 @@
 #define HNG_SOCKET_HELPERS_BPF_H_
 
 #include "kernel/include/path_resolver.bpf.h"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 #include "kernel/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>

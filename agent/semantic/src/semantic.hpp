@@ -6,7 +6,7 @@
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/event_loop.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <atomic>
 #include <cstddef>

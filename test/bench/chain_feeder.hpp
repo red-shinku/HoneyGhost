@@ -10,7 +10,7 @@
 
 #include "agent/collector/src/collector.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 #include "test/bench/bench_trace.hpp"
 #include "test/bench/support.hpp"
 

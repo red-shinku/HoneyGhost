@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 #include "agent/event_data/include/event_type.hpp"
-#include "kernel/include/syscall_event_head.h"
+#include "kernel/include/syscall_event.h"
 
 namespace hng {
 

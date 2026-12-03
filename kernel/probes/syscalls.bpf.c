@@ -12,7 +12,8 @@
  */
 
 #include "kernel/include/vmlinux.h"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
+#include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>
@@ -26,9 +27,6 @@
 #include "kernel/src/exec_helpers.bpf.h"
 #include "kernel/src/syscall_path_helpers.bpf.h"
 #include "kernel/src/kernel_helpers.bpf.h"
-
-//! @note PF_KTHREAD（内核线程标志，include/linux/sched.h），非 UAPI，此处显式取值
-#define PF_KTHREAD 0x00200000
 
 /// @brief memfd_create 的路径前缀：匿名文件没有可解析的路径
 #define HNG_MEMFD_PREFIX "memfd:"
@@ -69,7 +67,7 @@ int trace_process_birth(struct pt_regs *ctx)
     if (child_pid != child_tgid) {
         return 0; /** @note 线程创建。 */
     }
-    if (BPF_CORE_READ(child, flags) & PF_KTHREAD) {
+    if (BPF_CORE_READ(child, flags) & HNG_PF_KTHREAD) {
         return 0; /** @note 内核线程。 */
     }
 
@@ -140,7 +138,7 @@ int trace_process_exit(void *ctx)
     (void)ctx;
 
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
-    if (BPF_CORE_READ(task, flags) & PF_KTHREAD) return 0;
+    if (BPF_CORE_READ(task, flags) & HNG_PF_KTHREAD) return 0;
 
     struct signal_struct *sig = BPF_CORE_READ(task, signal);
     if (!sig || BPF_CORE_READ(sig, live.counter) != 0) return 0;

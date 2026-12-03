@@ -10,7 +10,7 @@
  * 生成，两者组合为
  * syscall_semantic_data，即语义化模块推向下游（控制平面 / 检测）队列的元素类型。
  *
- * 载荷与内核侧原始结构（kernel/include/syscall_event_type.h）内容相似但不复用，
+ * 载荷与内核侧原始结构（kernel/include/syscall_event.h）内容相似但不复用，
  * 全部重新定义，不组合任何 eBPF 侧数据结构。
  *
  * @author red_shinku

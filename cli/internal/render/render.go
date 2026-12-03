@@ -326,7 +326,7 @@ func (r tableRenderer) StreamStats(io.Writer, model.StreamStats) error {
 // kernel/include/event_head.h 的 HNG_INIT_MNT_NS_INUM；初始命名空间不呈现 MNTNS。
 const initMntNSInum uint32 = 4026531840
 
-// 路径字段的解析状态位，取值与 kernel/include/syscall_event_type.h 的
+// 路径字段的解析状态位，取值与 kernel/include/syscall_event.h 的
 // enum path_flag 一致：bit0 路径被截断，bit1 无法解析为绝对路径。
 const pathUnresolvedFlag uint64 = 1 << 1
 
@@ -560,7 +560,7 @@ func signalDetail(name string, fields map[string]any) string {
 	return detail
 }
 
-// 凭据类别，与 kernel/include/syscall_event_type.h 的 enum credential_kind 以及
+// 凭据类别，与 kernel/include/syscall_event.h 的 enum credential_kind 以及
 // proto credential_semantic_data.kind 同值。
 const (
 	credentialKindUID   uint32 = 1

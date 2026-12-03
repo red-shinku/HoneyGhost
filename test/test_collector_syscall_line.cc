@@ -395,7 +395,7 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
         {SIGNAL_EVENT, sizeof(struct signal_event)},
     };
     const std::size_t head = sizeof(struct syscall_event_head);
-    REQUIRE(head == 80);
+    REQUIRE(head == 88);
     alignas(syscall_event) std::array<unsigned char, head + sizeof(syscall_event)>
         record{};
 

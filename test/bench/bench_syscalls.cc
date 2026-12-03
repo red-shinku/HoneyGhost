@@ -50,7 +50,7 @@
 #include <vector>
 
 #include "agent/util/include/tracefs.hpp"
-#include "kernel/include/syscall_event_head.h"
+#include "kernel/include/syscall_event.h"
 #include "test/bench/bench_trace.hpp"
 
 namespace {
@@ -116,8 +116,8 @@ constexpr SubtypeLabel kSubtypeLabels[] = {
 constexpr std::size_t kSubtypeSlotCount = SIGNAL_EVENT + 1;
 
 // 事件头尺寸决定 subtype 的偏移；内核与用户态共用该布局
-static_assert(sizeof(struct syscall_event_head) == 80,
-              "changing the size of syscall_event_head breaks subtype bucketing");
+static_assert(sizeof(struct syscall_event_head) == 88,
+              "changing syscall_event_head size breaks subtype bucketing");
 
 /// @brief 命令行选项
 struct Options {

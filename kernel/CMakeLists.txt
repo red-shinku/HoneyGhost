@@ -37,10 +37,18 @@ set(HNG_EBPF_HEADERS
     ${HNG_VMLINUX}
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/event_head.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/event_corr.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind_types.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/kthread_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/io_uring_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/workqueue_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event_head.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event_type.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/uapi_const.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_event_builders.bpf.h

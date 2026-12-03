@@ -23,7 +23,7 @@
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <grpcpp/grpcpp.h>
 #include <proto/cli_service.grpc.pb.h>
