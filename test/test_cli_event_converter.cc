@@ -13,6 +13,7 @@
  */
 
 #include "agent/cli_server/src/event_converter.hpp"
+#include "agent/event_data/include/event_subtype.hpp"
 #include "agent/util/include/utf8_sanitize.hpp"
 
 #include <cstdint>
@@ -66,7 +67,7 @@ hng::RuntimeEvent make_syscall()
     event.data.head.ppid            = kPpid;
     event.data.head.ppid_start_time = kPpidStart;
     event.data.head.type            = hng::EventType::SYSCALL_EVENT;
-    event.data.head.subtype         = EXEC_EVENT;
+    event.data.head.subtype         = hng::Subtype::EXEC;
     event.data.head.uid             = kUid;
     event.data.head.euid            = kEuid;
     event.data.head.ret             = kRet;
@@ -75,37 +76,37 @@ hng::RuntimeEvent make_syscall()
     return event;
 }
 
-// 内核 syscall_event_type 与 proto Subtype 必须同数值
-static_assert(static_cast<int>(UNKNOWN_EVENT) ==
+// 公共 Subtype 与 proto Subtype 必须同数值
+static_assert(static_cast<int>(hng::Subtype::UNKNOWN) ==
                   static_cast<int>(hng::clisv::SUBTYPE_UNSPECIFIED),
-              "UNKNOWN_EVENT must equal SUBTYPE_UNSPECIFIED");
-static_assert(static_cast<int>(PROCESS_EVENT) ==
+              "hng::Subtype::UNKNOWN must equal SUBTYPE_UNSPECIFIED");
+static_assert(static_cast<int>(hng::Subtype::PROCESS) ==
                   static_cast<int>(hng::clisv::SUBTYPE_PROCESS),
-              "PROCESS_EVENT must equal SUBTYPE_PROCESS");
-static_assert(static_cast<int>(EXEC_EVENT) ==
+              "hng::Subtype::PROCESS must equal SUBTYPE_PROCESS");
+static_assert(static_cast<int>(hng::Subtype::EXEC) ==
                   static_cast<int>(hng::clisv::SUBTYPE_EXEC),
-              "EXEC_EVENT must equal SUBTYPE_EXEC");
-static_assert(static_cast<int>(CREDENTIAL_EVENT) ==
+              "hng::Subtype::EXEC must equal SUBTYPE_EXEC");
+static_assert(static_cast<int>(hng::Subtype::CREDENTIAL) ==
                   static_cast<int>(hng::clisv::SUBTYPE_CREDENTIAL),
-              "CREDENTIAL_EVENT must equal SUBTYPE_CREDENTIAL");
-static_assert(static_cast<int>(NAMESPACE_EVENT) ==
+              "hng::Subtype::CREDENTIAL must equal SUBTYPE_CREDENTIAL");
+static_assert(static_cast<int>(hng::Subtype::NAMESPACE) ==
                   static_cast<int>(hng::clisv::SUBTYPE_NAMESPACE),
-              "NAMESPACE_EVENT must equal SUBTYPE_NAMESPACE");
-static_assert(static_cast<int>(FILE_EVENT) ==
+              "hng::Subtype::NAMESPACE must equal SUBTYPE_NAMESPACE");
+static_assert(static_cast<int>(hng::Subtype::FILE) ==
                   static_cast<int>(hng::clisv::SUBTYPE_FILE),
-              "FILE_EVENT must equal SUBTYPE_FILE");
-static_assert(static_cast<int>(MEMORY_EVENT) ==
+              "hng::Subtype::FILE must equal SUBTYPE_FILE");
+static_assert(static_cast<int>(hng::Subtype::MEMORY) ==
                   static_cast<int>(hng::clisv::SUBTYPE_MEMORY),
-              "MEMORY_EVENT must equal SUBTYPE_MEMORY");
-static_assert(static_cast<int>(NETWORK_EVENT) ==
+              "hng::Subtype::MEMORY must equal SUBTYPE_MEMORY");
+static_assert(static_cast<int>(hng::Subtype::NETWORK) ==
                   static_cast<int>(hng::clisv::SUBTYPE_NETWORK),
-              "NETWORK_EVENT must equal SUBTYPE_NETWORK");
-static_assert(static_cast<int>(KERNEL_EVENT) ==
+              "hng::Subtype::NETWORK must equal SUBTYPE_NETWORK");
+static_assert(static_cast<int>(hng::Subtype::KERNEL) ==
                   static_cast<int>(hng::clisv::SUBTYPE_KERNEL),
-              "KERNEL_EVENT must equal SUBTYPE_KERNEL");
-static_assert(static_cast<int>(SIGNAL_EVENT) ==
+              "hng::Subtype::KERNEL must equal SUBTYPE_KERNEL");
+static_assert(static_cast<int>(hng::Subtype::SIGNAL) ==
                   static_cast<int>(hng::clisv::SUBTYPE_SIGNAL),
-              "SIGNAL_EVENT must equal SUBTYPE_SIGNAL");
+              "hng::Subtype::SIGNAL must equal SUBTYPE_SIGNAL");
 
 using SDataCase = hng::clisv::syscall_event_data::SDataCase;
 
@@ -254,24 +255,29 @@ void run_utf8_convergence()
     CHECK(hng::is_valid_utf8(msg.head().exe()), "exe 收敛为合法 UTF-8");
 }
 
-/// 内核枚举的每个取值都应落到同数值的 Subtype
+/// 公共枚举的每个取值都应落到同数值的 Subtype
 void run_subtype_mapping()
 {
     struct Case {
-        enum syscall_event_type subtype;
+        hng::Subtype subtype;
         hng::clisv::Subtype expected;
     };
     const Case cases[] = {
-        {UNKNOWN_EVENT, hng::clisv::SUBTYPE_UNSPECIFIED},
-        {PROCESS_EVENT, hng::clisv::SUBTYPE_PROCESS},
-        {EXEC_EVENT, hng::clisv::SUBTYPE_EXEC},
-        {CREDENTIAL_EVENT, hng::clisv::SUBTYPE_CREDENTIAL},
-        {NAMESPACE_EVENT, hng::clisv::SUBTYPE_NAMESPACE},
-        {FILE_EVENT, hng::clisv::SUBTYPE_FILE},
-        {MEMORY_EVENT, hng::clisv::SUBTYPE_MEMORY},
-        {NETWORK_EVENT, hng::clisv::SUBTYPE_NETWORK},
-        {KERNEL_EVENT, hng::clisv::SUBTYPE_KERNEL},
-        {SIGNAL_EVENT, hng::clisv::SUBTYPE_SIGNAL},
+        {hng::Subtype::UNKNOWN, hng::clisv::SUBTYPE_UNSPECIFIED},
+        {hng::Subtype::PROCESS, hng::clisv::SUBTYPE_PROCESS},
+        {hng::Subtype::EXEC, hng::clisv::SUBTYPE_EXEC},
+        {hng::Subtype::CREDENTIAL, hng::clisv::SUBTYPE_CREDENTIAL},
+        {hng::Subtype::NAMESPACE, hng::clisv::SUBTYPE_NAMESPACE},
+        {hng::Subtype::FILE, hng::clisv::SUBTYPE_FILE},
+        {hng::Subtype::MEMORY, hng::clisv::SUBTYPE_MEMORY},
+        {hng::Subtype::NETWORK, hng::clisv::SUBTYPE_NETWORK},
+        {hng::Subtype::KERNEL, hng::clisv::SUBTYPE_KERNEL},
+        {hng::Subtype::SIGNAL, hng::clisv::SUBTYPE_SIGNAL},
+        {hng::Subtype::BIRTH, hng::clisv::SUBTYPE_BIRTH},
+        {hng::Subtype::RING_CREATE, hng::clisv::SUBTYPE_RING_CREATE},
+        {hng::Subtype::ENQUEUE, hng::clisv::SUBTYPE_ENQUEUE},
+        {hng::Subtype::SOCK_CREATE, hng::clisv::SUBTYPE_SOCK_CREATE},
+        {hng::Subtype::REQUEST, hng::clisv::SUBTYPE_REQUEST},
     };
     for (const Case& c : cases) {
         hng::RuntimeEvent event = make_syscall();
@@ -280,7 +286,7 @@ void run_subtype_mapping()
         hng::clisv::eventrecord msg;
         hng::cli::ToProto(event, msg);
         CHECK(msg.head().subtype() == c.expected,
-              "内核 subtype 应映射到同数值的报文 Subtype");
+              "公共 subtype 应映射到同数值的报文 Subtype");
     }
 }
 

@@ -51,7 +51,7 @@ hng::RuntimeInformation make_info(uint32_t pid, hng::EventType etype,
                                   uint32_t roleID, uint32_t contextID,
                                   hng::role_label_t roleLabel     = {},
                                   uint32_t ppid                   = 0,
-                                  enum syscall_event_type subtype = UNKNOWN_EVENT)
+                                  hng::Subtype subtype = hng::Subtype::UNKNOWN)
 {
     hng::RuntimeInformation info;
     info.process   = hng::Process{pid, pid * 10};
@@ -184,8 +184,8 @@ filter_expr not_expr(filter_expr operand)
 /// 表达式取值：type / subtype 用底层枚举的数值
 constexpr uint32_t kTypeSyscall =
     static_cast<uint32_t>(hng::EventType::SYSCALL_EVENT);
-constexpr uint32_t kSubtypeExec   = static_cast<uint32_t>(EXEC_EVENT);
-constexpr uint32_t kSubtypeKernel = static_cast<uint32_t>(KERNEL_EVENT);
+constexpr uint32_t kSubtypeExec   = static_cast<uint32_t>(hng::Subtype::EXEC);
+constexpr uint32_t kSubtypeKernel = static_cast<uint32_t>(hng::Subtype::KERNEL);
 
 const std::vector<Case>& cases()
 {
@@ -197,27 +197,31 @@ const std::vector<Case>& cases()
          [](ReceiveEventRequest& r) {
              add_subtypes(r, {hng::clisv::SUBTYPE_FILE});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, FILE_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                   hng::Subtype::FILE),
          true},
         {"-t 单值不命中其他子类型",
          [](ReceiveEventRequest& r) {
              add_subtypes(r, {hng::clisv::SUBTYPE_FILE});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, PROCESS_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                   hng::Subtype::PROCESS),
          false},
         {"-t 多值取并集（命中之一）",
          [](ReceiveEventRequest& r) {
              add_subtypes(r,
                           {hng::clisv::SUBTYPE_FILE, hng::clisv::SUBTYPE_KERNEL});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, FILE_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                   hng::Subtype::FILE),
          true},
         {"-t 多值取并集（都不命中）",
          [](ReceiveEventRequest& r) {
              add_subtypes(r,
                           {hng::clisv::SUBTYPE_FILE, hng::clisv::SUBTYPE_KERNEL});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, PROCESS_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                   hng::Subtype::PROCESS),
          false},
 
         {"-i roleID 多值取并集（命中之一）",
@@ -274,21 +278,24 @@ const std::vector<Case>& cases()
              add_subtypes(r, {hng::clisv::SUBTYPE_FILE});
              add_roles(r, {7});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 7, 0, {}, 0, FILE_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 7, 0, {}, 0,
+                   hng::Subtype::FILE),
          true},
         {"维度之间取交集：仅语义子类型不符",
          [](ReceiveEventRequest& r) {
              add_subtypes(r, {hng::clisv::SUBTYPE_FILE});
              add_roles(r, {7});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 7, 0, {}, 0, PROCESS_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 7, 0, {}, 0,
+                   hng::Subtype::PROCESS),
          false},
         {"维度之间取交集：仅角色不符",
          [](ReceiveEventRequest& r) {
              add_subtypes(r, {hng::clisv::SUBTYPE_FILE});
              add_roles(r, {7});
          },
-         make_info(1, hng::EventType::SYSCALL_EVENT, 8, 0, {}, 0, FILE_EVENT),
+         make_info(1, hng::EventType::SYSCALL_EVENT, 8, 0, {}, 0,
+                   hng::Subtype::FILE),
          false},
     };
     return table;
@@ -351,15 +358,16 @@ const std::vector<Case>& expression_cases()
              make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0), true},
 
             {"表达式 atom：subtype 命中", set(subtype_exec),
-             make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, EXEC_EVENT),
+             make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                       hng::Subtype::EXEC),
              true},
             {"表达式 atom：subtype 不命中", set(subtype_exec),
              make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              false},
             {"表达式 atom：subtype=8 命中 kernel 事件", set(subtype_kernel),
              make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       KERNEL_EVENT),
+                       hng::Subtype::KERNEL),
              true},
 
             {"表达式 atom：pid 命中", set(pid_1001_2002),
@@ -411,37 +419,38 @@ const std::vector<Case>& expression_cases()
 
             {"表达式 AND：两原子均命中", set(subtype_exec_and_pid_1001),
              make_info(1001, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       EXEC_EVENT),
+                       hng::Subtype::EXEC),
              true},
             {"表达式 AND：仅一原子命中", set(subtype_exec_and_pid_1001),
              make_info(3003, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       EXEC_EVENT),
+                       hng::Subtype::EXEC),
              false},
 
             {"表达式 OR：任一原子命中", set(pid_1001_or_subtype_exec),
              make_info(3003, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       EXEC_EVENT),
+                       hng::Subtype::EXEC),
              true},
             {"表达式 OR：两原子均不命中", set(pid_1001_or_subtype_exec),
              make_info(3003, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              false},
 
             {"表达式 NOT：原子不成立时命中", set(not_subtype_exec),
              make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              true},
             {"表达式 NOT：原子成立时不命中", set(not_subtype_exec),
-             make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0, EXEC_EVENT),
+             make_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
+                       hng::Subtype::EXEC),
              false},
 
             {"表达式嵌套：not (A or B) 命中", set(not_subtype_exec_or_pid_1001),
              make_info(3003, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              true},
             {"表达式嵌套：not (A or B) 不命中", set(not_subtype_exec_or_pid_1001),
              make_info(1001, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              false},
 
             {"表达式与 -i 取交：均命中",
@@ -463,7 +472,7 @@ const std::vector<Case>& expression_cases()
                  *r.mutable_expr() = pid_1001;
              },
              make_info(1001, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       FILE_EVENT),
+                       hng::Subtype::FILE),
              true},
             {"表达式与 -t 取交：仅 -t 不命中",
              [pid_1001](ReceiveEventRequest& r) {
@@ -471,7 +480,7 @@ const std::vector<Case>& expression_cases()
                  *r.mutable_expr() = pid_1001;
              },
              make_info(1001, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
-                       PROCESS_EVENT),
+                       hng::Subtype::PROCESS),
              false},
         };
     }();

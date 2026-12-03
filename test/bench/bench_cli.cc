@@ -23,6 +23,7 @@
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
+#include "agent/event_data/include/event_subtype.hpp"
 #include "kernel/include/syscall_event.h"
 
 #include <grpcpp/grpcpp.h>
@@ -431,7 +432,7 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
 
     switch (seq % 3) {
         case 0: {
-            event.data.head.subtype                = CREDENTIAL_EVENT;
+            event.data.head.subtype                = hng::Subtype::CREDENTIAL;
             hng::credential_semantic_data& payload = event.data.data.emplace<2>();
             payload.set_syscall_name("setuid");
             payload.set_kind(static_cast<std::uint32_t>(CREDENTIAL_UID));
@@ -439,7 +440,7 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
             break;
         }
         case 1: {
-            event.data.head.subtype               = NAMESPACE_EVENT;
+            event.data.head.subtype               = hng::Subtype::NAMESPACE;
             hng::namespace_semantic_data& payload = event.data.data.emplace<3>();
             payload.set_syscall_name("unshare");
             payload.set_flags(kCloneNewNs);
@@ -448,7 +449,7 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
             break;
         }
         default: {
-            event.data.head.subtype = FILE_EVENT;
+            event.data.head.subtype = hng::Subtype::FILE;
             hng::file_syscall_semantic_data& payload =
                 event.data.data.emplace<4>();
             payload.set_syscall_name("openat");
@@ -674,7 +675,7 @@ std::vector<hng::syscall_semantic_data> make_synthetic_corpus()
         event.head.type            = hng::EventType::SYSCALL_EVENT;
         switch (index % 5) {
             case 0: {
-                event.head.subtype = FILE_EVENT;
+                event.head.subtype = hng::Subtype::FILE;
                 hng::file_syscall_semantic_data& payload =
                     event.data.emplace<4>();
                 payload.set_syscall_name("openat");
@@ -685,7 +686,7 @@ std::vector<hng::syscall_semantic_data> make_synthetic_corpus()
                 break;
             }
             case 1: {
-                event.head.subtype                 = MEMORY_EVENT;
+                event.head.subtype                 = hng::Subtype::MEMORY;
                 hng::memory_semantic_data& payload = event.data.emplace<5>();
                 payload.set_syscall_name("mmap");
                 payload.set_prot(0x3);    // PROT_READ | PROT_WRITE
@@ -696,7 +697,7 @@ std::vector<hng::syscall_semantic_data> make_synthetic_corpus()
                 break;
             }
             case 2: {
-                event.head.subtype = NETWORK_EVENT;
+                event.head.subtype = hng::Subtype::NETWORK;
                 hng::network_syscall_semantic_data& payload =
                     event.data.emplace<6>();
                 payload.set_syscall_name("connect");
@@ -709,13 +710,13 @@ std::vector<hng::syscall_semantic_data> make_synthetic_corpus()
                 break;
             }
             case 3: {
-                event.head.subtype                  = PROCESS_EVENT;
+                event.head.subtype                  = hng::Subtype::PROCESS;
                 hng::process_semantic_data& payload = event.data.emplace<0>();
                 payload.set_syscall_name("clone");
                 break;
             }
             default: {
-                event.head.subtype               = EXEC_EVENT;
+                event.head.subtype               = hng::Subtype::EXEC;
                 hng::exec_semantic_data& payload = event.data.emplace<1>();
                 payload.set_syscall_name("execve");
                 payload.set_invoked(kEventExe);

@@ -23,6 +23,8 @@
 #include "agent/cli_server/src/cli_stream.hpp"
 #include "agent/cli_server/src/event_converter.hpp"
 #include "agent/cli_server/src/query_handlers.hpp"
+#include "agent/event_data/include/event_subtype.hpp"
+#include "agent/event_data/include/event_type.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
 namespace {
@@ -242,17 +244,16 @@ std::optional<hng::FilterAtom> ToFilterAtom(const hng::clisv::filter_atom& atom,
     for (const uint32_t value : atom.numbers()) {
         switch (result.field) {
             case hng::FilterField::TYPE:
-                if (value != 0) {
+                if (!hng::ToEventType(value).has_value()) {
                     error = "invalid filter expression: type value " +
-                            std::to_string(value) +
-                            " is not EVENT_TYPE_SYSCALL (0)";
+                            std::to_string(value) + " is unknown";
                     return std::nullopt;
                 }
                 break;
             case hng::FilterField::SUBTYPE:
-                if (value < 1 || value > 9) {
+                if (!hng::ToSubtype(value).has_value()) {
                     error = "invalid filter expression: subtype value " +
-                            std::to_string(value) + " is out of range 1..9";
+                            std::to_string(value) + " is unknown";
                     return std::nullopt;
                 }
                 break;
@@ -388,22 +389,24 @@ std::optional<RuntimeInfoFilter> hng::cli::ToRuntimeInfoFilter(
             FromProtoEventType(static_cast<hng::clisv::EventType>(raw));
         if (!etype.has_value()) {
             error = "invalid event type " + std::to_string(raw) +
-                    ": only syscall events are available";
+                    ": unknown event type";
             return std::nullopt;
         }
         etypes.push_back(*etype);
     }
     filter.set_etype(std::move(etypes));
 
-    std::vector<syscall_event_type> subtypes;
+    std::vector<hng::Subtype> subtypes;
     subtypes.reserve(static_cast<std::size_t>(request.subtype_size()));
     for (const int value : request.subtype()) {
-        if (value < 1 || value > 9) {
+        const std::optional<hng::Subtype> subtype =
+            hng::ToSubtype(static_cast<uint32_t>(value));
+        if (!subtype.has_value()) {
             error = "invalid event subtype " + std::to_string(value) +
-                    ": value is out of range 1..9";
+                    ": unknown subtype";
             return std::nullopt;
         }
-        subtypes.push_back(static_cast<syscall_event_type>(value));
+        subtypes.push_back(*subtype);
     }
     filter.set_subtype(std::move(subtypes));
 

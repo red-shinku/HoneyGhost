@@ -309,6 +309,7 @@ void verify_line(const std::filesystem::path& tracefs_root)
 
     auto* ring          = hng_test_last_ring;
     syscall_event event = sample();
+    REQUIRE(event.hdr.head.type == HNG_EVENT_SYSCALL);
     REQUIRE(ring->callback(nullptr, &event, kExecRecordSize) == -EINVAL);
     REQUIRE(ring->callback(ring->context, nullptr, kExecRecordSize) == -EINVAL);
     REQUIRE(channel.empty());
@@ -322,6 +323,13 @@ void verify_line(const std::filesystem::path& tracefs_root)
     REQUIRE(channel.empty());
     REQUIRE(collector.stats().malformed == malformed_before + 4);
     REQUIRE(collector.stats().consumed == 0);
+
+    // 非 syscall 域记录：长度合法也必须计 malformed
+    syscall_event foreign = event;
+    foreign.hdr.head.type = HNG_EVENT_KTHREAD;
+    REQUIRE(ring->callback(ring->context, &foreign, kExecRecordSize) == 0);
+    REQUIRE(collector.stats().malformed == malformed_before + 5);
+    REQUIRE(channel.empty());
 
     alignas(syscall_event) std::array<unsigned char, kExecRecordSize + 2>
         payload{};
@@ -402,7 +410,8 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
     std::uint64_t malformed = 0;
     for (const Case& c : cases) {
         const std::size_t record_size = head + c.payload_size;
-        REQUIRE(hng::detail::SyscallRecordSize(c.subtype) == record_size);
+        REQUIRE(hng::detail::RecordSize(hng::EventType::SYSCALL_EVENT,
+                                        c.subtype) == record_size);
 
         syscall_event source{};
         source.hdr.subtype  = c.subtype;
@@ -445,7 +454,8 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
     REQUIRE(collector.stats().malformed == malformed);
     REQUIRE(collector.stats().consumed == 9);
     REQUIRE(channel.empty());
-    REQUIRE(hng::detail::SyscallRecordSize(UNKNOWN_EVENT) == 0);
+    REQUIRE(hng::detail::RecordSize(hng::EventType::SYSCALL_EVENT,
+                                    UNKNOWN_EVENT) == 0);
 }
 
 void verify_skipped_stats()

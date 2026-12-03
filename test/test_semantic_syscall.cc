@@ -67,8 +67,12 @@ void fill_head(struct syscall_event& raw, enum syscall_event_name name,
     raw.hdr.head.ret             = 0;
     std::memset(raw.hdr.head.comm, 0, sizeof(raw.hdr.head.comm));
     std::strncpy(raw.hdr.head.comm, "bash", sizeof(raw.hdr.head.comm) - 1);
-    raw.hdr.name    = name;
-    raw.hdr.subtype = type;
+    raw.hdr.head.ts_ns     = 987654321;
+    raw.hdr.head.tid       = 4321;
+    raw.hdr.head.task_kind = TASK_KTHREAD;
+    raw.hdr.head.type      = HNG_EVENT_SYSCALL;
+    raw.hdr.name           = name;
+    raw.hdr.subtype        = type;
 }
 
 /**
@@ -82,7 +86,14 @@ void check_head(const struct syscall_event& raw,
     CHECK(out.head.ppid == 100, "head ppid");
     CHECK(out.head.ppid_start_time == 222, "head ppid_start_time");
     CHECK(out.head.type == hng::EventType::SYSCALL_EVENT, "head type");
-    CHECK(out.head.subtype == raw.hdr.subtype, "head subtype");
+    CHECK(out.head.subtype ==
+              hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN),
+          "head subtype");
+    CHECK(out.head.ts_ns == raw.hdr.head.ts_ns, "head ts_ns");
+    CHECK(out.head.tid == raw.hdr.head.tid, "head tid");
+    CHECK(out.head.task_kind == hng::ToTaskKind(raw.hdr.head.task_kind),
+          "head task_kind");
+    CHECK(out.head.corr.id == 0, "syscall head corr should stay empty");
     CHECK(out.head.uid == 1000, "head uid");
     CHECK(out.head.euid == 0, "head euid");
     CHECK(out.head.mnt_ns == 4026532222, "head mnt_ns");

@@ -53,9 +53,9 @@ class RuntimeInfoFilter {
     RuntimeInfoFilter& set_etype(std::vector<hng::EventType> etypes);
 
     /// @brief 设置语义子类型维度
-    /// @note UNKNOWN_EVENT(0) 是合法取值，按字面比较
+    /// @note UNKNOWN(0) 是合法取值，按字面比较
     /// @note 取值在构造期排序去重
-    RuntimeInfoFilter& set_subtype(std::vector<syscall_event_type> subtypes);
+    RuntimeInfoFilter& set_subtype(std::vector<hng::Subtype> subtypes);
 
     /// @brief 追加一条布尔表达式，与既有条件取交集
     /// @param expr 表达式；默认构造的表达式恒真，不改变结果
@@ -74,7 +74,7 @@ class RuntimeInfoFilter {
     std::vector<hng::role_label_t> roleLabels_;
     std::vector<uint32_t> contextIDs_;
     std::vector<hng::EventType> etypes_;
-    std::vector<syscall_event_type> subtypes_;
+    std::vector<hng::Subtype> subtypes_;
     std::vector<hng::FilterExpr> expressions_;
 };
 

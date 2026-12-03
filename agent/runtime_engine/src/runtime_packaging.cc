@@ -13,7 +13,7 @@
 
 namespace {
 
-/// @brief 语义载荷 variant，备选顺序即 syscall_event_type 的 1..9
+/// @brief 语义载荷 variant，备选顺序对应 syscall 域 SUBTYPE 的 1..9
 using SemanticPayload = std::decay_t<decltype(hng::syscall_semantic_data::data)>;
 
 static_assert(std::is_same_v<std::variant_alternative_t<0, SemanticPayload>,
@@ -59,15 +59,19 @@ hng::RuntimeEvent RuntimePackaging::pack(hng::syscall_semantic_data src,
     event.runtimeInfo.roleID    = roleID;
     event.runtimeInfo.roleLabel = std::move(roleLabel);
     event.runtimeInfo.contextID = contextID;
-    event.runtimeInfo.etype     = hng::EventType::SYSCALL_EVENT;
+    event.runtimeInfo.etype     = src.head.type;
+    event.runtimeInfo.tsNs      = src.head.ts_ns;
+    event.runtimeInfo.tid       = src.head.tid;
+    event.runtimeInfo.taskKind  = src.head.task_kind;
+    event.runtimeInfo.corr      = src.head.corr;
     event.runtimeInfo.exe       = std::move(exe);
 
     static_assert(
         std::variant_size_v<std::decay_t<decltype(src.data)>> == 9,
         "The payload quantity of syscall semantic events must correspond to "
-        "1..9 of enum syscall_event_type");
-    // 载荷 variant 的备选顺序与 syscall_event_type 的 1..9 一一对应；
-    // subtype 由内核事件头给出，不在此处由变体下标推导。
+        "1..9 of hng::Subtype");
+    // 载荷 variant 的备选顺序与 syscall 域 1..9 一一对应；subtype 由内核
+    // 事件头给出，不在此处由变体下标推导。
     event.runtimeInfo.subtype = src.head.subtype;
     event.data                = std::move(src);
     return event;

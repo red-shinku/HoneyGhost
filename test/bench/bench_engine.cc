@@ -130,8 +130,29 @@ bool is_lifecycle_class(enum syscall_event_type subtype)
     return subtype == PROCESS_EVENT || subtype == EXEC_EVENT;
 }
 
+/// @brief 语义子类型是否属于生命周期类（进程与 exec）
+bool is_lifecycle_class(hng::Subtype subtype)
+{
+    return subtype == hng::Subtype::PROCESS || subtype == hng::Subtype::EXEC;
+}
+
 /// @brief 该类别是否参与本次回放
-bool class_selected(EventClass mode, enum syscall_event_type subtype)
+[[maybe_unused]] bool class_selected(
+    EventClass mode, enum syscall_event_type subtype)
+{
+    switch (mode) {
+        case EventClass::SYSCALL:
+            return !is_lifecycle_class(subtype);
+        case EventClass::LIFECYCLE:
+            return is_lifecycle_class(subtype);
+        case EventClass::ALL:
+            break;
+    }
+    return true;
+}
+
+/// @brief 该类别是否参与本次回放
+bool class_selected(EventClass mode, hng::Subtype subtype)
 {
     switch (mode) {
         case EventClass::SYSCALL:

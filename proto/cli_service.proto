@@ -243,11 +243,46 @@ service ProcessManagerService
 // RuntimeService
 // =============================================
 
-// 事件来源，取值与 hng::EventType 一一对应
-// 本期只有内核探针一种来源，统一记为 syscall；非探针来源将在将来新增取值
+// 事件来源，取值与内核 enum hng_event_type / 用户态 hng::EventType 同值，
+// 只增不改；1..3 未分配
 enum EventType {
-    EVENT_TYPE_SYSCALL = 0;
+    EVENT_TYPE_SYSCALL   = 0;
     reserved 1, 2, 3;
+    EVENT_TYPE_KTHREAD   = 4;
+    EVENT_TYPE_IO_URING  = 5;
+    EVENT_TYPE_WORKQUEUE = 6;
+    EVENT_TYPE_NET       = 7;
+    EVENT_TYPE_UMH       = 8;
+}
+
+// 执行主体类别，取值与内核 enum hng_task_kind 同值；0 就是用户任务，
+// 故不设 UNSPECIFIED
+enum TaskKind {
+    TASK_KIND_USER      = 0;
+    TASK_KIND_KTHREAD   = 1;
+    TASK_KIND_IO_WORKER = 2;
+}
+
+// 关联令牌种类，取值与内核 enum corr_kind 同值
+enum CorrKind {
+    CORR_KIND_NONE          = 0;
+    CORR_KIND_WORK_ITEM     = 1;
+    CORR_KIND_IO_URING_REQ  = 2;
+    CORR_KIND_IO_URING_RING = 3;
+    CORR_KIND_KTASK         = 4;
+    CORR_KIND_SOCKET        = 5;
+    CORR_KIND_UMH           = 6;
+}
+
+// 关联匹配方式，取值与内核 enum corr_match_type 同值
+enum CorrMatchType {
+    CORR_MATCH_NONE       = 0;
+    CORR_MATCH_OBJECT     = 1;
+    CORR_MATCH_PTR        = 2;
+    CORR_MATCH_GENERATION = 3;
+    CORR_MATCH_TASK       = 4;
+    CORR_MATCH_SOFT_TIME  = 5;
+    CORR_MATCH_ORPHAN     = 6;
 }
 
 // 命令行 -i 选项的取值；未设置的维度表示该维度不限
@@ -260,7 +295,8 @@ message runtimeinfo
     repeated uint32 pid       = 4;
 }
 
-// 语义子类型，取值与内核 enum syscall_event_type 同数值
+// 语义子类型，与内核各 per-TYPE 事件枚举同数值；全局唯一，每个 TYPE
+// 独占 32 槽，未分配区间不要占号
 enum Subtype {
     SUBTYPE_UNSPECIFIED = 0;
     SUBTYPE_PROCESS     = 1;
@@ -272,6 +308,32 @@ enum Subtype {
     SUBTYPE_NETWORK     = 7;
     SUBTYPE_KERNEL      = 8;
     SUBTYPE_SIGNAL      = 9;
+
+    // 内核线程：32..63
+    SUBTYPE_BIRTH  = 32;
+    SUBTYPE_EXIT   = 33;
+    SUBTYPE_RENAME = 34;
+
+    // io_uring：64..95
+    SUBTYPE_RING_CREATE = 64;
+    SUBTYPE_REGISTER    = 65;
+    SUBTYPE_SUBMIT      = 66;
+    SUBTYPE_ASYNC_START = 67;
+    SUBTYPE_COMPLETE    = 68;
+
+    // workqueue：96..127
+    SUBTYPE_ENQUEUE    = 96;
+    SUBTYPE_EXEC_START = 97;
+    SUBTYPE_EXEC_END   = 98;
+
+    // 网络：128..159
+    SUBTYPE_SOCK_CREATE = 128;
+    SUBTYPE_SEND        = 129;
+    SUBTYPE_CONTROL     = 130;
+
+    // UMH：192..223
+    SUBTYPE_REQUEST = 192;
+    SUBTYPE_LAND    = 193;
 }
 
 // 原子谓词作用的字段，取值与 hng::FilterField 一一对应
@@ -324,7 +386,7 @@ message filter_expr {
 
 message ReceiveEventRequest
 {
-    // 事件来源过滤；本期只接受 EVENT_TYPE_SYSCALL 或空
+    // 事件来源过滤；空表示不限
     repeated EventType etype  = 1;
     // 命令行选项 -i
     optional runtimeinfo info = 2;
@@ -332,7 +394,7 @@ message ReceiveEventRequest
     uint32 batch_size = 3;
     // 布尔过滤表达式；与 etype/subtype/info 取交
     optional filter_expr expr = 4;
-    // 命令行选项 -t：语义子类型过滤，取值 1..9，空表示不限
+    // 命令行选项 -t：语义子类型过滤，取值见 Subtype，空表示不限
     repeated Subtype subtype = 5;
 }
 
@@ -376,6 +438,20 @@ message eventhead
     uint32 mnt_ns          = 14;  // 挂载命名空间 inode；初始命名空间为 4026531840
     // 事件时刻的进程镜像绝对路径；未知时为空
     string exe             = 15;
+
+    // 事件时刻的单调时钟，只用于做差与排序
+    uint64 ts_ns           = 16;
+    // 执行线程；可与 pid 不同
+    uint32 tid             = 17;
+    // 执行主体类别；取自任务自身
+    TaskKind task_kind     = 18;
+    // 关联令牌；0 表示无关联
+    uint64 corr_id         = 19;
+    // 关联令牌种类；corr_id 为 0 时为 CORR_KIND_NONE
+    CorrKind corr_kind     = 20;
+    // 关联依据；corr_id 为 0 时为 CORR_MATCH_NONE
+    CorrMatchType corr_match_type = 26;
+    // 字段号 21..25 留空，不得占用
 }
 
 // 本流丢弃事件的累计计数，可多次上报

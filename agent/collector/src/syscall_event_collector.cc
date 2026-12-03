@@ -1,6 +1,6 @@
 /**
  * @file syscall_event_collector.cc
- * @brief 系统调用事件采集线：ringbuf 消费与按 subtype 解析记录。
+ * @brief 系统调用事件采集线：ringbuf 消费与按 type/subtype 解析记录。
  */
 #include "agent/collector/src/collector.hpp"
 
@@ -32,14 +32,14 @@ SyscallEventCollector::SyscallEventCollector(
 SyscallEventCollector::~SyscallEventCollector() = default;
 
 /**
- * @brief 按 subtype 解析一条 ringbuf 记录并放入输出通道。
+ * @brief 按 type/subtype 解析一条 ringbuf 记录并放入输出通道。
  * @param[in] ctx 采集器自身。
  * @param[in] data ringbuf 记录：事件头 + 该 subtype 的定长载荷。
  * @param[in] data_sz 记录长度。
  * @return 头或长度非法时也返回 0，让 libbpf 继续消费后续记录；仅参数为空
  *         指针时返回 -EINVAL。
- * @note 记录长度必须恰好等于头加该 subtype 的载荷；未知 subtype、长度不符
- *       或不足一个头都计入 malformed 并丢弃。
+ * @note 本线只接受 type 为 HNG_EVENT_SYSCALL 的记录；域不符、未知 subtype、
+ *       长度不符或不足一个头都计入 malformed 并丢弃。
  * @note 载荷按字节复制进清零后的本地 syscall_event，不保留 ringbuf 指针，
  *       也不假定字符数组以 NUL 结束。通道满时丢弃计数由通道累计。
  */
@@ -57,7 +57,12 @@ int SyscallEventCollector::handle_rb_event(void* ctx, const void* data,
     }
     struct syscall_event_head head;
     std::memcpy(&head, data, sizeof(head));
-    const std::size_t record_size = hng::detail::SyscallRecordSize(head.subtype);
+    if (head.head.type != HNG_EVENT_SYSCALL) {
+        self->mark_malformed();
+        return 0;
+    }
+    const std::size_t record_size = hng::detail::RecordSize(
+        hng::EventType::SYSCALL_EVENT, head.subtype);
     if (record_size == 0 || data_sz != record_size) {
         self->mark_malformed();
         return 0;

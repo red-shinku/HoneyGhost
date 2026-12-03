@@ -22,7 +22,7 @@ namespace hng {
  */
 enum class FilterField : uint8_t {
     TYPE = 1,    ///< 事件来源 hng::EventType
-    SUBTYPE,     ///< 语义子类型 syscall_event_type
+    SUBTYPE,     ///< 语义子类型 hng::Subtype
     PID,         ///< 事件主体进程的 pid
     PPID,        ///< 事件发生时刻的父进程 pid
     ROLE_ID,     ///< 归属角色 ID

@@ -7,8 +7,11 @@
 #ifndef HNG_RUNTIME_EVENT_HPP_
 #define HNG_RUNTIME_EVENT_HPP_
 
+#include "agent/event_data/include/event_corr.hpp"
+#include "agent/event_data/include/event_subtype.hpp"
 #include "agent/event_data/include/process.hpp"
 #include "agent/event_data/include/role.hpp"
+#include "agent/event_data/include/task_kind.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
 
 namespace hng {
@@ -20,9 +23,14 @@ struct RuntimeInformation {
     /// 事件的 ppid 随之改变；父进程的 pid 被复用后还会误命中另一个实体。
     /// 故它不是稳定的祖先链。
     hng::Process parent;
-    hng::EventType etype;  ///< 事件来源；系统调用采集线恒为 SYSCALL_EVENT
-    /// 语义子类型，取自事件头，不由载荷 variant 索引推导
-    enum syscall_event_type subtype = UNKNOWN_EVENT;
+    /// 事件来源，取自事件记录的 type，不由采集线硬编码
+    hng::EventType etype;
+    /// 语义子类型，全局唯一词表，取自事件头，不由载荷 variant 索引推导
+    Subtype subtype = Subtype::UNKNOWN;
+    uint64_t tsNs = 0;                  ///< 事件时刻的单调时钟
+    uint32_t tid  = 0;                  ///< 执行线程
+    TaskKind taskKind = TaskKind::USER; ///< 执行主体类别
+    EventCorr corr;                     ///< 关联块；无关联时 id 为 0
     uint32_t roleID;  ///< 0 表示此刻未落定
     /// 归属角色在包装时刻的标签快照；未落定时为空
     /// @note 与 roleID 同属角色维度，取同一个归属快照

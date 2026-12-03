@@ -21,8 +21,8 @@ namespace hng::cli {
 hng::clisv::EventType ToProtoEventType(hng::EventType etype);
 
 /// @brief 事件来源：报文 → 内部
-/// @return 取值受支持时为对应枚举；本期只支持 EVENT_TYPE_SYSCALL，
-///         其余取值（含 proto 的定宽哨兵）返回 std::nullopt
+/// @return 取值受支持时为对应枚举；未定义取值（含 proto 的定宽哨兵）
+///         返回 std::nullopt
 std::optional<hng::EventType> FromProtoEventType(hng::clisv::EventType etype);
 
 /// @brief 把一条运行时事件搬进事件记录

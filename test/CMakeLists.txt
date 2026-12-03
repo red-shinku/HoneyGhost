@@ -183,6 +183,11 @@ add_executable(test_runtime_info_filter test_runtime_info_filter.cc)
 target_link_libraries(test_runtime_info_filter PRIVATE hng_event_data)
 add_test(NAME test_runtime_info_filter COMMAND test_runtime_info_filter)
 
+# 事件模型契约：C↔C++ 枚举同值、窄化边界与 SUBTYPE 值域，无 proto / 无特权
+add_executable(test_event_model_contract test_event_model_contract.cc)
+target_link_libraries(test_event_model_contract PRIVATE hng_event_data)
+add_test(NAME test_event_model_contract COMMAND test_event_model_contract)
+
 # 运行时引擎的包装器：纯转换，无 IO / 无特权
 add_executable(test_runtime_packaging test_runtime_packaging.cc)
 target_link_libraries(test_runtime_packaging PRIVATE hng_runtime_engine)

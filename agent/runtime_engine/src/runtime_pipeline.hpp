@@ -59,7 +59,7 @@ class RuntimePipeline {
     std::uint64_t syscall_dropped() const noexcept;
 
    private:
-    /// syscall 语义载荷的 variant 索引，与 hng::syscall_event_type 一一对应
+    /// syscall 语义载荷的 variant 索引，与 syscall 域 SUBTYPE 的 1..9 一一对应
     static constexpr std::size_t kProcessPayload = 0;
     static constexpr std::size_t kExecPayload    = 1;
 

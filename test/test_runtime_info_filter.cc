@@ -46,7 +46,7 @@ hng::RuntimeInformation make_info(uint32_t pid, uint64_t start_time,
                                   hng::EventType etype, uint32_t roleID,
                                   uint32_t contextID,
                                   hng::role_label_t roleLabel     = {},
-                                  enum syscall_event_type subtype = UNKNOWN_EVENT,
+                                  hng::Subtype subtype = hng::Subtype::UNKNOWN,
                                   uint32_t ppid                   = 0)
 {
     hng::RuntimeInformation info;
@@ -184,18 +184,18 @@ void run_etype_dimension()
 void run_subtype_dimension()
 {
     RuntimeInfoFilter filter;
-    filter.set_subtype({PROCESS_EVENT, EXEC_EVENT});
+    filter.set_subtype({hng::Subtype::PROCESS, hng::Subtype::EXEC});
     CHECK(filter.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0, 0,
-                                       {}, PROCESS_EVENT, 0)),
+                                       {}, hng::Subtype::PROCESS, 0)),
           "子类型在集合中应命中");
     CHECK(filter.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0, 0,
-                                       {}, EXEC_EVENT, 0)),
+                                       {}, hng::Subtype::EXEC, 0)),
           "集合内任一子类型都应命中（并集）");
     CHECK(!filter.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0,
-                                        0, {}, FILE_EVENT, 0)),
+                                        0, {}, hng::Subtype::FILE, 0)),
           "子类型不在集合中不应命中");
     CHECK(!filter.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0,
-                                        0, {}, UNKNOWN_EVENT, 0)),
+                                        0, {}, hng::Subtype::UNKNOWN, 0)),
           "未归类子类型不在集合中不应命中");
 }
 
@@ -206,22 +206,22 @@ void run_dimensions_are_intersected()
         .set_role({3}, {})
         .set_context({5})
         .set_etype({hng::EventType::SYSCALL_EVENT})
-        .set_subtype({EXEC_EVENT});
+        .set_subtype({hng::Subtype::EXEC});
 
     CHECK(filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 3, 5,
-                                       {}, EXEC_EVENT, 0)),
+                                       {}, hng::Subtype::EXEC, 0)),
           "五个维度全中应命中");
     CHECK(!filter.should_take(make_info(8, 70, hng::EventType::SYSCALL_EVENT, 3,
-                                        5, {}, EXEC_EVENT, 0)),
+                                        5, {}, hng::Subtype::EXEC, 0)),
           "仅进程不符即不命中");
     CHECK(!filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 4,
-                                        5, {}, EXEC_EVENT, 0)),
+                                        5, {}, hng::Subtype::EXEC, 0)),
           "仅角色不符即不命中");
     CHECK(!filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 3,
-                                        6, {}, EXEC_EVENT, 0)),
+                                        6, {}, hng::Subtype::EXEC, 0)),
           "仅上下文不符即不命中");
     CHECK(!filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 3,
-                                        5, {}, FILE_EVENT, 0)),
+                                        5, {}, hng::Subtype::FILE, 0)),
           "仅语义子类型不符即不命中");
 }
 
@@ -243,14 +243,14 @@ void run_copyable()
     RuntimeInfoFilter filter;
     filter.set_role({3}, {})
         .set_etype({hng::EventType::SYSCALL_EVENT})
-        .set_subtype({EXEC_EVENT});
+        .set_subtype({hng::Subtype::EXEC});
 
     const RuntimeInfoFilter copy = filter;
     CHECK(copy.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 3, 0,
-                                     {}, EXEC_EVENT, 0)),
+                                     {}, hng::Subtype::EXEC, 0)),
           "拷贝应保持各维度");
     CHECK(!copy.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 3, 0,
-                                      {}, PROCESS_EVENT, 0)),
+                                      {}, hng::Subtype::PROCESS, 0)),
           "拷贝应保持各维度（语义子类型）");
 }
 
@@ -262,24 +262,25 @@ void run_unordered_duplicates_are_sorted()
     filter.set_context({9, 9, 3});
     filter.set_role({5, 1, 5}, {"b", "a", "b"});
     filter.set_etype({hng::EventType::SYSCALL_EVENT});
-    filter.set_subtype({EXEC_EVENT, PROCESS_EVENT, EXEC_EVENT});
+    filter.set_subtype(
+        {hng::Subtype::EXEC, hng::Subtype::PROCESS, hng::Subtype::EXEC});
     filter.add_expression(atom(hng::FilterField::PID, hng::FilterCompare::EQ,
                                {300, 100, 200, 100}));
 
     CHECK(filter.should_take(make_info(200, 20, hng::EventType::SYSCALL_EVENT, 5,
-                                       3, "a", EXEC_EVENT, 0)),
+                                       3, "a", hng::Subtype::EXEC, 0)),
           "无序重复的取值集合应能命中");
     CHECK(filter.should_take(make_info(300, 30, hng::EventType::SYSCALL_EVENT, 1,
-                                       9, "b", PROCESS_EVENT, 0)),
+                                       9, "b", hng::Subtype::PROCESS, 0)),
           "无序重复的取值集合应能命中（另一成员）");
     CHECK(filter.should_take(make_info(200, 20, hng::EventType::SYSCALL_EVENT, 9,
-                                       3, "b", EXEC_EVENT, 0)),
+                                       3, "b", hng::Subtype::EXEC, 0)),
           "排序后的标签集合应能命中（角色维度取并集）");
     CHECK(!filter.should_take(
               make_info(400, 40, hng::EventType::SYSCALL_EVENT, 5, 3, "a")),
           "不在集合中的 pid 不应命中");
     CHECK(!filter.should_take(make_info(200, 20, hng::EventType::SYSCALL_EVENT, 5,
-                                        3, "a", FILE_EVENT, 0)),
+                                        3, "a", hng::Subtype::FILE, 0)),
           "不在集合中的语义子类型不应命中");
     CHECK(!filter.should_take(
               make_info(200, 20, hng::EventType::SYSCALL_EVENT, 5, 4, "a")),
@@ -297,13 +298,17 @@ void run_expression_logic()
         atom(hng::FilterField::PID, hng::FilterCompare::EQ, {7});
 
     const hng::RuntimeInformation exec7 =
-        make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "", EXEC_EVENT);
+        make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "",
+                  hng::Subtype::EXEC);
     const hng::RuntimeInformation exec8 =
-        make_info(8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "", EXEC_EVENT);
+        make_info(8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "",
+                  hng::Subtype::EXEC);
     const hng::RuntimeInformation process7 =
-        make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "", PROCESS_EVENT);
+        make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "",
+                  hng::Subtype::PROCESS);
     const hng::RuntimeInformation process8 =
-        make_info(8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "", PROCESS_EVENT);
+        make_info(8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "",
+                  hng::Subtype::PROCESS);
 
     const hng::FilterExpr both = hng::FilterExpr::make_and({is_exec, is_pid7});
     CHECK(both.matches(exec7), "and：两个原子全中应命中");
@@ -407,9 +412,9 @@ void run_expression_compare_semantics()
 void run_parent_and_subtype_atoms()
 {
     const hng::RuntimeInformation exec_child = make_info(
-        7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "", EXEC_EVENT, 900);
+        7, 70, hng::EventType::SYSCALL_EVENT, 0, 0, "", hng::Subtype::EXEC, 900);
     const hng::RuntimeInformation memory_child = make_info(
-        8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "", MEMORY_EVENT, 0);
+        8, 80, hng::EventType::SYSCALL_EVENT, 0, 0, "", hng::Subtype::MEMORY, 0);
 
     CHECK(atom(hng::FilterField::PPID, hng::FilterCompare::EQ, {900})
               .matches(exec_child),
@@ -451,16 +456,16 @@ void run_expressions_intersect_dimensions()
             atom(hng::FilterField::ROLE_ID, hng::FilterCompare::EQ, {3}));
 
     CHECK(filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 3, 0,
-                                       "", EXEC_EVENT)),
+                                       "", hng::Subtype::EXEC)),
           "维度与各表达式全中应命中");
     CHECK(!filter.should_take(make_info(8, 80, hng::EventType::SYSCALL_EVENT, 3,
-                                        0, "", EXEC_EVENT)),
+                                        0, "", hng::Subtype::EXEC)),
           "维度不中即不命中");
     CHECK(!filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 3,
-                                        0, "", PROCESS_EVENT)),
+                                        0, "", hng::Subtype::PROCESS)),
           "表达式其一不中即不命中");
     CHECK(!filter.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 4,
-                                        0, "", EXEC_EVENT)),
+                                        0, "", hng::Subtype::EXEC)),
           "表达式其二不中即不命中");
 }
 
@@ -470,7 +475,7 @@ void run_default_expression_is_true()
     CHECK(take_all.matches(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0, 0)),
           "默认构造的表达式恒真");
     CHECK(take_all.matches(make_info(99, 990, hng::EventType::SYSCALL_EVENT, 7, 8,
-                                     "nginx:1.25", KERNEL_EVENT, 5)),
+                                     "nginx:1.25", hng::Subtype::KERNEL, 5)),
           "默认构造的表达式恒真（任意信息）");
 
     RuntimeInfoFilter filter;
@@ -488,13 +493,13 @@ void run_copy_keeps_expressions()
 
     const RuntimeInfoFilter copy = filter;
     CHECK(copy.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0,
-                                     "", EXEC_EVENT)),
+                                     "", hng::Subtype::EXEC)),
           "拷贝应保持表达式");
     CHECK(!copy.should_take(make_info(7, 70, hng::EventType::SYSCALL_EVENT, 0, 0,
-                                      "", PROCESS_EVENT)),
+                                      "", hng::Subtype::PROCESS)),
           "拷贝应保持表达式（语义子类型）");
     CHECK(!copy.should_take(make_info(8, 80, hng::EventType::SYSCALL_EVENT, 0, 0,
-                                      "", EXEC_EVENT)),
+                                      "", hng::Subtype::EXEC)),
           "拷贝应保持维度");
 }
 

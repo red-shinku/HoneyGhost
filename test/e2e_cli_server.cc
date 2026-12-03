@@ -344,7 +344,7 @@ hng::RuntimeEvent MakeEvent(uint32_t seq)
     event.runtimeInfo.process      = hng::Process{pid, pid * 10};
     event.runtimeInfo.parent       = hng::Process{1, 0};
     event.runtimeInfo.etype        = hng::EventType::SYSCALL_EVENT;
-    event.runtimeInfo.subtype      = PROCESS_EVENT;
+    event.runtimeInfo.subtype      = hng::Subtype::PROCESS;
     event.runtimeInfo.roleID       = kRoleID;
     event.runtimeInfo.roleLabel    = kRoleLabel;
     event.runtimeInfo.contextID    = kContextID;
@@ -353,7 +353,7 @@ hng::RuntimeEvent MakeEvent(uint32_t seq)
     event.data.head.pid            = pid;
     event.data.head.pid_start_time = pid * 10;
     event.data.head.type           = hng::EventType::SYSCALL_EVENT;
-    event.data.head.subtype        = PROCESS_EVENT;
+    event.data.head.subtype        = hng::Subtype::PROCESS;
     event.data.data.emplace<0>().set_syscall_name("e2e");
     return event;
 }

@@ -6,6 +6,7 @@
 #define COLLECTOR_HPP
 
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/event_data/include/event_type.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
@@ -22,14 +23,19 @@ namespace hng::detail {
 struct SyscallCollectorState;
 
 /**
- * @brief 该 subtype 的 ringbuf 记录精确长度：事件头 + 定长载荷。
- * @param subtype 内核事件头里的 syscall 子类型。
- * @return 记录字节数；未知 subtype 返回 0。
- * @note 这是内核预留长度与采集器解析长度的唯一映射，两侧都取内核头的
- *       sizeof，故不会各自漂移。
+ * @brief 按 (type, subtype) 给出 ringbuf 记录的精确长度。
+ * @param type 事件头里的采集域。
+ * @param subtype 事件头里的语义子类型。
+ * @return 记录字节数：事件头 + 该子类型的定长载荷；未知组合返回 0。
+ * @note 这是内核预留与采集解析的唯一映射，两侧都取内核头的 sizeof，故不会
+ * 各自漂移。当前只有 syscall 域定义载荷，其余 TYPE 一律返回 0。
  */
-constexpr std::size_t SyscallRecordSize(enum syscall_event_type subtype) noexcept
+constexpr std::size_t RecordSize(hng::EventType type,
+                                 uint32_t subtype) noexcept
 {
+    if (type != hng::EventType::SYSCALL_EVENT) {
+        return 0;
+    }
     switch (subtype) {
         case PROCESS_EVENT:
             return sizeof(struct syscall_event_head) +
@@ -56,7 +62,7 @@ constexpr std::size_t SyscallRecordSize(enum syscall_event_type subtype) noexcep
         case SIGNAL_EVENT:
             return sizeof(struct syscall_event_head) +
                    sizeof(struct signal_event);
-        case UNKNOWN_EVENT:
+        default:
             break;
     }
     return 0;

@@ -450,9 +450,10 @@ void signal_to_semantic(const struct syscall_event& raw,
 
 /**
  * @brief 原始事件 → 语义事件纯转换
- * @details 输入事件头（进程身份、凭据、挂载命名空间）原样拷贝，进程名 comm 收敛为
- * 合法 UTF-8 后写入语义事件头部；载荷按 hdr.subtype 分派到对应 helper。
- * hdr.subtype 由内核侧 init_syscall_event_head 归类，此处不做重新推断。
+ * @details 输入事件头（进程身份、凭据、挂载命名空间、时刻、线程与执行主体
+ * 类别）原样拷贝，进程名 comm 收敛为合法 UTF-8 后写入语义事件头部；载荷按
+ * hdr.subtype 分派到对应 helper。hdr.subtype 由内核侧
+ * init_syscall_event_head 归类，此处不做重新推断。
  */
 void Semantic_syscall::transform_one(const struct syscall_event& raw,
                                      hng::syscall_semantic_data& out) const
@@ -469,12 +470,17 @@ void Semantic_syscall::transform_one(const struct syscall_event& raw,
     out.head.comm =
         hng::sanitize_utf8(raw.hdr.head.comm, sizeof(raw.hdr.head.comm));
 
-    // head.type 为顶层事件流类别（hng::EventType，scoped 枚举），与
-    // raw.hdr.subtype （syscall_event_type 的九类细分）不同义；本流恒为 syscall
-    // 语义流，故固定。
-    out.head.type    = hng::EventType::SYSCALL_EVENT;
-    // 语义子类型由内核头原样携带，不再由载荷 variant 下标反推
-    out.head.subtype = raw.hdr.subtype;
+    out.head.ts_ns     = raw.hdr.head.ts_ns;
+    out.head.tid       = raw.hdr.head.tid;
+    out.head.task_kind = hng::ToTaskKind(raw.hdr.head.task_kind);
+    // type 取自事件记录；采集线已保证本域记录是 syscall，故越界时兜底为
+    // SYSCALL_EVENT
+    out.head.type = hng::ToEventType(raw.hdr.head.type)
+                        .value_or(hng::EventType::SYSCALL_EVENT);
+    // 语义子类型由内核头携带；本线只产出 syscall 域 1..9，越界按 UNKNOWN
+    // 兜底
+    out.head.subtype = hng::ToSubtype(raw.hdr.subtype)
+                           .value_or(hng::Subtype::UNKNOWN);
 
     switch (raw.hdr.subtype) {
         case UNKNOWN_EVENT:

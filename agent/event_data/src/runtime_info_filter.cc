@@ -62,7 +62,7 @@ RuntimeInfoFilter& RuntimeInfoFilter::set_etype(
 }
 
 RuntimeInfoFilter& RuntimeInfoFilter::set_subtype(
-    std::vector<syscall_event_type> subtypes)
+    std::vector<hng::Subtype> subtypes)
 {
     subtypes_ = std::move(subtypes);
     sort_unique(subtypes_);
