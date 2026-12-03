@@ -32,6 +32,12 @@ func testHead() *clisv.Eventhead {
 		Comm:          "bash",
 		MntNs:         4026532222,
 		Exe:           "/tmp/test",
+		TsNs:          8812345678901,
+		Tid:           2200,
+		TaskKind:      clisv.TaskKind_TASK_KIND_KTHREAD,
+		CorrId:        0x2a,
+		CorrKind:      clisv.CorrKind_CORR_KIND_WORK_ITEM,
+		CorrMatchType: clisv.CorrMatchType_CORR_MATCH_PTR,
 	}
 }
 
@@ -60,6 +66,16 @@ func TestConvertEventHead(t *testing.T) {
 		Comm:          "bash",
 		MntNS:         4026532222,
 		Exe:           "/tmp/test",
+		TsNs:          8812345678901,
+		TID:           2200,
+		TaskKind:      model.TaskKindKthread,
+		Corr: &model.Corr{
+			Kind:               model.CorrKindWorkItem,
+			ID:                 "0x2a",
+			MatchType:          model.CorrMatchPtr,
+			InitiatorPID:       0,
+			InitiatorStartTime: 0,
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("convertEventHead = %+v, want %+v", got, want)
@@ -71,9 +87,14 @@ func TestConvertEventHead(t *testing.T) {
 
 func TestConvertEventTypes(t *testing.T) {
 	tests := map[clisv.EventType]model.EventType{
-		clisv.EventType_EVENT_TYPE_SYSCALL: model.EventTypeSyscall,
-		clisv.EventType(1):                 "",
-		clisv.EventType(99):                "",
+		clisv.EventType_EVENT_TYPE_SYSCALL:   model.EventTypeSyscall,
+		clisv.EventType_EVENT_TYPE_KTHREAD:   model.EventTypeKthread,
+		clisv.EventType_EVENT_TYPE_IO_URING:  model.EventTypeIOUring,
+		clisv.EventType_EVENT_TYPE_WORKQUEUE: model.EventTypeWorkqueue,
+		clisv.EventType_EVENT_TYPE_NET:       model.EventTypeNet,
+		clisv.EventType_EVENT_TYPE_UMH:       model.EventTypeUMH,
+		clisv.EventType(1):                   "",
+		clisv.EventType(99):                  "",
 	}
 	for in, want := range tests {
 		if got := eventTypeFromProto(in); got != want {
@@ -93,6 +114,11 @@ func TestConvertEventSubtypes(t *testing.T) {
 		clisv.Subtype_SUBTYPE_NETWORK:     model.SubtypeNetwork,
 		clisv.Subtype_SUBTYPE_KERNEL:      model.SubtypeKernel,
 		clisv.Subtype_SUBTYPE_SIGNAL:      model.SubtypeSignal,
+		clisv.Subtype_SUBTYPE_BIRTH:       model.SubtypeBirth,
+		clisv.Subtype_SUBTYPE_RING_CREATE: model.SubtypeRingCreate,
+		clisv.Subtype_SUBTYPE_ENQUEUE:     model.SubtypeEnqueue,
+		clisv.Subtype_SUBTYPE_SOCK_CREATE: model.SubtypeSockCreate,
+		clisv.Subtype_SUBTYPE_REQUEST:     model.SubtypeRequest,
 		clisv.Subtype_SUBTYPE_UNSPECIFIED: "",
 		clisv.Subtype(99):                 "",
 	}
@@ -100,6 +126,92 @@ func TestConvertEventSubtypes(t *testing.T) {
 		if got := subtypeFromProto(in); got != want {
 			t.Errorf("subtypeFromProto(%v) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestConvertTaskKinds(t *testing.T) {
+	tests := map[clisv.TaskKind]model.TaskKind{
+		clisv.TaskKind_TASK_KIND_USER:      model.TaskKindUser,
+		clisv.TaskKind_TASK_KIND_KTHREAD:   model.TaskKindKthread,
+		clisv.TaskKind_TASK_KIND_IO_WORKER: model.TaskKindIowq,
+		clisv.TaskKind(99):                 model.TaskKindUser,
+	}
+	for in, want := range tests {
+		if got := taskKindFromProto(in); got != want {
+			t.Errorf("taskKindFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertCorrKinds(t *testing.T) {
+	tests := map[clisv.CorrKind]model.CorrKind{
+		clisv.CorrKind_CORR_KIND_NONE:          "",
+		clisv.CorrKind_CORR_KIND_WORK_ITEM:     model.CorrKindWorkItem,
+		clisv.CorrKind_CORR_KIND_IO_URING_REQ:  model.CorrKindIOUringReq,
+		clisv.CorrKind_CORR_KIND_IO_URING_RING: model.CorrKindIOUringRing,
+		clisv.CorrKind_CORR_KIND_KTASK:         model.CorrKindKtask,
+		clisv.CorrKind_CORR_KIND_SOCKET:        model.CorrKindSocket,
+		clisv.CorrKind_CORR_KIND_UMH:           model.CorrKindUMH,
+		clisv.CorrKind(99):                     "",
+	}
+	for in, want := range tests {
+		if got := corrKindFromProto(in); got != want {
+			t.Errorf("corrKindFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertCorrMatches(t *testing.T) {
+	tests := map[clisv.CorrMatchType]model.CorrMatch{
+		clisv.CorrMatchType_CORR_MATCH_NONE:       "",
+		clisv.CorrMatchType_CORR_MATCH_OBJECT:     model.CorrMatchObject,
+		clisv.CorrMatchType_CORR_MATCH_PTR:        model.CorrMatchPtr,
+		clisv.CorrMatchType_CORR_MATCH_GENERATION: model.CorrMatchGeneration,
+		clisv.CorrMatchType_CORR_MATCH_TASK:       model.CorrMatchTask,
+		clisv.CorrMatchType_CORR_MATCH_SOFT_TIME:  model.CorrMatchSoftTime,
+		clisv.CorrMatchType_CORR_MATCH_ORPHAN:     model.CorrMatchOrphan,
+		clisv.CorrMatchType(99):                   "",
+	}
+	for in, want := range tests {
+		if got := corrMatchFromProto(in); got != want {
+			t.Errorf("corrMatchFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertEventHeadCorr(t *testing.T) {
+	got := convertEventHead(testHead())
+	if got.Corr == nil {
+		t.Fatal("Corr = nil, want a correlation block")
+	}
+	if got.Corr.ID != "0x2a" {
+		t.Errorf("Corr.ID = %q, want 0x2a", got.Corr.ID)
+	}
+	if got.Corr.Kind != model.CorrKindWorkItem {
+		t.Errorf("Corr.Kind = %q, want work_item", got.Corr.Kind)
+	}
+	if got.Corr.MatchType != model.CorrMatchPtr {
+		t.Errorf("Corr.MatchType = %q, want ptr", got.Corr.MatchType)
+	}
+	if got.Corr.InitiatorPID != 0 || got.Corr.InitiatorStartTime != 0 {
+		t.Errorf("Corr initiator = %d/%d, want 0/0",
+			got.Corr.InitiatorPID, got.Corr.InitiatorStartTime)
+	}
+
+	noCorr := testHead()
+	noCorr.CorrId = 0
+	noCorr.CorrKind = clisv.CorrKind_CORR_KIND_NONE
+	noCorr.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_NONE
+	if got := convertEventHead(noCorr); got.Corr != nil {
+		t.Errorf("Corr = %+v, want nil", got.Corr)
+	}
+
+	orphan := testHead()
+	orphan.CorrId = 0
+	orphan.CorrKind = clisv.CorrKind_CORR_KIND_NONE
+	orphan.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_ORPHAN
+	if got := convertEventHead(orphan); got.Corr == nil {
+		t.Error("Corr = nil, want an orphan correlation block")
 	}
 }
 

@@ -17,7 +17,7 @@ const (
 	maxAtomValues = 4096
 )
 
-// subtypeOrder 是 subtype 取值的输出顺序，按内核 syscall_event_type 的语义顺序排列。
+// subtypeOrder 是 subtype 取值的输出顺序，按 wire 值升序排列。
 var subtypeOrder = map[model.Subtype]int{
 	model.SubtypeProcess:    0,
 	model.SubtypeExec:       1,
@@ -28,6 +28,22 @@ var subtypeOrder = map[model.Subtype]int{
 	model.SubtypeNetwork:    6,
 	model.SubtypeKernel:     7,
 	model.SubtypeSignal:     8,
+	model.SubtypeBirth:      9,
+	model.SubtypeExit:       10,
+	model.SubtypeRename:     11,
+	model.SubtypeRingCreate: 12,
+	model.SubtypeRegister:   13,
+	model.SubtypeSubmit:     14,
+	model.SubtypeAsyncStart: 15,
+	model.SubtypeComplete:   16,
+	model.SubtypeEnqueue:    17,
+	model.SubtypeExecStart:  18,
+	model.SubtypeExecEnd:    19,
+	model.SubtypeSockCreate: 20,
+	model.SubtypeSend:       21,
+	model.SubtypeControl:    22,
+	model.SubtypeRequest:    23,
+	model.SubtypeLand:       24,
 }
 
 // exprKeys 是 -e 允许的 key；key 大小写敏感。
@@ -282,7 +298,8 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 			eventType, ok := parseExprEventType(value)
 			if !ok {
 				return nil, 0, p.errorf(columns[i],
-					"invalid type %q (want syscall)", value)
+					"invalid type %q (want syscall, kthread, io_uring, "+
+						"workqueue, net, or umh)", value)
 			}
 			set[eventType] = true
 		}
@@ -293,8 +310,11 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 			subtype, ok := parseExprSubtype(value)
 			if !ok {
 				return nil, 0, p.errorf(columns[i],
-					"invalid subtype %q (want process, exec, credential, namespace, "+
-						"file, memory, network, kernel, or signal)", value)
+					"invalid subtype %q (want process, exec, credential, "+
+						"namespace, file, memory, network, kernel, signal, "+
+						"birth, exit, rename, ring_create, register, submit, "+
+						"async_start, complete, enqueue, exec_start, exec_end, "+
+						"sock_create, send, control, request, or land)", value)
 			}
 			set[subtype] = true
 		}

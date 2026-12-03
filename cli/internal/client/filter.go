@@ -148,6 +148,16 @@ func toProtoEventType(eventType model.EventType) (clisv.EventType, error) {
 	switch eventType {
 	case model.EventTypeSyscall:
 		return clisv.EventType_EVENT_TYPE_SYSCALL, nil
+	case model.EventTypeKthread:
+		return clisv.EventType_EVENT_TYPE_KTHREAD, nil
+	case model.EventTypeIOUring:
+		return clisv.EventType_EVENT_TYPE_IO_URING, nil
+	case model.EventTypeWorkqueue:
+		return clisv.EventType_EVENT_TYPE_WORKQUEUE, nil
+	case model.EventTypeNet:
+		return clisv.EventType_EVENT_TYPE_NET, nil
+	case model.EventTypeUMH:
+		return clisv.EventType_EVENT_TYPE_UMH, nil
 	default:
 		return 0, fmt.Errorf("unknown event type %q", eventType)
 	}
@@ -173,6 +183,38 @@ func toProtoSubtype(subtype model.Subtype) (clisv.Subtype, error) {
 		return clisv.Subtype_SUBTYPE_KERNEL, nil
 	case model.SubtypeSignal:
 		return clisv.Subtype_SUBTYPE_SIGNAL, nil
+	case model.SubtypeBirth:
+		return clisv.Subtype_SUBTYPE_BIRTH, nil
+	case model.SubtypeExit:
+		return clisv.Subtype_SUBTYPE_EXIT, nil
+	case model.SubtypeRename:
+		return clisv.Subtype_SUBTYPE_RENAME, nil
+	case model.SubtypeRingCreate:
+		return clisv.Subtype_SUBTYPE_RING_CREATE, nil
+	case model.SubtypeRegister:
+		return clisv.Subtype_SUBTYPE_REGISTER, nil
+	case model.SubtypeSubmit:
+		return clisv.Subtype_SUBTYPE_SUBMIT, nil
+	case model.SubtypeAsyncStart:
+		return clisv.Subtype_SUBTYPE_ASYNC_START, nil
+	case model.SubtypeComplete:
+		return clisv.Subtype_SUBTYPE_COMPLETE, nil
+	case model.SubtypeEnqueue:
+		return clisv.Subtype_SUBTYPE_ENQUEUE, nil
+	case model.SubtypeExecStart:
+		return clisv.Subtype_SUBTYPE_EXEC_START, nil
+	case model.SubtypeExecEnd:
+		return clisv.Subtype_SUBTYPE_EXEC_END, nil
+	case model.SubtypeSockCreate:
+		return clisv.Subtype_SUBTYPE_SOCK_CREATE, nil
+	case model.SubtypeSend:
+		return clisv.Subtype_SUBTYPE_SEND, nil
+	case model.SubtypeControl:
+		return clisv.Subtype_SUBTYPE_CONTROL, nil
+	case model.SubtypeRequest:
+		return clisv.Subtype_SUBTYPE_REQUEST, nil
+	case model.SubtypeLand:
+		return clisv.Subtype_SUBTYPE_LAND, nil
 	default:
 		return 0, fmt.Errorf("unknown event subtype %q", subtype)
 	}

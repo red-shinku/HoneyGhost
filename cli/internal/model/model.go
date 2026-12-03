@@ -187,10 +187,57 @@ func (s RuntimeSelector) IsZero() bool {
 type EventType string
 
 const (
-	EventTypeSyscall EventType = "syscall"
+	EventTypeSyscall   EventType = "syscall"
+	EventTypeKthread   EventType = "kthread"
+	EventTypeIOUring   EventType = "io_uring"
+	EventTypeWorkqueue EventType = "workqueue"
+	EventTypeNet       EventType = "net"
+	EventTypeUMH       EventType = "umh"
 )
 
-// Head 是事件头。proto 没有事件时间戳，故本类型不含时间字段。
+// TaskKind 是事件执行主体的类别。
+type TaskKind string
+
+const (
+	TaskKindUser    TaskKind = "user"
+	TaskKindKthread TaskKind = "kthread"
+	TaskKindIowq    TaskKind = "iowq"
+)
+
+// CorrKind 是关联令牌的种类；无关联时整个 Corr 为 nil。
+type CorrKind string
+
+const (
+	CorrKindWorkItem    CorrKind = "work_item"
+	CorrKindIOUringReq  CorrKind = "io_uring_req"
+	CorrKindIOUringRing CorrKind = "io_uring_ring"
+	CorrKindKtask       CorrKind = "ktask"
+	CorrKindSocket      CorrKind = "socket"
+	CorrKindUMH         CorrKind = "umh"
+)
+
+// CorrMatch 是关联令牌的匹配依据；无关联时不取值。
+type CorrMatch string
+
+const (
+	CorrMatchObject     CorrMatch = "object"
+	CorrMatchPtr        CorrMatch = "ptr"
+	CorrMatchGeneration CorrMatch = "generation"
+	CorrMatchTask       CorrMatch = "task"
+	CorrMatchSoftTime   CorrMatch = "soft_time"
+	CorrMatchOrphan     CorrMatch = "orphan"
+)
+
+// Corr 是事件头的关联令牌与发起者快照；无关联时整个字段为 nil。
+type Corr struct {
+	Kind               CorrKind  `json:"kind"`
+	ID                 string    `json:"id"`
+	MatchType          CorrMatch `json:"match_type"`
+	InitiatorPID       uint32    `json:"initiator_pid"`
+	InitiatorStartTime uint64    `json:"initiator_start_time"`
+}
+
+// Head 是事件头。ts_ns 是事件时刻的单调时钟，只用于做差与排序。
 type Head struct {
 	RoleLabel     string    `json:"role_label"`
 	RoleID        uint32    `json:"role_id"`
@@ -201,6 +248,10 @@ type Head struct {
 	PPIDStartTime uint64    `json:"ppid_start_time"`
 	Type          EventType `json:"type"`
 	Subtype       Subtype   `json:"subtype"`
+	TsNs          uint64    `json:"ts_ns"`
+	TID           uint32    `json:"tid"`
+	TaskKind      TaskKind  `json:"task_kind"`
+	Corr          *Corr     `json:"corr"`
 	UID           uint32    `json:"uid"`
 	EUID          uint32    `json:"euid"`
 	Ret           int64     `json:"ret"`

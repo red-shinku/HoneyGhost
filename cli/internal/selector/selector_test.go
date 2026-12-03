@@ -28,6 +28,12 @@ func TestParseSubtypes(t *testing.T) {
 			model.SubtypeNetwork, model.SubtypeKernel,
 		}},
 		{"dedupe", []string{"file", "FILE,file"}, []model.Subtype{model.SubtypeFile}},
+		{"new subtype", []string{"exec_start"},
+			[]model.Subtype{model.SubtypeExecStart}},
+		{"new subtype across segments", []string{"land,birth,ring_create"},
+			[]model.Subtype{
+				model.SubtypeBirth, model.SubtypeRingCreate, model.SubtypeLand,
+			}},
 	}
 
 	for _, tt := range tests {

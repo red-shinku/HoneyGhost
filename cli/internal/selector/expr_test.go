@@ -65,9 +65,22 @@ func TestParseExpr(t *testing.T) {
 			typeAtom(model.FilterCompareEq, model.EventTypeSyscall),
 		},
 		{
+			"new types sorted",
+			[]string{"type=umh,workqueue,net,kthread,io_uring"},
+			typeAtom(model.FilterCompareEq, model.EventTypeKthread,
+				model.EventTypeIOUring, model.EventTypeWorkqueue,
+				model.EventTypeNet, model.EventTypeUMH),
+		},
+		{
 			"subtypes case insensitive and canonical",
 			[]string{"subtype=EXEC,process,exec"},
 			subtypeAtom(model.FilterCompareEq, model.SubtypeProcess, model.SubtypeExec),
+		},
+		{
+			"new subtypes sorted and deduped",
+			[]string{"subtype=land,exec_start,BIRTH,land,request"},
+			subtypeAtom(model.FilterCompareEq, model.SubtypeBirth,
+				model.SubtypeExecStart, model.SubtypeRequest, model.SubtypeLand),
 		},
 		{
 			"role prefix",

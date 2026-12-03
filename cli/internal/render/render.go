@@ -273,8 +273,8 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 // events 表格的固定列宽：逐行输出时无法预知后续字段宽度，
 // 固定宽度保证每一行都与表头对齐；超宽字段原样溢出，不截断。
 const (
-	eventHeaderFormat = "%-7s %-9s %-10s %-10s %-10s %-10s %-24s %-10s %s\n"
-	eventRowFormat    = "%-7s %-9s %-10d %-10d %-10d %-10d %-24s %-10s %s\n"
+	eventHeaderFormat = "%-10s %-12s %-10s %-10s %-10s %-10s %-24s %-10s %s\n"
+	eventRowFormat    = "%-10s %-12s %-10d %-10d %-10d %-10d %-24s %-10s %s\n"
 )
 
 func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
@@ -332,8 +332,8 @@ const pathUnresolvedFlag uint64 = 1 << 1
 
 // eventDetail 生成人读摘要；不是稳定契约，脚本应使用 JSON。
 //
-// 载荷摘要之后统一追加事件头字段，顺序为 RET、COMM、EXE、MNTNS：RET 恒输出；
-// 其余仅在已采集且非空（MNTNS 还要求不是初始命名空间）时输出。
+// 载荷摘要之后统一追加事件头字段，顺序为 RET、COMM、EXE、MNTNS、TID、KIND、
+// CORR；默认值不输出（RET 恒输出，MNTNS 还要求不是初始命名空间）。
 func eventDetail(head model.Head, p model.Payload) string {
 	detail := payloadDetail(p)
 	detail += fmt.Sprintf(" RET=%d", head.Ret)
@@ -345,6 +345,15 @@ func eventDetail(head model.Head, p model.Payload) string {
 	}
 	if head.MntNS != 0 && head.MntNS != initMntNSInum {
 		detail += fmt.Sprintf(" MNTNS=%d", head.MntNS)
+	}
+	if head.TID != 0 && head.TID != head.PID {
+		detail += fmt.Sprintf(" TID=%d", head.TID)
+	}
+	if head.TaskKind != "" && head.TaskKind != model.TaskKindUser {
+		detail += " KIND=" + string(head.TaskKind)
+	}
+	if head.Corr != nil {
+		detail += fmt.Sprintf(" CORR=%s:%s", head.Corr.Kind, head.Corr.ID)
 	}
 	return detail
 }

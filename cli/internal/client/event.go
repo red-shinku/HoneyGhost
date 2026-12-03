@@ -110,6 +110,16 @@ func eventTypeFromProto(eventType clisv.EventType) model.EventType {
 	switch eventType {
 	case clisv.EventType_EVENT_TYPE_SYSCALL:
 		return model.EventTypeSyscall
+	case clisv.EventType_EVENT_TYPE_KTHREAD:
+		return model.EventTypeKthread
+	case clisv.EventType_EVENT_TYPE_IO_URING:
+		return model.EventTypeIOUring
+	case clisv.EventType_EVENT_TYPE_WORKQUEUE:
+		return model.EventTypeWorkqueue
+	case clisv.EventType_EVENT_TYPE_NET:
+		return model.EventTypeNet
+	case clisv.EventType_EVENT_TYPE_UMH:
+		return model.EventTypeUMH
 	default:
 		return ""
 	}
@@ -135,6 +145,93 @@ func subtypeFromProto(subtype clisv.Subtype) model.Subtype {
 		return model.SubtypeKernel
 	case clisv.Subtype_SUBTYPE_SIGNAL:
 		return model.SubtypeSignal
+	case clisv.Subtype_SUBTYPE_BIRTH:
+		return model.SubtypeBirth
+	case clisv.Subtype_SUBTYPE_EXIT:
+		return model.SubtypeExit
+	case clisv.Subtype_SUBTYPE_RENAME:
+		return model.SubtypeRename
+	case clisv.Subtype_SUBTYPE_RING_CREATE:
+		return model.SubtypeRingCreate
+	case clisv.Subtype_SUBTYPE_REGISTER:
+		return model.SubtypeRegister
+	case clisv.Subtype_SUBTYPE_SUBMIT:
+		return model.SubtypeSubmit
+	case clisv.Subtype_SUBTYPE_ASYNC_START:
+		return model.SubtypeAsyncStart
+	case clisv.Subtype_SUBTYPE_COMPLETE:
+		return model.SubtypeComplete
+	case clisv.Subtype_SUBTYPE_ENQUEUE:
+		return model.SubtypeEnqueue
+	case clisv.Subtype_SUBTYPE_EXEC_START:
+		return model.SubtypeExecStart
+	case clisv.Subtype_SUBTYPE_EXEC_END:
+		return model.SubtypeExecEnd
+	case clisv.Subtype_SUBTYPE_SOCK_CREATE:
+		return model.SubtypeSockCreate
+	case clisv.Subtype_SUBTYPE_SEND:
+		return model.SubtypeSend
+	case clisv.Subtype_SUBTYPE_CONTROL:
+		return model.SubtypeControl
+	case clisv.Subtype_SUBTYPE_REQUEST:
+		return model.SubtypeRequest
+	case clisv.Subtype_SUBTYPE_LAND:
+		return model.SubtypeLand
+	default:
+		return ""
+	}
+}
+
+func taskKindFromProto(kind clisv.TaskKind) model.TaskKind {
+	switch kind {
+	case clisv.TaskKind_TASK_KIND_USER:
+		return model.TaskKindUser
+	case clisv.TaskKind_TASK_KIND_KTHREAD:
+		return model.TaskKindKthread
+	case clisv.TaskKind_TASK_KIND_IO_WORKER:
+		return model.TaskKindIowq
+	default:
+		return model.TaskKindUser
+	}
+}
+
+func corrKindFromProto(kind clisv.CorrKind) model.CorrKind {
+	switch kind {
+	case clisv.CorrKind_CORR_KIND_WORK_ITEM:
+		return model.CorrKindWorkItem
+	case clisv.CorrKind_CORR_KIND_IO_URING_REQ:
+		return model.CorrKindIOUringReq
+	case clisv.CorrKind_CORR_KIND_IO_URING_RING:
+		return model.CorrKindIOUringRing
+	case clisv.CorrKind_CORR_KIND_KTASK:
+		return model.CorrKindKtask
+	case clisv.CorrKind_CORR_KIND_SOCKET:
+		return model.CorrKindSocket
+	case clisv.CorrKind_CORR_KIND_UMH:
+		return model.CorrKindUMH
+	case clisv.CorrKind_CORR_KIND_NONE:
+		return ""
+	default:
+		return ""
+	}
+}
+
+func corrMatchFromProto(match clisv.CorrMatchType) model.CorrMatch {
+	switch match {
+	case clisv.CorrMatchType_CORR_MATCH_OBJECT:
+		return model.CorrMatchObject
+	case clisv.CorrMatchType_CORR_MATCH_PTR:
+		return model.CorrMatchPtr
+	case clisv.CorrMatchType_CORR_MATCH_GENERATION:
+		return model.CorrMatchGeneration
+	case clisv.CorrMatchType_CORR_MATCH_TASK:
+		return model.CorrMatchTask
+	case clisv.CorrMatchType_CORR_MATCH_SOFT_TIME:
+		return model.CorrMatchSoftTime
+	case clisv.CorrMatchType_CORR_MATCH_ORPHAN:
+		return model.CorrMatchOrphan
+	case clisv.CorrMatchType_CORR_MATCH_NONE:
+		return ""
 	default:
 		return ""
 	}
@@ -181,6 +278,18 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 	if in == nil {
 		return model.Head{}
 	}
+	var corr *model.Corr
+	if in.GetCorrId() != 0 ||
+		in.GetCorrMatchType() != clisv.CorrMatchType_CORR_MATCH_NONE {
+		// 发起者身份与归属尚未下发，当前恒 0。
+		corr = &model.Corr{
+			Kind:               corrKindFromProto(in.GetCorrKind()),
+			ID:                 fmt.Sprintf("0x%x", in.GetCorrId()),
+			MatchType:          corrMatchFromProto(in.GetCorrMatchType()),
+			InitiatorPID:       0,
+			InitiatorStartTime: 0,
+		}
+	}
 	return model.Head{
 		RoleLabel:     in.GetRoleLabel(),
 		RoleID:        in.GetRoleID(),
@@ -191,6 +300,10 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 		PPIDStartTime: in.GetPpidStartTime(),
 		Type:          eventTypeFromProto(in.GetType()),
 		Subtype:       subtypeFromProto(in.GetSubtype()),
+		TsNs:          in.GetTsNs(),
+		TID:           in.GetTid(),
+		TaskKind:      taskKindFromProto(in.GetTaskKind()),
+		Corr:          corr,
 		UID:           in.GetUid(),
 		EUID:          in.GetEuid(),
 		Ret:           in.GetRet(),

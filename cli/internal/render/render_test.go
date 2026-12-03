@@ -299,6 +299,7 @@ func testEvents() []model.Event {
 				PPID:      1,
 				Type:      model.EventTypeSyscall,
 				Subtype:   model.SubtypeExec,
+				TaskKind:  model.TaskKindUser,
 				UID:       0,
 				EUID:      1000,
 				Ret:       0,
@@ -322,16 +323,17 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2004,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeNamespace,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     0,
-				Comm:    "bash",
-				MntNS:   4026532222,
+				RoleID:   7,
+				PID:      2004,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeNamespace,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      0,
+				Comm:     "bash",
+				MntNS:    4026532222,
 			},
 			// 一次 unshare 新建 MNT 与 USER 两个命名空间：掩码按固定顺序展开
 			Payload: model.Payload{Kind: model.SubtypeNamespace, Fields: map[string]any{
@@ -343,17 +345,18 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2002,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeFile,
-				UID:     1000,
-				EUID:    0,
-				Ret:     0,
-				Comm:    "nginx",
-				MntNS:   4026532222,
-				Exe:     "/usr/sbin/nginx",
+				RoleID:   7,
+				PID:      2002,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeFile,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     0,
+				Ret:      0,
+				Comm:     "nginx",
+				MntNS:    4026532222,
+				Exe:      "/usr/sbin/nginx",
 			},
 			Payload: model.Payload{Kind: model.SubtypeFile, Fields: map[string]any{
 				"path1":        "/etc/nginx/nginx.conf",
@@ -369,16 +372,17 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2003,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeFile,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     -2,
-				Comm:    "bash",
-				MntNS:   initMntNSInum,
+				RoleID:   7,
+				PID:      2003,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeFile,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      -2,
+				Comm:     "bash",
+				MntNS:    initMntNSInum,
 			},
 			// 内核未能解析为绝对路径：path1 是原始串，渲染时加 ? 前缀
 			Payload: model.Payload{Kind: model.SubtypeFile, Fields: map[string]any{
@@ -395,16 +399,17 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2005,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeFile,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     0,
-				Comm:    "mv",
-				MntNS:   initMntNSInum,
+				RoleID:   7,
+				PID:      2005,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeFile,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      0,
+				Comm:     "mv",
+				MntNS:    initMntNSInum,
 			},
 			// rename 的第二路径：path2 非空时按 path2= 追加，两个 dirfd 各自呈现
 			Payload: model.Payload{Kind: model.SubtypeFile, Fields: map[string]any{
@@ -421,17 +426,18 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2006,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeMemory,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     0x7f0000000000,
-				Comm:    "nginx",
-				MntNS:   initMntNSInum,
-				Exe:     "/usr/sbin/nginx",
+				RoleID:   7,
+				PID:      2006,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeMemory,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      0x7f0000000000,
+				Comm:     "nginx",
+				MntNS:    initMntNSInum,
+				Exe:      "/usr/sbin/nginx",
 			},
 			// 文件映射：源路径与区段起点一并呈现，W|X 追加 wx
 			Payload: model.Payload{Kind: model.SubtypeMemory, Fields: map[string]any{
@@ -443,16 +449,17 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2007,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeNetwork,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     0,
-				Comm:    "dbus-daemon",
-				MntNS:   4026532222,
+				RoleID:   7,
+				PID:      2007,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeNetwork,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      0,
+				Comm:     "dbus-daemon",
+				MntNS:    4026532222,
 			},
 			// AF_UNIX：目标按 sun_path 呈现，抽象命名空间以 @ 开头
 			Payload: model.Payload{Kind: model.SubtypeNetwork, Fields: map[string]any{
@@ -464,16 +471,17 @@ func testEvents() []model.Event {
 		},
 		{
 			Head: model.Head{
-				RoleID:  7,
-				PID:     2008,
-				PPID:    1,
-				Type:    model.EventTypeSyscall,
-				Subtype: model.SubtypeSignal,
-				UID:     1000,
-				EUID:    1000,
-				Ret:     0,
-				Comm:    "kill",
-				MntNS:   initMntNSInum,
+				RoleID:   7,
+				PID:      2008,
+				PPID:     1,
+				Type:     model.EventTypeSyscall,
+				Subtype:  model.SubtypeSignal,
+				TaskKind: model.TaskKindUser,
+				UID:      1000,
+				EUID:     1000,
+				Ret:      0,
+				Comm:     "kill",
+				MntNS:    initMntNSInum,
 			},
 			// tgkill：目标线程组与 tid 分别呈现
 			Payload: model.Payload{Kind: model.SubtypeSignal, Fields: map[string]any{
@@ -495,6 +503,65 @@ func TestGoldenEventsTable(t *testing.T) {
 func TestGoldenEventsJSON(t *testing.T) {
 	stats := []model.StreamStats{{DroppedEvents: 12}}
 	checkGolden(t, "events_json", renderStream(t, FormatJSON, Options{}, testEvents(), stats))
+}
+
+// newFieldEvent 是带新 TYPE、线程字段与关联块的事件夹具。
+func newFieldEvent() model.Event {
+	return model.Event{
+		Head: model.Head{
+			RoleLabel: "nginx:1.25",
+			RoleID:    7,
+			ContextID: 3,
+			PID:       2211,
+			PPID:      2,
+			Type:      model.EventTypeWorkqueue,
+			Subtype:   model.SubtypeExecStart,
+			TsNs:      8812345678901,
+			TID:       2212,
+			TaskKind:  model.TaskKindKthread,
+			UID:       0,
+			EUID:      0,
+			Ret:       0,
+			Comm:      "kworker/u8:1",
+			MntNS:     initMntNSInum,
+			Corr: &model.Corr{
+				Kind:               model.CorrKindWorkItem,
+				ID:                 "0x1f3a9c07e4b2",
+				MatchType:          model.CorrMatchPtr,
+				InitiatorPID:       1234,
+				InitiatorStartTime: 1730000000987654321,
+			},
+		},
+		Payload: model.Payload{
+			Kind: model.SubtypeExecStart,
+			Fields: map[string]any{
+				"wq_name": "xfs-buf/nvme0n1",
+				"func":    "xfs_buf_ioend",
+				"cpu":     uint32(3),
+			},
+		},
+	}
+}
+
+func TestGoldenEventsTableNewFields(t *testing.T) {
+	checkGolden(t, "events_table_new_fields",
+		renderStream(t, FormatTable, Options{},
+			[]model.Event{newFieldEvent()}, nil))
+}
+
+func TestGoldenEventsJSONNewFields(t *testing.T) {
+	checkGolden(t, "events_json_new_fields",
+		renderStream(t, FormatJSON, Options{},
+			[]model.Event{newFieldEvent()}, nil))
+}
+
+func TestGoldenEventsJSONCorrNull(t *testing.T) {
+	ev := newFieldEvent()
+	ev.Head.Corr = nil
+	ev.Head.TID = 0
+	ev.Head.TaskKind = model.TaskKindUser
+	checkGolden(t, "events_json_corr_null",
+		renderStream(t, FormatJSON, Options{}, []model.Event{ev}, nil))
 }
 
 func TestEventDetail(t *testing.T) {
@@ -1028,9 +1095,24 @@ func TestEventDetailHeadFields(t *testing.T) {
 		{"initial mnt_ns hidden", model.Head{MntNS: initMntNSInum},
 			detail + " RET=0"},
 		{"unknown mnt_ns hidden", model.Head{MntNS: 0}, detail + " RET=0"},
+		{"tid differs", model.Head{TID: 2, PID: 1}, detail + " RET=0 TID=2"},
+		{"tid same as pid hidden", model.Head{TID: 1, PID: 1},
+			detail + " RET=0"},
+		{"kind user hidden", model.Head{TaskKind: model.TaskKindUser},
+			detail + " RET=0"},
+		{"kind kthread", model.Head{TaskKind: model.TaskKindKthread},
+			detail + " RET=0 KIND=kthread"},
+		{"corr", model.Head{Corr: &model.Corr{
+			Kind: model.CorrKindWorkItem, ID: "0x2a"}},
+			detail + " RET=0 CORR=work_item:0x2a"},
 		{"all", model.Head{Comm: "bash", Ret: -2, Exe: "/tmp/test",
-			MntNS: 4026532222},
-			detail + " RET=-2 COMM=bash EXE=/tmp/test MNTNS=4026532222"},
+			MntNS: 4026532222, PID: 1, TID: 2,
+			TaskKind: model.TaskKindKthread,
+			Corr: &model.Corr{
+				Kind: model.CorrKindWorkItem, ID: "0x2a",
+			}},
+			detail + " RET=-2 COMM=bash EXE=/tmp/test MNTNS=4026532222 " +
+				"TID=2 KIND=kthread CORR=work_item:0x2a"},
 	}
 
 	for _, tt := range tests {

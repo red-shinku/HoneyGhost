@@ -13,9 +13,14 @@ import (
 	"honeyghost/cli/internal/model"
 )
 
-// 事件来源只有 syscall；-e 的 type 原子仍按此表校验。
+// eventTypeOrder 是 type 取值的输出顺序，按 wire 值升序排列。
 var eventTypeOrder = map[model.EventType]int{
-	model.EventTypeSyscall: 0,
+	model.EventTypeSyscall:   0,
+	model.EventTypeKthread:   4,
+	model.EventTypeIOUring:   5,
+	model.EventTypeWorkqueue: 6,
+	model.EventTypeNet:       7,
+	model.EventTypeUMH:       8,
 }
 
 // ParseSubtypes 解析 -t 的取值：可重复或逗号分隔，大小写不敏感。
@@ -30,8 +35,11 @@ func ParseSubtypes(values []string) ([]model.Subtype, error) {
 			subtype := model.Subtype(strings.ToLower(token))
 			if _, ok := subtypeOrder[subtype]; !ok {
 				return nil, fmt.Errorf(
-					"invalid event subtype %q (want process, exec, credential, namespace, "+
-						"file, memory, network, kernel, or signal)", token)
+					"invalid event subtype %q (want process, exec, credential, "+
+						"namespace, file, memory, network, kernel, signal, "+
+						"birth, exit, rename, ring_create, register, submit, "+
+						"async_start, complete, enqueue, exec_start, exec_end, "+
+						"sock_create, send, control, request, or land)", token)
 			}
 			seen[subtype] = true
 		}

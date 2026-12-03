@@ -48,6 +48,27 @@ const (
 	SubtypeNetwork    Subtype = "network"
 	SubtypeKernel     Subtype = "kernel"
 	SubtypeSignal     Subtype = "signal"
+
+	SubtypeBirth  Subtype = "birth"
+	SubtypeExit   Subtype = "exit"
+	SubtypeRename Subtype = "rename"
+
+	SubtypeRingCreate Subtype = "ring_create"
+	SubtypeRegister   Subtype = "register"
+	SubtypeSubmit     Subtype = "submit"
+	SubtypeAsyncStart Subtype = "async_start"
+	SubtypeComplete   Subtype = "complete"
+
+	SubtypeEnqueue   Subtype = "enqueue"
+	SubtypeExecStart Subtype = "exec_start"
+	SubtypeExecEnd   Subtype = "exec_end"
+
+	SubtypeSockCreate Subtype = "sock_create"
+	SubtypeSend       Subtype = "send"
+	SubtypeControl    Subtype = "control"
+
+	SubtypeRequest Subtype = "request"
+	SubtypeLand    Subtype = "land"
 )
 
 // FilterAtom 是单个谓词。
