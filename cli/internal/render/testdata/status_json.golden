@@ -44,5 +44,40 @@
     "parent_missing": 2,
     "tombstone_depth": 4
   },
-  "runtime_stats": null
+  "runtime_stats": {
+    "collector": [],
+    "engine": {
+      "unsettled_events": 1,
+      "peak_cli_streams": 2,
+      "queue_rejected": 3,
+      "idle_waits": 4,
+      "syscall_dropped": 5,
+      "origin_unattributed": 6
+    },
+    "kernel_task": {
+      "entries": 7,
+      "seeded": 8,
+      "births": 9,
+      "exits": 10,
+      "renames": 11,
+      "promoted_to_process": 12,
+      "tombstone_rejected": 13,
+      "tombstone_depth": 14,
+      "by_class": [
+        {
+          "klass": "WORKER",
+          "count": 2
+        },
+        {
+          "klass": "OTHER",
+          "count": 5
+        }
+      ]
+    },
+    "cli": {
+      "active": 1,
+      "peak": 2,
+      "dropped": 3
+    }
+  }
 }

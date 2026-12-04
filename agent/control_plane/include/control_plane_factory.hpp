@@ -10,7 +10,6 @@
 
 #include "agent/control_plane/include/context_component.hpp"
 #include "agent/control_plane/include/control_plane.hpp"
-#include "agent/control_plane/include/kernel_task_registry.hpp"
 #include "agent/control_plane/include/process_component.hpp"
 #include "agent/control_plane/include/role_component.hpp"
 
@@ -57,14 +56,6 @@ class ControlPlaneFactory {
      */
     static std::unique_ptr<RoleComponent> create_role(
         RoleComponentOptions options = {});
-
-    /**
-     * @brief 构造内核线程注册表。
-     * @param options 墓碑表、时钟与分片数
-     * @return 可直接使用的注册表；不受组件存活名额约束
-     */
-    static std::unique_ptr<KernelTaskRegistry> create_kernel_task_registry(
-        KernelTaskRegistryOptions options = {});
 
     ControlPlaneFactory() = delete;
 };

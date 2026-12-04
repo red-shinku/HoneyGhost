@@ -89,11 +89,33 @@ func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 	}
 	if engine := in.GetEngine(); engine != nil {
 		out.Engine = &model.EngineStats{
-			UnsettledEvents: engine.GetUnsettledEvents(),
-			PeakCLIStreams:  engine.GetPeakCliStreams(),
-			QueueRejected:   engine.GetQueueRejected(),
-			IdleWaits:       engine.GetIdleWaits(),
-			SyscallDropped:  engine.GetSyscallDropped(),
+			UnsettledEvents:    engine.GetUnsettledEvents(),
+			PeakCLIStreams:     engine.GetPeakCliStreams(),
+			QueueRejected:      engine.GetQueueRejected(),
+			IdleWaits:          engine.GetIdleWaits(),
+			SyscallDropped:     engine.GetSyscallDropped(),
+			OriginUnattributed: engine.GetOriginUnattributed(),
+		}
+	}
+	if kernelTask := in.GetKernelTask(); kernelTask != nil {
+		byClass := make([]model.KernelTaskClassCount, 0,
+			len(kernelTask.GetByClass()))
+		for _, entry := range kernelTask.GetByClass() {
+			byClass = append(byClass, model.KernelTaskClassCount{
+				Klass: entry.GetKlass(),
+				Count: entry.GetCount(),
+			})
+		}
+		out.KernelTask = &model.KernelTaskStats{
+			Entries:           kernelTask.GetEntries(),
+			Seeded:            kernelTask.GetSeeded(),
+			Births:            kernelTask.GetBirths(),
+			Exits:             kernelTask.GetExits(),
+			Renames:           kernelTask.GetRenames(),
+			PromotedToProcess: kernelTask.GetPromotedToProcess(),
+			TombstoneRejected: kernelTask.GetTombstoneRejected(),
+			TombstoneDepth:    kernelTask.GetTombstoneDepth(),
+			ByClass:           byClass,
 		}
 	}
 	if cli := in.GetCli(); cli != nil {

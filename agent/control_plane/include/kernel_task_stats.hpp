@@ -1,8 +1,8 @@
 /**
  * @file kernel_task_stats.hpp
- * @brief 内核线程注册表的观测快照
- * @details 供 KernelTaskStore::stats()、KernelTaskRegistry::stats() 与装配层
- *          读取；字段均来自一次快照，不保证与其他快照严格同步。
+ * @brief 内核线程注册表的公共快照类型
+ * @details 供 KernelTaskLookup 与装配层读取；字段均来自一次快照，不保证与其
+ *          他快照严格同步。
  * @author red_shinku
  * @date 2026.12.04
  */
@@ -12,8 +12,25 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 
 #include "agent/control_plane/include/kernel_task_class.hpp"
+#include "agent/event_data/include/process.hpp"
+
+namespace hng {
+
+/**
+ * @brief 一条内核线程的对外快照
+ * @details comm 已去掉定长缓冲的尾零；身份与记录字段取自同一把分片锁内。
+ */
+struct KernelTaskSnapshot {
+    hng::Process id{};                           ///< 身份 (pid, start_time)
+    std::string comm;                            ///< 内核线程名
+    KthreadClass klass = KthreadClass::UNKNOWN;  ///< 按 comm 分类
+    hng::Process creator{};                      ///< 创建者；未知时为 (0, 0)
+    std::uint64_t first_seen_ns = 0;             ///< 首次登记时刻
+    std::uint64_t last_seen_ns  = 0;             ///< 最近一次诞生或刷新时刻
+};
 
 /**
  * @brief 内核线程注册表的观测快照
@@ -35,5 +52,7 @@ struct KernelTaskStats {
     /// 当前：按类别统计的存活条目数
     std::array<std::uint64_t, kthread_class_count> by_class{};
 };
+
+}  // namespace hng
 
 #endif  // HNG_KERNEL_TASK_STATS_HPP_

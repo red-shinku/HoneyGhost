@@ -31,7 +31,7 @@ void add_syscall_source(
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
     ProcessUpdateService* process_update,
     ProcessLookupService* process_lookup, RoleJoinService* role_join,
-    RoleLookupService* role_lookup, hng::KernelTaskRegistry* kernel_tasks)
+    RoleLookupService* role_lookup, hng::KernelTaskRegistrar* kernel_tasks)
 {
     options.sources.push_back(hng::make_syscall_semantic_source(
         input, ctx_maintainer, process_join, process_update, process_lookup,

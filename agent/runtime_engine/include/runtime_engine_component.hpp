@@ -27,7 +27,7 @@ namespace hng {
 template <class T>
 class EventChannelReader;
 
-class KernelTaskRegistry;
+class KernelTaskRegistrar;
 struct syscall_semantic_data;
 
 class SemanticSource;  // 定义在 src/semantic_source.hpp，不对外暴露
@@ -44,6 +44,8 @@ struct RuntimeEngineStats {
     uint64_t idle_waits       = 0;
     /// 累计：系统调用语义通道未入队的元素数（队列满与通道关闭合计）
     uint64_t syscall_dropped  = 0;
+    /// 累计：发起者已识别但归属未落定的事件数
+    uint64_t origin_unattributed = 0;
 };
 
 /**
@@ -64,14 +66,14 @@ struct RuntimeEngineOptions {
 };
 
 /// @brief 向选项追加一条系统调用语义源
-/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表可空
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表写入口可空
 void add_syscall_source(
     RuntimeEngineOptions& options,
     hng::EventChannelReader<hng::syscall_semantic_data>* input,
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
     ProcessUpdateService* process_update,
     ProcessLookupService* process_lookup, RoleJoinService* role_join,
-    RoleLookupService* role_lookup, hng::KernelTaskRegistry* kernel_tasks);
+    RoleLookupService* role_lookup, hng::KernelTaskRegistrar* kernel_tasks);
 
 /**
  * @brief 运行时引擎组件的公共句柄。

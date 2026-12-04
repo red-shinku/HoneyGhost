@@ -16,7 +16,7 @@ SyscallSemanticSource::SyscallSemanticSource(
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
     ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
     RoleJoinService* role_join, RoleLookupService* role_lookup,
-    hng::KernelTaskRegistry* kernel_tasks)
+    hng::KernelTaskRegistrar* kernel_tasks)
     : input_(input),
       pipeline_(ctx_maintainer, process_join, process_update, process_lookup,
                 role_join, role_lookup, kernel_tasks)
@@ -58,7 +58,7 @@ std::unique_ptr<hng::SemanticSource> make_syscall_semantic_source(
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
     ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
     RoleJoinService* role_join, RoleLookupService* role_lookup,
-    hng::KernelTaskRegistry* kernel_tasks)
+    hng::KernelTaskRegistrar* kernel_tasks)
 {
     return std::make_unique<SyscallSemanticSource>(
         input, ctx_maintainer, process_join, process_update, process_lookup,

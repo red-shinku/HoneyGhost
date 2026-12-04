@@ -10,7 +10,7 @@
 #include <utility>
 #include <variant>
 
-#include "agent/control_plane/include/kernel_task_registry.hpp"
+#include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/event_data/include/task_kind.hpp"
 #include "agent/runtime_engine/src/runtime_packaging.hpp"
 
@@ -27,7 +27,7 @@ RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
                                  ProcessLookupService* process_lookup,
                                  RoleJoinService* role_join,
                                  RoleLookupService* role_lookup,
-                                 hng::KernelTaskRegistry* kernel_tasks)
+                                 hng::KernelTaskRegistrar* kernel_tasks)
     : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),

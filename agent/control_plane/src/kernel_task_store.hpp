@@ -128,7 +128,7 @@ class KernelTaskStore {
 
     /// @brief 异常态与容量观测快照
     /// @note 计数为原子量；entries、tombstone_depth 与 by_class 为当前值
-    KernelTaskStats stats() const;
+    hng::KernelTaskStats stats() const;
 
     /// @brief 按类别统计的当前存活条目数
     std::array<std::uint64_t, kthread_class_count> class_counts() const;

@@ -35,7 +35,7 @@ class SyscallSemanticSource final : public hng::SemanticSource {
      * @param process_lookup 控制平面进程查询接口，非拥有；空表示未接线
      * @param role_join 控制平面角色归属接口，非拥有
      * @param role_lookup 控制平面角色查询接口，非拥有
-     * @param kernel_tasks 内核线程注册表，非拥有；空表示未接线
+     * @param kernel_tasks 内核线程注册表写入口，非拥有；空表示未接线
      */
     SyscallSemanticSource(
         hng::EventChannelReader<hng::syscall_semantic_data>* input,
@@ -43,7 +43,7 @@ class SyscallSemanticSource final : public hng::SemanticSource {
         ProcessUpdateService* process_update,
         ProcessLookupService* process_lookup, RoleJoinService* role_join,
         RoleLookupService* role_lookup,
-        hng::KernelTaskRegistry* kernel_tasks = nullptr);
+        hng::KernelTaskRegistrar* kernel_tasks = nullptr);
 
     const char* name() const noexcept override;
     int epoll_fd() const noexcept override;

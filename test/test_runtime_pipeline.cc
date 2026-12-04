@@ -12,7 +12,7 @@
  *  - update_exe_image 收到的是 image 而不是 semantic_filename；
  *  - 归属快照与决策值互不干扰：决策为空时快照仍照实填；
  *  - 角色归属的父进程回退：自身未落定时取父进程归属，已落定时不受影响；
- *  - exec 升格：USER 命中 registry 时删除条目并计数，KTHREAD 不删除；
+ *  - exec 升格：USER 调用升格入口，KTHREAD 不调用；
  *  - 取事件纪律：每轮取至多一条；
  *  - 槽位为 0 时不取事件。
  * @author red-shinku
@@ -26,11 +26,12 @@
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include "agent/control_plane/include/kernel_task_registry.hpp"
+#include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_service.hpp"
 #include "agent/control_plane/include/role_service.hpp"
 
@@ -49,6 +50,33 @@ int g_fail = 0;
 hng::Process mk(uint32_t pid, uint64_t start) { return hng::Process{pid, start}; }
 
 // ---- 控制平面替身 ----
+
+/// @brief 内核线程注册表写入口替身：只记录升格入口的调用次数
+class FakeKernelTaskRegistrar final : public hng::KernelTaskRegistrar {
+   public:
+    std::size_t seed(
+        const std::vector<hng::KernelTaskSeedEntry>&) override
+    {
+        return 0;
+    }
+
+    void upsert_birth(hng::Process, std::string_view, hng::Process) override
+    {
+    }
+
+    void remove(hng::Process) override {}
+
+    void update_comm(hng::Process, std::string_view) override {}
+
+    std::optional<hng::Process> promote_to_process(hng::Process) override
+    {
+        ++promote_calls;
+        return creator;
+    }
+
+    int promote_calls = 0;
+    std::optional<hng::Process> creator;
+};
 
 /// 控制平面 context 服务的极简替身：仅登记 context 根进程 → contextID
 class FakeContextService final : public ContextLookupService,
@@ -499,19 +527,16 @@ void run_exe_exec_without_image()
 
 // ---- exec 升格 ----
 
-/// @brief USER 的 EXEC 命中 registry：条目消失、升格计数 +1
+/// @brief USER 的 EXEC 调用升格入口一次
 void run_exec_promotion()
 {
     Env env;
-    hng::KernelTaskRegistry registry;
-    const hng::Process self    = mk(7000, 700);
-    const hng::Process creator = mk(1, 10);
-    CHECK(registry.upsert_birth(self, "kworker/0:1", creator),
-          "升格前应能登记内核线程");
+    FakeKernelTaskRegistrar registrar;
+    registrar.creator = mk(1, 10);
 
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
                          &env.process_lookup, &env.role_join,
-                         &env.role_lookup, &registry);
+                         &env.role_lookup, &registrar);
     hng::syscall_semantic_data ev =
         make_exec(7000, 700, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
     ev.head.task_kind = hng::TaskKind::USER;
@@ -520,23 +545,18 @@ void run_exec_promotion()
     RuntimeDraft drafts[1]{};
     CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
           "EXEC 事件应取出一条");
-    CHECK(!registry.lookup(self).has_value(), "命中后条目应消失");
-    CHECK(registry.stats().promoted_to_process == 1, "升格计数应 +1");
-    CHECK(registry.tombstone_size() == 0, "升格不得写墓碑");
+    CHECK(registrar.promote_calls == 1, "USER 的 EXEC 应调用升格入口一次");
 }
 
 /// @brief KTHREAD 的 EXEC 不触发升格
 void run_exec_kthread_not_promoted()
 {
     Env env;
-    hng::KernelTaskRegistry registry;
-    const hng::Process self = mk(7100, 710);
-    CHECK(registry.upsert_birth(self, "kworker/0:2", mk(1, 10)),
-          "应能登记内核线程");
+    FakeKernelTaskRegistrar registrar;
 
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
                          &env.process_lookup, &env.role_join,
-                         &env.role_lookup, &registry);
+                         &env.role_lookup, &registrar);
     hng::syscall_semantic_data ev =
         make_exec(7100, 710, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
     ev.head.task_kind = hng::TaskKind::KTHREAD;
@@ -545,26 +565,24 @@ void run_exec_kthread_not_promoted()
     RuntimeDraft drafts[1]{};
     CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
           "KTHREAD 的 EXEC 也应取出一条");
-    CHECK(registry.lookup(self).has_value(), "KTHREAD 不得删除条目");
-    CHECK(registry.stats().promoted_to_process == 0, "KTHREAD 不得计数");
+    CHECK(registrar.promote_calls == 0, "KTHREAD 不得调用升格入口");
 }
 
-/// @brief USER 的 EXEC 未命中 registry 时保持安静
+/// @brief 未接线注册表时 USER 的 EXEC 不调用升格入口
 void run_exec_promotion_miss()
 {
     Env env;
-    hng::KernelTaskRegistry registry;
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
                          &env.process_lookup, &env.role_join,
-                         &env.role_lookup, &registry);
+                         &env.role_lookup, nullptr);
     env.sys_ch.writer().push(
         make_exec(7200, 720, 50, 500, "/usr/bin/foo", "/usr/bin/foo"));
 
     RuntimeDraft drafts[1]{};
     CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
-          "未命中的 EXEC 也应取出一条");
-    CHECK(registry.stats().promoted_to_process == 0, "未命中不得计数");
-    CHECK(registry.stats().tombstone_rejected == 0, "未命中不得写墓碑");
+          "未接线时 EXEC 也应取出一条");
+    CHECK(drafts[0].event.runtimeInfo.exe == "/usr/bin/foo",
+          "未接线时仍应填齐事件快照");
 }
 
 // ---- 其他类型与文件事件 ----

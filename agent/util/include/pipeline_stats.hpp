@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace hng {
@@ -48,11 +49,28 @@ struct SemanticStats {
 
 /// @brief 运行时引擎的累计计数，与 RuntimeEngineStats 的字段一一对应
 struct PipelineEngineStats {
-    std::uint64_t unsettled_events = 0;
-    std::uint64_t peak_cli_streams = 0;
-    std::uint64_t queue_rejected   = 0;
-    std::uint64_t idle_waits       = 0;
-    std::uint64_t syscall_dropped  = 0;
+    std::uint64_t unsettled_events    = 0;
+    std::uint64_t peak_cli_streams    = 0;
+    std::uint64_t queue_rejected      = 0;
+    std::uint64_t idle_waits          = 0;
+    std::uint64_t syscall_dropped     = 0;
+    /// 发起者已识别但归属未落定的事件数
+    std::uint64_t origin_unattributed = 0;
+};
+
+/// @brief 内核线程注册表的统计快照
+/// @note by_class 的 first 是 class 名（来自 kthread_class_name），仅作展示
+///       标签，不是稳定枚举
+struct KernelTaskStageStats {
+    std::uint64_t entries             = 0;  ///< 当前存活条目
+    std::uint64_t seeded              = 0;  ///< /proc 播种条数
+    std::uint64_t births              = 0;
+    std::uint64_t exits               = 0;
+    std::uint64_t renames             = 0;
+    std::uint64_t promoted_to_process = 0;
+    std::uint64_t tombstone_rejected  = 0;
+    std::uint64_t tombstone_depth     = 0;
+    std::vector<std::pair<std::string, std::uint64_t>> by_class;
 };
 
 /// @brief CLI 订阅流的累计计数
@@ -67,6 +85,8 @@ struct PipelineStats {
     std::vector<CollectorLineStats> collector;  ///< 空表示采集器未接线
     std::optional<SemanticStats> semantic;      ///< 空表示语义聚合未接线
     std::optional<PipelineEngineStats> engine;  ///< 空表示引擎未接线
+    /// 空表示内核线程注册表未接线
+    std::optional<KernelTaskStageStats> kernel_task;
     CLIStreamStats cli;
 };
 

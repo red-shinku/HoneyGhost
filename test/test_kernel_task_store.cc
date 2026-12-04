@@ -21,7 +21,6 @@
 #include <cstdio>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -68,18 +67,16 @@ void run_insert_and_refresh()
 {
     FakeClock clock;
     KernelTaskStore store(timed_options(clock));
-    const hng::Process id = proc(100, 1000);
+    const hng::Process id      = proc(100, 1000);
     const hng::Process creator = proc(1, 10);
 
     CHECK(store.upsert_birth(id, "kworker/0:1", creator), "首次诞生应插入");
     auto record = store.lookup(id);
     CHECK(record.has_value(), "插入后应可查");
-    CHECK(record.has_value() && comm_of(*record) == "kworker/0:1",
-          "comm 应保存");
+    CHECK(record.has_value() && comm_of(*record) == "kworker/0:1", "comm 应保存");
     CHECK(record.has_value() && record->klass == KthreadClass::WORKER,
           "class 应随 comm 计算");
-    CHECK(record.has_value() && record->creator == creator,
-          "creator 应保存");
+    CHECK(record.has_value() && record->creator == creator, "creator 应保存");
     CHECK(record.has_value() && record->first_seen_ns == record->last_seen_ns,
           "首次登记的两个时刻应相同");
 
@@ -91,8 +88,7 @@ void run_insert_and_refresh()
 
     // 同身份刷新：comm 变化，class 重算，births 不增
     clock.now += std::chrono::milliseconds(10);
-    CHECK(store.upsert_birth(id, "kworker/0:2", proc(2, 20)),
-          "同身份刷新应成功");
+    CHECK(store.upsert_birth(id, "kworker/0:2", proc(2, 20)), "同身份刷新应成功");
     record = store.lookup(id);
     CHECK(record.has_value() && comm_of(*record) == "kworker/0:2",
           "刷新应更新 comm");
@@ -151,8 +147,7 @@ void run_ttl_expiry()
     CHECK(store.tombstone_size() == 1, "退出后墓碑存在");
 
     clock.now += std::chrono::milliseconds(99);
-    CHECK(!store.upsert_birth(id, "kswapd0", proc(1, 10)),
-          "墓碑未过期时应拒收");
+    CHECK(!store.upsert_birth(id, "kswapd0", proc(1, 10)), "墓碑未过期时应拒收");
 
     clock.now += std::chrono::milliseconds(2);
     CHECK(store.upsert_birth(id, "kswapd0", proc(1, 10)),
@@ -165,13 +160,12 @@ void run_promotion()
 {
     FakeClock clock;
     KernelTaskStore store(timed_options(clock));
-    const hng::Process id = proc(400, 4000);
+    const hng::Process id      = proc(400, 4000);
     const hng::Process creator = proc(7, 70);
 
     CHECK(store.upsert_birth(id, "kworker/1:1", creator), "诞生应插入");
     const auto promoted = store.promote_to_process(id);
-    CHECK(promoted.has_value() && *promoted == creator,
-          "升格应交出创建者");
+    CHECK(promoted.has_value() && *promoted == creator, "升格应交出创建者");
     CHECK(!store.lookup(id).has_value(), "升格应删除条目");
     CHECK(store.tombstone_size() == 0, "升格不得写墓碑");
     CHECK(store.stats().promoted_to_process == 1, "升格应计数");
@@ -195,11 +189,10 @@ void run_seed()
 
     hng::KernelTaskSeedEntry duplicate = worker;
     hng::KernelTaskSeedEntry invalid;
-    invalid.id = proc(0, 0);
+    invalid.id               = proc(0, 0);
 
-    const std::size_t seeded = store.seed(
-        std::vector<hng::KernelTaskSeedEntry>{worker, migration, duplicate,
-                                              invalid});
+    const std::size_t seeded = store.seed(std::vector<hng::KernelTaskSeedEntry>{
+        worker, migration, duplicate, invalid});
     CHECK(seeded == 2, "播种只接受两个合法且不重复的身份");
     CHECK(store.size() == 2, "播种后应有两个条目");
     auto stats = store.stats();
@@ -230,8 +223,7 @@ void run_shard_concurrency()
         }
         for (int i = 0; i < kWriterRounds; ++i) {
             const uint32_t pid = static_cast<uint32_t>(kPidBase + i);
-            store.upsert_birth(proc(pid, pid * 10), "kworker/0:1",
-                               proc(0, 0));
+            store.upsert_birth(proc(pid, pid * 10), "kworker/0:1", proc(0, 0));
             store.lookup(proc(pid, pid * 10));
             store.update_comm(proc(pid, pid * 10), "kworker/0:2");
             store.remove(proc(pid, pid * 10));
@@ -261,7 +253,7 @@ void run_shard_concurrency()
     }
 
     CHECK(store.size() == 0, "读写结束后不应遗留条目");
-    const KernelTaskStats stats = store.stats();
+    const hng::KernelTaskStats stats = store.stats();
     CHECK(stats.births == kWriterRounds, "每轮诞生都应计数");
     CHECK(stats.exits == kWriterRounds, "每轮退出都应计数");
     CHECK(stats.renames == kWriterRounds, "每轮 comm 更新都应计数");

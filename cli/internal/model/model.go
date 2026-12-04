@@ -120,11 +120,33 @@ type SemanticStats struct {
 
 // EngineStats 是运行时引擎的累计计数。
 type EngineStats struct {
-	UnsettledEvents uint64 `json:"unsettled_events"`
-	PeakCLIStreams  uint64 `json:"peak_cli_streams"`
-	QueueRejected   uint64 `json:"queue_rejected"`
-	IdleWaits       uint64 `json:"idle_waits"`
-	SyscallDropped  uint64 `json:"syscall_dropped"`
+	UnsettledEvents    uint64 `json:"unsettled_events"`
+	PeakCLIStreams     uint64 `json:"peak_cli_streams"`
+	QueueRejected      uint64 `json:"queue_rejected"`
+	IdleWaits          uint64 `json:"idle_waits"`
+	SyscallDropped     uint64 `json:"syscall_dropped"`
+	OriginUnattributed uint64 `json:"origin_unattributed"`
+}
+
+// KernelTaskClassCount 是内核线程类别的一项计数。
+//
+// Klass 是展示标签（来自 kthread_class_name），不是稳定枚举。
+type KernelTaskClassCount struct {
+	Klass string `json:"klass"`
+	Count uint64 `json:"count"`
+}
+
+// KernelTaskStats 是内核线程注册表的计数快照。
+type KernelTaskStats struct {
+	Entries           uint64                 `json:"entries"`
+	Seeded            uint64                 `json:"seeded"`
+	Births            uint64                 `json:"births"`
+	Exits             uint64                 `json:"exits"`
+	Renames           uint64                 `json:"renames"`
+	PromotedToProcess uint64                 `json:"promoted_to_process"`
+	TombstoneRejected uint64                 `json:"tombstone_rejected"`
+	TombstoneDepth    uint64                 `json:"tombstone_depth"`
+	ByClass           []KernelTaskClassCount `json:"by_class"`
 }
 
 // CLIStreamStats 是 CLI 订阅流的累计计数。
@@ -136,10 +158,11 @@ type CLIStreamStats struct {
 
 // PipelineStats 是事件流水线各段的累计计数快照。
 type PipelineStats struct {
-	Collector []CollectorLineStats `json:"collector"`
-	Semantic  *SemanticStats       `json:"semantic,omitempty"`
-	Engine    *EngineStats         `json:"engine,omitempty"`
-	CLI       *CLIStreamStats      `json:"cli,omitempty"`
+	Collector  []CollectorLineStats `json:"collector"`
+	Semantic   *SemanticStats       `json:"semantic,omitempty"`
+	Engine     *EngineStats         `json:"engine,omitempty"`
+	KernelTask *KernelTaskStats     `json:"kernel_task,omitempty"`
+	CLI        *CLIStreamStats      `json:"cli,omitempty"`
 }
 
 // Status 是 status 命令的总览。

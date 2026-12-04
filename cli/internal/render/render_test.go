@@ -251,6 +251,32 @@ func TestGoldenStatus(t *testing.T) {
 			ParentMissing:  uint64Ptr(2),
 			TombstoneDepth: uint64Ptr(4),
 		},
+		RuntimeStats: &model.PipelineStats{
+			Collector: []model.CollectorLineStats{},
+			Engine: &model.EngineStats{
+				UnsettledEvents:    1,
+				PeakCLIStreams:     2,
+				QueueRejected:      3,
+				IdleWaits:          4,
+				SyscallDropped:     5,
+				OriginUnattributed: 6,
+			},
+			KernelTask: &model.KernelTaskStats{
+				Entries:           7,
+				Seeded:            8,
+				Births:            9,
+				Exits:             10,
+				Renames:           11,
+				PromotedToProcess: 12,
+				TombstoneRejected: 13,
+				TombstoneDepth:    14,
+				ByClass: []model.KernelTaskClassCount{
+					{Klass: "WORKER", Count: 2},
+					{Klass: "OTHER", Count: 5},
+				},
+			},
+			CLI: &model.CLIStreamStats{Active: 1, Peak: 2, Dropped: 3},
+		},
 	}
 	checkGolden(t, "status_table", render(t, FormatTable, Options{},
 		func(r Renderer, b *bytes.Buffer) error { return r.Status(b, full) }))

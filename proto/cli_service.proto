@@ -561,6 +561,30 @@ message engine_stats
     uint64 queue_rejected   = 3;
     uint64 idle_waits       = 4;
     uint64 syscall_dropped  = 5;
+    // 累计：发起者已识别但归属未落定的事件数
+    uint64 origin_unattributed = 7;
+}
+
+// klass 是展示标签（来自 kthread_class_name），不是稳定枚举；
+// 消费方不得据此做程序化判定
+message kernel_task_class_count
+{
+    string klass = 1;
+    uint64 count = 2;
+}
+
+// 内核线程注册表的计数快照
+message kernel_task_stats
+{
+    uint64 entries             = 1;
+    uint64 seeded              = 2;
+    uint64 births              = 3;
+    uint64 exits               = 4;
+    uint64 renames             = 5;
+    uint64 promoted_to_process = 6;
+    uint64 tombstone_rejected  = 7;
+    uint64 tombstone_depth     = 8;
+    repeated kernel_task_class_count by_class = 9;
 }
 
 // CLI 订阅流的计数
@@ -577,6 +601,8 @@ message pipeline_stats
     optional semantic_stats semantic       = 2;
     optional engine_stats engine           = 3;
     optional cli_stream_stats cli          = 4;
+    // 为空表示内核线程注册表未接线
+    optional kernel_task_stats kernel_task = 5;
 }
 
 message GetPipelineStatsRequest {}

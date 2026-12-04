@@ -1,7 +1,8 @@
 /**
  * @file control_plane.hpp
- * @brief 控制面三个组件的聚合句柄
- * @details 聚合句柄由装配层持有，组件对象仍经 ControlPlaneFactory 构造。
+ * @brief 控制面组件的聚合句柄
+ * @details 聚合句柄由装配层持有，组件对象仍经 ControlPlaneFactory 构造；
+ *          具体组件实现不出现在本头文件中。
  * @author red_shinku
  * @date 2026.10.28
  */
@@ -14,7 +15,8 @@
 namespace hng {
 
 class ContextComponent;
-class KernelTaskRegistry;
+class KernelTaskLookup;
+class KernelTaskRegistrar;
 class ProcessComponent;
 class RoleComponent;
 
@@ -31,7 +33,7 @@ class RoleComponent;
  */
 class ControlPlane final {
    public:
-    /// @brief 按 process → role → context 的顺序释放组件
+    /// @brief 按 registry → process → role → context 的顺序释放组件
     ~ControlPlane();
 
     ControlPlane(const ControlPlane&)            = delete;
@@ -46,30 +48,23 @@ class ControlPlane final {
     /// @brief 上下文管理组件
     ContextComponent& context() noexcept;
 
-    /// @brief 内核线程注册表
-    KernelTaskRegistry& registry() noexcept;
+    /// @brief 内核线程注册表的写入口
+    /// @see KernelTaskRegistrar
+    KernelTaskRegistrar& registrar() noexcept;
+
+    /// @brief 内核线程注册表的读入口
+    /// @see KernelTaskLookup
+    KernelTaskLookup& lookup() noexcept;
 
    private:
-    /**
-     * @brief 接管各组件并完成控制面内部接线
-     * @param role 角色组件
-     * @param process 进程组件
-     * @param context 上下文组件
-     * @param registry 内核线程注册表
-     * @note 四个参数都不得为空
-     */
-    ControlPlane(std::unique_ptr<RoleComponent> role,
-                 std::unique_ptr<ProcessComponent> process,
-                 std::unique_ptr<ContextComponent> context,
-                 std::unique_ptr<KernelTaskRegistry> registry);
+    struct Impl;
+
+    /// @brief 接管各组件并完成控制面内部接线
+    explicit ControlPlane(std::unique_ptr<Impl> impl);
 
     friend class ControlPlaneFactory;
 
-    // 声明顺序即析构的逆序：registry → process → role → context。
-    std::unique_ptr<ContextComponent> context_;
-    std::unique_ptr<RoleComponent> role_;
-    std::unique_ptr<ProcessComponent> process_;
-    std::unique_ptr<KernelTaskRegistry> registry_;
+    std::unique_ptr<Impl> impl_;
 };
 
 }  // namespace hng

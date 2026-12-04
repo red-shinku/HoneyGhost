@@ -27,6 +27,7 @@
 #include "agent/control_plane/include/context_component.hpp"
 #include "agent/control_plane/include/control_plane.hpp"
 #include "agent/control_plane/include/control_plane_factory.hpp"
+#include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_component.hpp"
 #include "agent/control_plane/include/role_component.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
@@ -198,7 +199,7 @@ void Assembly::Impl::build_pipeline()
         &control_plane->process().update_service(),
         &control_plane->process().lookup_service(),
         &control_plane->role().join_service(),
-        &control_plane->role().lookup_service(), &control_plane->registry());
+        &control_plane->role().lookup_service(), &control_plane->registrar());
     engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
@@ -225,12 +226,17 @@ hng::PipelineStats Assembly::Impl::snapshot() const
     if (engine != nullptr) {
         const hng::RuntimeEngineStats source = engine->stats();
         hng::PipelineEngineStats target;
-        target.unsettled_events = source.unsettled_events;
-        target.peak_cli_streams = source.peak_cli_streams;
-        target.queue_rejected   = source.queue_rejected;
-        target.idle_waits       = source.idle_waits;
-        target.syscall_dropped  = source.syscall_dropped;
-        stats.engine            = target;
+        target.unsettled_events    = source.unsettled_events;
+        target.peak_cli_streams    = source.peak_cli_streams;
+        target.queue_rejected      = source.queue_rejected;
+        target.idle_waits          = source.idle_waits;
+        target.syscall_dropped     = source.syscall_dropped;
+        target.origin_unattributed = source.origin_unattributed;
+        stats.engine = target;
+    }
+    if (control_plane != nullptr) {
+        stats.kernel_task =
+            hng::to_stage_stats(control_plane->lookup().stats());
     }
     return stats;
 }
@@ -296,7 +302,7 @@ InitReport Assembly::Impl::initialize()
         // 容器 PID 命名空间下 /proc 无内核线程，播种恒 0，注册表退化为
         // 纯事件驱动；播种计数保留在快照异常态与注册表统计中。
         const std::size_t seeded =
-            control_plane->registry().seed(snapshot.kthreads.entries);
+            control_plane->registrar().seed(snapshot.kthreads.entries);
         HNG_LOG_INFO("kernel thread seed: {} entries", seeded);
         return snapshot;
     };

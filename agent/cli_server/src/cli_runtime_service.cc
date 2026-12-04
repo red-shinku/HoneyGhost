@@ -115,6 +115,25 @@ void FillPipelineStats(const hng::PipelineStats& stats,
         target->set_queue_rejected(source.queue_rejected);
         target->set_idle_waits(source.idle_waits);
         target->set_syscall_dropped(source.syscall_dropped);
+        target->set_origin_unattributed(source.origin_unattributed);
+    }
+    if (stats.kernel_task) {
+        const hng::KernelTaskStageStats& source = *stats.kernel_task;
+        hng::clisv::kernel_task_stats* target    = out.mutable_kernel_task();
+        target->set_entries(source.entries);
+        target->set_seeded(source.seeded);
+        target->set_births(source.births);
+        target->set_exits(source.exits);
+        target->set_renames(source.renames);
+        target->set_promoted_to_process(source.promoted_to_process);
+        target->set_tombstone_rejected(source.tombstone_rejected);
+        target->set_tombstone_depth(source.tombstone_depth);
+        for (const auto& entry : source.by_class) {
+            hng::clisv::kernel_task_class_count* item =
+                target->add_by_class();
+            item->set_klass(entry.first);
+            item->set_count(entry.second);
+        }
     }
     hng::clisv::cli_stream_stats* cli = out.mutable_cli();
     cli->set_active(stats.cli.active);

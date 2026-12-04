@@ -133,6 +133,7 @@ class RuntimeEngine final : public SubscriberRegService {
     std::atomic<uint64_t> peak_cli_streams_{0};
     std::atomic<uint64_t> queue_rejected_{0};
     std::atomic<uint64_t> idle_waits_{0};
+    std::atomic<uint64_t> origin_unattributed_{0};
 };
 
 #endif  // HNG_RUNTIME_ENGINE_HPP_

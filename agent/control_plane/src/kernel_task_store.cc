@@ -207,9 +207,9 @@ std::optional<KernelTaskRecord> KernelTaskStore::lookup(hng::Process id) const
     return it->second;
 }
 
-KernelTaskStats KernelTaskStore::stats() const
+hng::KernelTaskStats KernelTaskStore::stats() const
 {
-    KernelTaskStats snapshot;
+    hng::KernelTaskStats snapshot;
     snapshot.seeded = seeded_.load(std::memory_order_relaxed);
     snapshot.births = births_.load(std::memory_order_relaxed);
     snapshot.exits  = exits_.load(std::memory_order_relaxed);

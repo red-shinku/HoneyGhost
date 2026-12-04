@@ -145,6 +145,8 @@ hng::RuntimeEngineStats RuntimeEngine::stats() const
     snapshot.queue_rejected   = queue_rejected_.load(std::memory_order_relaxed);
     snapshot.idle_waits       = idle_waits_.load(std::memory_order_relaxed);
     snapshot.syscall_dropped  = syscall_dropped();
+    snapshot.origin_unattributed =
+        origin_unattributed_.load(std::memory_order_relaxed);
     return snapshot;
 }
 
@@ -180,6 +182,13 @@ std::size_t RuntimeEngine::drain_events(RuntimeDraft* drafts)
                     drafts[i].event.runtimeInfo;
                 if (info.roleID == 0 || info.contextID == 0) {
                     unsettled_events_.fetch_add(1, std::memory_order_relaxed);
+                }
+                // 发起者未知时不计；发起者已识别但查不到归属才计
+                if ((info.corr.initiator.pid != 0 ||
+                     info.corr.initiator.pid_start_time != 0) &&
+                    info.originRoleID == 0 && info.originContextID == 0) {
+                    origin_unattributed_.fetch_add(
+                        1, std::memory_order_relaxed);
                 }
                 dispatcher_.dispatch(drafts[i].event, drafts[i].decision);
             }

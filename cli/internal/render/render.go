@@ -209,7 +209,7 @@ func (r tableRenderer) Status(w io.Writer, s model.Status) error {
 	return ew.err
 }
 
-// writePipelineStats 按采集、语义、引擎、CLI 四段输出累计计数。
+// writePipelineStats 按采集、语义、引擎、内核线程、CLI 五段输出累计计数。
 func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 	if len(s.Collector) > 0 {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -253,6 +253,29 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 		fmt.Fprintf(tw, "    queue_rejected	%d\n", s.Engine.QueueRejected)
 		fmt.Fprintf(tw, "    idle_waits	%d\n", s.Engine.IdleWaits)
 		fmt.Fprintf(tw, "    syscall_dropped	%d\n", s.Engine.SyscallDropped)
+		fmt.Fprintf(tw, "    origin_unattributed	%d\n",
+			s.Engine.OriginUnattributed)
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if s.KernelTask != nil {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  KERNEL_TASK")
+		fmt.Fprintf(tw, "    entries	%d\n", s.KernelTask.Entries)
+		fmt.Fprintf(tw, "    seeded	%d\n", s.KernelTask.Seeded)
+		fmt.Fprintf(tw, "    births	%d\n", s.KernelTask.Births)
+		fmt.Fprintf(tw, "    exits	%d\n", s.KernelTask.Exits)
+		fmt.Fprintf(tw, "    renames	%d\n", s.KernelTask.Renames)
+		fmt.Fprintf(tw, "    promoted_to_process	%d\n",
+			s.KernelTask.PromotedToProcess)
+		fmt.Fprintf(tw, "    tombstone_rejected	%d\n",
+			s.KernelTask.TombstoneRejected)
+		fmt.Fprintf(tw, "    tombstone_depth	%d\n",
+			s.KernelTask.TombstoneDepth)
+		for _, entry := range s.KernelTask.ByClass {
+			fmt.Fprintf(tw, "    class.%s	%d\n", entry.Klass, entry.Count)
+		}
 		if err := tw.Flush(); err != nil {
 			return err
 		}
