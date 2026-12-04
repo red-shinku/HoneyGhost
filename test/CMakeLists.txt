@@ -75,12 +75,29 @@ add_executable(test_process_store test_process_store.cc)
 target_link_libraries(test_process_store PRIVATE hng_process_manager)
 add_test(NAME test_process_store COMMAND test_process_store)
 
+# 内核线程分类：表驱动纯函数，无 IO / 无特权
+add_executable(test_kernel_task_class test_kernel_task_class.cc)
+target_link_libraries(test_kernel_task_class PRIVATE hng_kernel_task_registry)
+add_test(NAME test_kernel_task_class COMMAND test_kernel_task_class)
+
+# 内核线程存储层：单线程直调 + 读多写一并发，无 IO / 无特权
+add_executable(test_kernel_task_store test_kernel_task_store.cc)
+target_link_libraries(test_kernel_task_store PRIVATE
+    hng_kernel_task_registry Threads::Threads)
+add_test(NAME test_kernel_task_store COMMAND test_kernel_task_store)
+
+# 内核线程注册表：播种、过滤名单展开与创建者查询，无 IO / 无特权
+add_executable(test_kernel_task_registry test_kernel_task_registry.cc)
+target_link_libraries(test_kernel_task_registry PRIVATE
+    hng_kernel_task_registry)
+add_test(NAME test_kernel_task_registry COMMAND test_kernel_task_registry)
+
 # 进程树初始化 seed：单线程直调与临时消费线程，无 IO / 无特权
 add_executable(test_process_seed test_process_seed.cc)
 target_link_libraries(test_process_seed PRIVATE hng_process_manager)
 add_test(NAME test_process_seed COMMAND test_process_seed)
 
-# /proc 快照读取器：注入伪造的 /proc 根目录，并验证快照直接喂给 PM seed，无特权
+# /proc 快照读取器：伪造根目录验证用户进程与内核线程分流，无特权
 add_executable(test_proc_snapshot test_proc_snapshot.cc)
 target_link_libraries(test_proc_snapshot PRIVATE hng_assembly hng_process_manager)
 add_test(NAME test_proc_snapshot COMMAND test_proc_snapshot)

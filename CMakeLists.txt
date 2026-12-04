@@ -294,6 +294,20 @@ if(TARGET hng_role_containerd)
 endif()
 
 # ============================================================
+# 控制平面（内核线程注册表）
+#
+# 只依赖 event_data 的进程身份/种子类型与公共墓碑表；不含队列与线程。
+# ============================================================
+add_library(hng_kernel_task_registry STATIC
+    agent/control_plane/src/kernel_task_registry.cc
+    agent/control_plane/src/kernel_task_store.cc
+)
+target_include_directories(hng_kernel_task_registry PUBLIC
+    ${HNG_SOURCE_DIR}
+)
+target_link_libraries(hng_kernel_task_registry PUBLIC Threads::Threads)
+
+# ============================================================
 # 控制平面（角色关系表 + 角色管理器 + 角色组件句柄 + 聚合句柄）
 #
 # 依赖角色发现公共骨架（RoleEvent / RolePayload 类型与 RoleCgroupReader）。
@@ -314,6 +328,7 @@ target_link_libraries(hng_control_plane PUBLIC
     hng_role_discovery
     hng_process_manager
     hng_context_manager
+    hng_kernel_task_registry
 )
 
 # ============================================================
@@ -374,6 +389,7 @@ target_include_directories(hng_runtime_engine PUBLIC
 target_link_libraries(hng_runtime_engine PUBLIC
     hng_context_maintainer
     hng_event_data
+    hng_kernel_task_registry
 )
 target_link_libraries(hng_runtime_engine PRIVATE hng_log)
 target_compile_definitions(hng_runtime_engine PRIVATE

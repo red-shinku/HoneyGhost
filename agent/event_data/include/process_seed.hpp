@@ -27,11 +27,24 @@ struct ProcessSeedEntry {
     std::string exe;  ///< /proc/<pid>/exe 的 readlink 结果；不可读为空
 };
 
+/// @brief 一个内核线程的初始化描述
+/// @details 只保留身份与 comm；创建者由后续 kthread 事件补充。
+struct KernelTaskSeedEntry {
+    Process id{};      ///< (pid, pid_start_time)
+    char comm[16]{};   ///< 内核线程名，未用字节为 0
+};
+
 /// @brief 一次快照读到的进程批次
 struct ProcessSeedBatch {
     /// @details 约定每个身份至多一条、每个 pid 至多一条；违反约定由 seed 统计
     std::vector<ProcessSeedEntry> entries;
     bool complete = true;  ///< false 表示只读到一部分
+};
+
+/// @brief 一次快照读到的内核线程批次
+/// @details 容器 PID 命名空间下 /proc 不暴露内核线程，entries 为空。
+struct KernelTaskSeedBatch {
+    std::vector<KernelTaskSeedEntry> entries;
 };
 
 /// @brief 快照读取的异常态计数
@@ -40,7 +53,8 @@ struct ProcessSnapshotAnomalies {
     bool proc_available        = true;  ///< false：/proc 根不可读
     uint64_t proc_seen         = 0;     ///< 数字目录条目数
     uint64_t zombie_skipped    = 0;     ///< state 为 Z/X 而跳过的进程
-    uint64_t kthread_skipped   = 0;     ///< 带 PF_KTHREAD 而跳过的内核线程
+    /// 带 PF_KTHREAD 而进入内核线程批次的条目
+    uint64_t kthread_seeded    = 0;
     uint64_t stat_parse_failed = 0;     ///< stat 打开（除 ENOENT）或解析失败
     uint64_t exe_unreadable    = 0;     ///< exe 链接不可读
     uint64_t parent_missing    = 0;     ///< 父进程不在本次快照中
@@ -48,7 +62,8 @@ struct ProcessSnapshotAnomalies {
 
 /// @brief 一次 /proc 快照的结果
 struct ProcessSnapshot {
-    ProcessSeedBatch batch;              ///< 已过滤的进程批次
+    ProcessSeedBatch batch;              ///< 已过滤的用户进程批次
+    KernelTaskSeedBatch kthreads;        ///< 内核线程批次
     ProcessSnapshotAnomalies anomalies;  ///< 本次读取的异常态计数
 };
 

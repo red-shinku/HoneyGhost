@@ -16,8 +16,11 @@
 
 /**
  * @brief 读取一次 /proc 进程快照
- * @details 跳过僵尸（Z/X）与内核线程（PF_KTHREAD）；comm 以最后一个 ')' 为
- *          界；父 starttime 在已读集合内二次解析。不保证条目顺序。
+ * @details 跳过僵尸（Z/X）；带 PF_KTHREAD 的条目收进内核线程批次，其余进程
+ *          进用户进程批次。comm 以最后一个 ')' 为界；用户进程的父 starttime
+ *          在已读集合内二次解析。不保证条目顺序。
+ * @note 容器 PID 命名空间下 /proc 没有内核线程，内核线程批次为空且
+ *       kthread_seeded 恒为 0，这是预期退化。
  */
 class ProcessSnapshotReader {
    public:

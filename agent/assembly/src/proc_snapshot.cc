@@ -4,10 +4,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -113,15 +115,19 @@ struct ParsedStat {
     uint32_t ppid       = 0;
     uint64_t flags      = 0;
     uint64_t start_time = 0;
+    std::string comm;
 };
 
 /// 解析 /proc/<pid>/stat；comm 以最后一个 ')' 为界
 bool parse_stat(const std::string& content, ParsedStat& out)
 {
     const std::size_t close = content.rfind(')');
-    if (close == std::string::npos || content.find('(') == std::string::npos) {
+    const std::size_t open  = content.find('(');
+    if (close == std::string::npos || open == std::string::npos ||
+        open > close) {
         return false;
     }
+    out.comm.assign(content.data() + open + 1, close - open - 1);
 
     std::vector<std::string_view> fields;
     std::size_t i = close + 1;
@@ -227,7 +233,16 @@ hng::ProcessSnapshot ProcessSnapshotReader::read() const
             continue;
         }
         if ((stat.flags & kPfKthread) != 0) {
-            ++snapshot.anomalies.kthread_skipped;
+            ++snapshot.anomalies.kthread_seeded;
+            hng::KernelTaskSeedEntry entry;
+            entry.id.pid            = pid;
+            entry.id.pid_start_time = stat.start_time;
+            const std::size_t length =
+                std::min(stat.comm.size(), sizeof(entry.comm) - 1);
+            if (length != 0) {
+                std::memcpy(entry.comm, stat.comm.data(), length);
+            }
+            snapshot.kthreads.entries.push_back(std::move(entry));
             continue;
         }
 

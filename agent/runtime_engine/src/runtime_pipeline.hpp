@@ -17,6 +17,10 @@
 #include "agent/runtime_engine/include/attribution_service.hpp"
 #include "agent/runtime_engine/include/runtime_draft.hpp"
 
+namespace hng {
+class KernelTaskRegistry;
+}
+
 /**
  * @brief 语义事件 → 控制平面分派 → 事件草稿
  * @details 由引擎线程独占使用，自身不加锁。每条事件产生一条草稿
@@ -29,12 +33,14 @@ class RuntimePipeline {
     /// @param process_lookup 控制平面进程查询接口，非拥有；空表示未接线
     /// @param role_join 控制平面角色归属接口，非拥有
     /// @param role_lookup 控制平面角色查询接口，非拥有
+    /// @param kernel_tasks 内核线程注册表，非拥有；空表示未接线
     RuntimePipeline(ContextMaintainer* ctx_maintainer,
                     ProcessJoinService* process_join,
                     ProcessUpdateService* process_update,
                     ProcessLookupService* process_lookup,
                     RoleJoinService* role_join,
-                    RoleLookupService* role_lookup);
+                    RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistry* kernel_tasks = nullptr);
 
     /// @brief 把一条已取出的语义事件组装成草稿
     /// @param src 语义事件；右值搬入产物
@@ -57,6 +63,7 @@ class RuntimePipeline {
     ProcessJoinService* process_join_       = nullptr;
     ProcessUpdateService* process_update_   = nullptr;
     RoleJoinService* role_join_             = nullptr;
+    hng::KernelTaskRegistry* kernel_tasks_  = nullptr;
     AttributionService attribution_;
 };
 

@@ -10,6 +10,8 @@
 #include <utility>
 #include <variant>
 
+#include "agent/control_plane/include/kernel_task_registry.hpp"
+#include "agent/event_data/include/task_kind.hpp"
 #include "agent/runtime_engine/src/runtime_packaging.hpp"
 
 namespace {
@@ -24,11 +26,13 @@ RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
                                  ProcessUpdateService* process_update,
                                  ProcessLookupService* process_lookup,
                                  RoleJoinService* role_join,
-                                 RoleLookupService* role_lookup)
+                                 RoleLookupService* role_lookup,
+                                 hng::KernelTaskRegistry* kernel_tasks)
     : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),
       role_join_(role_join),
+      kernel_tasks_(kernel_tasks),
       attribution_(process_lookup, role_lookup, ctx_maintainer)
 {
 }
@@ -69,6 +73,13 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
         case kExecPayload: {
             const hng::exec_semantic_data& payload =
                 std::get<hng::exec_semantic_data>(src.data);
+            // exec 升格只做：命中的内核线程条目删除并计
+            // promoted_to_process，创建者经返回值交出。用创建者改写 ppid、
+            // 把主体移入用户进程树均不在本函数范围，ppid 仍取事件头。
+            if (src.head.task_kind == hng::TaskKind::USER &&
+                kernel_tasks_ != nullptr) {
+                (void)kernel_tasks_->promote_to_process(self);
+            }
             // 进程镜像落库真实绝对路径；语义化路径只供规则与基线
             process_update_->update_exe_image(self, payload.image());
             decision = ctx_maintainer_->should_derive_context(

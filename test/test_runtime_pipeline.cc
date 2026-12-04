@@ -12,6 +12,7 @@
  *  - update_exe_image 收到的是 image 而不是 semantic_filename；
  *  - 归属快照与决策值互不干扰：决策为空时快照仍照实填；
  *  - 角色归属的父进程回退：自身未落定时取父进程归属，已落定时不受影响；
+ *  - exec 升格：USER 命中 registry 时删除条目并计数，KTHREAD 不删除；
  *  - 取事件纪律：每轮取至多一条；
  *  - 槽位为 0 时不取事件。
  * @author red-shinku
@@ -29,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "agent/control_plane/include/kernel_task_registry.hpp"
 #include "agent/control_plane/include/process_service.hpp"
 #include "agent/control_plane/include/role_service.hpp"
 
@@ -495,6 +497,76 @@ void run_exe_exec_without_image()
           "image 缺失时应退回已落库镜像");
 }
 
+// ---- exec 升格 ----
+
+/// @brief USER 的 EXEC 命中 registry：条目消失、升格计数 +1
+void run_exec_promotion()
+{
+    Env env;
+    hng::KernelTaskRegistry registry;
+    const hng::Process self    = mk(7000, 700);
+    const hng::Process creator = mk(1, 10);
+    CHECK(registry.upsert_birth(self, "kworker/0:1", creator),
+          "升格前应能登记内核线程");
+
+    RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
+                         &env.process_lookup, &env.role_join,
+                         &env.role_lookup, &registry);
+    hng::syscall_semantic_data ev =
+        make_exec(7000, 700, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
+    ev.head.task_kind = hng::TaskKind::USER;
+    env.sys_ch.writer().push(std::move(ev));
+
+    RuntimeDraft drafts[1]{};
+    CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
+          "EXEC 事件应取出一条");
+    CHECK(!registry.lookup(self).has_value(), "命中后条目应消失");
+    CHECK(registry.stats().promoted_to_process == 1, "升格计数应 +1");
+    CHECK(registry.tombstone_size() == 0, "升格不得写墓碑");
+}
+
+/// @brief KTHREAD 的 EXEC 不触发升格
+void run_exec_kthread_not_promoted()
+{
+    Env env;
+    hng::KernelTaskRegistry registry;
+    const hng::Process self = mk(7100, 710);
+    CHECK(registry.upsert_birth(self, "kworker/0:2", mk(1, 10)),
+          "应能登记内核线程");
+
+    RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
+                         &env.process_lookup, &env.role_join,
+                         &env.role_lookup, &registry);
+    hng::syscall_semantic_data ev =
+        make_exec(7100, 710, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
+    ev.head.task_kind = hng::TaskKind::KTHREAD;
+    env.sys_ch.writer().push(std::move(ev));
+
+    RuntimeDraft drafts[1]{};
+    CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
+          "KTHREAD 的 EXEC 也应取出一条");
+    CHECK(registry.lookup(self).has_value(), "KTHREAD 不得删除条目");
+    CHECK(registry.stats().promoted_to_process == 0, "KTHREAD 不得计数");
+}
+
+/// @brief USER 的 EXEC 未命中 registry 时保持安静
+void run_exec_promotion_miss()
+{
+    Env env;
+    hng::KernelTaskRegistry registry;
+    RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
+                         &env.process_lookup, &env.role_join,
+                         &env.role_lookup, &registry);
+    env.sys_ch.writer().push(
+        make_exec(7200, 720, 50, 500, "/usr/bin/foo", "/usr/bin/foo"));
+
+    RuntimeDraft drafts[1]{};
+    CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 1) == 1,
+          "未命中的 EXEC 也应取出一条");
+    CHECK(registry.stats().promoted_to_process == 0, "未命中不得计数");
+    CHECK(registry.stats().tombstone_rejected == 0, "未命中不得写墓碑");
+}
+
 // ---- 其他类型与文件事件 ----
 
 void run_plain_event()
@@ -679,6 +751,9 @@ int main()
     run_exit();
     run_exec_derive();
     run_exec_keep_keeps_snapshot();
+    run_exec_promotion();
+    run_exec_kthread_not_promoted();
+    run_exec_promotion_miss();
     run_exe_from_lookup();
     run_exe_from_parent();
     run_exe_exec_without_image();

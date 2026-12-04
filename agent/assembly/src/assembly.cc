@@ -46,6 +46,7 @@
 #include "kernel/include/syscall_event.h"
 
 #include <atomic>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -197,17 +198,18 @@ void Assembly::Impl::build_pipeline()
         &control_plane->process().update_service(),
         &control_plane->process().lookup_service(),
         &control_plane->role().join_service(),
-        &control_plane->role().lookup_service()));
+        &control_plane->role().lookup_service(),
+        &control_plane->registry()));
     engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
 hng::PipelineStats Assembly::Impl::snapshot() const
 {
     hng::PipelineStats stats;
+#ifdef HNG_HAVE_COLLECTOR
     if (collector != nullptr) {
         stats.collector = collector->stats();
     }
-#ifdef HNG_HAVE_COLLECTOR
     if (syscall_loader != nullptr) {
         const hng::BpfProgramStats program = syscall_loader->stats();
         for (hng::CollectorLineStats& line : stats.collector) {
@@ -290,7 +292,15 @@ InitReport Assembly::Impl::initialize()
         control_plane->process(), control_plane->context(), control_plane->role(),
         maintainer, role_filter.get(), &barrier, options.initialization);
     InitializationIO io;
-    io.read_snapshot = [&reader] { return reader.read(); };
+    io.read_snapshot = [this, &reader] {
+        hng::ProcessSnapshot snapshot = reader.read();
+        // 容器 PID 命名空间下 /proc 无内核线程，播种恒 0，注册表退化为
+        // 纯事件驱动；播种计数保留在快照异常态与注册表统计中。
+        const std::size_t seeded =
+            control_plane->registry().seed(snapshot.kthreads.entries);
+        HNG_LOG_INFO("kernel thread seed: {} entries", seeded);
+        return snapshot;
+    };
 #ifdef HNG_HAVE_COLLECTOR
     if (collector != nullptr) {
         io.attach_probe = [this] {
