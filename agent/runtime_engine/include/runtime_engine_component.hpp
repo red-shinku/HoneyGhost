@@ -9,24 +9,14 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "agent/runtime_engine/include/runtime_decision_sink.hpp"
+#include "agent/runtime_engine/include/semantic_source.hpp"
 #include "agent/runtime_engine/include/subscriber_reg_service.hpp"
 #include "agent/util/include/component.hpp"
 
-class ContextMaintainer;
-class ProcessJoinService;
-class ProcessUpdateService;
-class ProcessLookupService;
-class RoleJoinService;
-class RoleLookupService;
-
 namespace hng {
-
-template <class T>
-class EventChannelReader;
-
-struct syscall_semantic_data;
 
 /** @brief 运行时引擎的观测快照 */
 struct RuntimeEngineStats {
@@ -44,24 +34,11 @@ struct RuntimeEngineStats {
 
 /**
  * @brief 运行时引擎组件的构造选项。
- * @details 语义通道与控制平面服务均不拥有；通道读端为空表示该线未接线，
- *          读端、维护器与服务须活到组件析构。
+ * @details 语义源不拥有；源的所有权随选项移交组件。
  */
 struct RuntimeEngineOptions {
-    /// 系统调用语义通道读端
-    hng::EventChannelReader<hng::syscall_semantic_data>* syscall_input = nullptr;
-    /// 上下文维护模块
-    ContextMaintainer* ctx_maintainer                                  = nullptr;
-    /// 控制平面进程注册接口
-    ProcessJoinService* process_join                                   = nullptr;
-    /// 控制平面进程镜像更新接口
-    ProcessUpdateService* process_update                               = nullptr;
-    /// 控制平面进程查询接口，用于组装事件时刻的进程镜像快照
-    ProcessLookupService* process_lookup                               = nullptr;
-    /// 控制平面角色归属接口
-    RoleJoinService* role_join                                         = nullptr;
-    /// 控制平面角色查询接口
-    RoleLookupService* role_lookup                                     = nullptr;
+    /// 各语义源；空列表表示引擎只处理订阅命令
+    std::vector<std::unique_ptr<hng::SemanticSource>> sources;
 };
 
 /**

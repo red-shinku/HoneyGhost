@@ -756,15 +756,13 @@ int run_engine(const bench::CommonOptions& options,
     std::unique_ptr<hng::RuntimeEngineComponent> engine;
     if (!engine_options.no_engine) {
         hng::RuntimeEngineOptions engine_settings;
-        engine_settings.syscall_input  = &channel.reader();
-        engine_settings.ctx_maintainer = &maintainer;
-        engine_settings.process_join   = process_join_target;
-        engine_settings.process_update = process_update_target;
-        engine_settings.process_lookup = process_lookup_target;
-        engine_settings.role_join      = &role_join;
-        engine_settings.role_lookup    = &role_lookup;
+        engine_settings.sources.push_back(hng::make_syscall_semantic_source(
+            &channel.reader(), &maintainer, process_join_target,
+            process_update_target, process_lookup_target, &role_join,
+            &role_lookup));
         try {
-            engine = hng::RuntimeEngineFactory::create(engine_settings);
+            engine = hng::RuntimeEngineFactory::create(
+                std::move(engine_settings));
         }
         catch (const std::exception& failure) {
             std::fprintf(stderr, "failed to construct the engine: %s\n",

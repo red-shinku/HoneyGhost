@@ -350,11 +350,13 @@ hng::RuntimeEvent MakeEvent(uint32_t seq)
     event.runtimeInfo.contextID    = kContextID;
     event.runtimeInfo.exe          = kEventExe;
 
-    event.data.head.pid            = pid;
-    event.data.head.pid_start_time = pid * 10;
-    event.data.head.type           = hng::EventType::SYSCALL_EVENT;
-    event.data.head.subtype        = hng::Subtype::PROCESS;
-    event.data.data.emplace<0>().set_syscall_name("e2e");
+    hng::syscall_semantic_data& syscall =
+        std::get<hng::syscall_semantic_data>(event.data);
+    syscall.head.pid            = pid;
+    syscall.head.pid_start_time = pid * 10;
+    syscall.head.type           = hng::EventType::SYSCALL_EVENT;
+    syscall.head.subtype        = hng::Subtype::PROCESS;
+    syscall.data.emplace<0>().set_syscall_name("e2e");
     return event;
 }
 

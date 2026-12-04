@@ -8,37 +8,27 @@
 #define HNG_SEMANTIC_COMPONENT_HPP_
 
 #include <memory>
+#include <vector>
 
+#include "agent/semantic/include/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
-struct syscall_event;
-
 namespace hng {
-
-template <class T>
-class EventChannelReader;
-template <class T>
-class EventChannelWriter;
-
-struct syscall_semantic_data;
 
 /**
  * @brief 语义组件的构造选项。
- * @details 通道由装配层创建并持有；未接线的线传空，成对的原始读端与语义
- *          写端须同时为空或同时非空。
+ * @details 每条语义线由一个元素表示；线的所有权随选项移交组件。
  */
 struct SemanticOptions {
-    /// 系统调用原始事件通道读端
-    hng::EventChannelReader<::syscall_event>* raw_syscall            = nullptr;
-    /// 系统调用语义事件通道写端
-    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall = nullptr;
+    std::vector<std::unique_ptr<hng::SemanticLine>> lines;
 };
 
 /**
  * @brief 语义聚合组件。
- * @details 单线程消费系统调用原始事件通道并写入语义通道；组件不持线程。
- * @note 构造后即为 READY；run() 退出前排空原始通道并关闭语义通道。
+ * @details 单线程按线轮转消费原始事件通道并写入各自的语义通道；组件不持
+ *          线程。
+ * @note 构造后即为 READY；run() 退出前排空所有线并关闭各线输出通道。
  * @see hng::Component, SemanticOptions, SemanticFactory
  */
 class SemanticComponent final : public hng::Component {

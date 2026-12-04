@@ -389,9 +389,9 @@ int run_semantic(const bench::CommonOptions& options,
     std::unique_ptr<hng::SemanticComponent> semantic;
     if (!no_semantic) {
         hng::SemanticOptions semantic_options;
-        semantic_options.raw_syscall = &raw.reader();
-        semantic_options.out_syscall = &out.writer();
-        semantic = hng::SemanticFactory::create(semantic_options);
+        semantic_options.lines.push_back(
+            hng::make_syscall_semantic_line(&raw.reader(), &out.writer()));
+        semantic = hng::SemanticFactory::create(std::move(semantic_options));
         if (!semantic) {
             std::fprintf(stderr,
                          "failed to construct the semantic component: factory "

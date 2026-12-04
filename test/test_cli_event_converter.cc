@@ -51,28 +51,34 @@ constexpr uint32_t kMntNS     = 4026532222;
 constexpr char kComm[]        = "bash";
 constexpr char kExe[]         = "/tmp/test";
 
+hng::syscall_semantic_data& syscall_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::syscall_semantic_data>(event.data);
+}
+
 /// 一条归属已落定的 syscall 事件，事件头填齐
 hng::RuntimeEvent make_syscall()
 {
     hng::RuntimeEvent event{};
     event.runtimeInfo.process       = hng::Process{kPid, kPidStart};
     event.runtimeInfo.etype         = hng::EventType::SYSCALL_EVENT;
+    event.runtimeInfo.subtype       = hng::Subtype::EXEC;
     event.runtimeInfo.roleID        = kRoleID;
     event.runtimeInfo.roleLabel     = kRoleLabel;
     event.runtimeInfo.contextID     = kContextID;
     event.runtimeInfo.exe           = kExe;
 
-    event.data.head.pid             = kPid;
-    event.data.head.pid_start_time  = kPidStart;
-    event.data.head.ppid            = kPpid;
-    event.data.head.ppid_start_time = kPpidStart;
-    event.data.head.type            = hng::EventType::SYSCALL_EVENT;
-    event.data.head.subtype         = hng::Subtype::EXEC;
-    event.data.head.uid             = kUid;
-    event.data.head.euid            = kEuid;
-    event.data.head.ret             = kRet;
-    event.data.head.comm            = kComm;
-    event.data.head.mnt_ns          = kMntNS;
+    syscall_of(event).head.pid             = kPid;
+    syscall_of(event).head.pid_start_time  = kPidStart;
+    syscall_of(event).head.ppid            = kPpid;
+    syscall_of(event).head.ppid_start_time = kPpidStart;
+    syscall_of(event).head.type            = hng::EventType::SYSCALL_EVENT;
+    syscall_of(event).head.subtype         = hng::Subtype::EXEC;
+    syscall_of(event).head.uid             = kUid;
+    syscall_of(event).head.euid            = kEuid;
+    syscall_of(event).head.ret             = kRet;
+    syscall_of(event).head.comm            = kComm;
+    syscall_of(event).head.mnt_ns          = kMntNS;
     return event;
 }
 
@@ -198,7 +204,7 @@ void run_syscall_payload_mapping()
 
     for (const PayloadCase& c : table) {
         hng::RuntimeEvent event = make_syscall();
-        c.fill(event.data);
+        c.fill(syscall_of(event));
 
         hng::clisv::eventrecord msg;
         hng::cli::ToProto(event, msg);
@@ -281,7 +287,8 @@ void run_subtype_mapping()
     };
     for (const Case& c : cases) {
         hng::RuntimeEvent event = make_syscall();
-        event.data.head.subtype = c.subtype;
+        event.runtimeInfo.subtype      = c.subtype;
+        syscall_of(event).head.subtype = c.subtype;
 
         hng::clisv::eventrecord msg;
         hng::cli::ToProto(event, msg);

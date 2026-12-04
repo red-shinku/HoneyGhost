@@ -7,12 +7,14 @@
 #ifndef HNG_RUNTIME_EVENT_HPP_
 #define HNG_RUNTIME_EVENT_HPP_
 
+#include <variant>
+
 #include "agent/event_data/include/event_corr.hpp"
 #include "agent/event_data/include/event_subtype.hpp"
 #include "agent/event_data/include/process.hpp"
 #include "agent/event_data/include/role.hpp"
-#include "agent/event_data/include/task_kind.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
+#include "agent/event_data/include/task_kind.hpp"
 
 namespace hng {
 
@@ -43,9 +45,15 @@ struct RuntimeInformation {
     std::string exe;
 };
 
+/// @brief 运行时事件的语义载荷
+/// @details 每个备选与一个事件 TYPE 一一对应；读取方须按 runtimeInfo.etype
+///          选择备选，不得用 variant 下标推导 TYPE 或 SUBTYPE。
+/// @note 本结构按值拷入分发草稿，新增备选会增大每条事件的拷贝成本。
+using SemanticPayload = std::variant<hng::syscall_semantic_data>;
+
 struct RuntimeEvent {
     RuntimeInformation runtimeInfo;
-    hng::syscall_semantic_data data;
+    SemanticPayload data;
 };
 
 }  // namespace hng

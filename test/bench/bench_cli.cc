@@ -421,27 +421,29 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
     event.runtimeInfo.contextID    = 7 + static_cast<std::uint32_t>(seq % 4);
     event.runtimeInfo.exe          = kEventExe;
 
-    event.data.head.pid            = pid;
-    event.data.head.pid_start_time = pid * 10ull;
-    event.data.head.ppid           = 1;
-    event.data.head.uid            = 1000;
-    event.data.head.euid           = 1000;
-    event.data.head.mnt_ns         = 4026531840u;
-    event.data.head.comm           = "hng-bench";
-    event.data.head.type           = hng::EventType::SYSCALL_EVENT;
+    hng::syscall_semantic_data& syscall =
+        std::get<hng::syscall_semantic_data>(event.data);
+    syscall.head.pid            = pid;
+    syscall.head.pid_start_time = pid * 10ull;
+    syscall.head.ppid           = 1;
+    syscall.head.uid            = 1000;
+    syscall.head.euid           = 1000;
+    syscall.head.mnt_ns         = 4026531840u;
+    syscall.head.comm           = "hng-bench";
+    syscall.head.type           = hng::EventType::SYSCALL_EVENT;
 
     switch (seq % 3) {
         case 0: {
-            event.data.head.subtype                = hng::Subtype::CREDENTIAL;
-            hng::credential_semantic_data& payload = event.data.data.emplace<2>();
+            syscall.head.subtype                = hng::Subtype::CREDENTIAL;
+            hng::credential_semantic_data& payload = syscall.data.emplace<2>();
             payload.set_syscall_name("setuid");
             payload.set_kind(static_cast<std::uint32_t>(CREDENTIAL_UID));
             payload.add_requested(1000);
             break;
         }
         case 1: {
-            event.data.head.subtype               = hng::Subtype::NAMESPACE;
-            hng::namespace_semantic_data& payload = event.data.data.emplace<3>();
+            syscall.head.subtype               = hng::Subtype::NAMESPACE;
+            hng::namespace_semantic_data& payload = syscall.data.emplace<3>();
             payload.set_syscall_name("unshare");
             payload.set_flags(kCloneNewNs);
             payload.set_ns_mask(static_cast<std::uint32_t>(kCloneNewNs));
@@ -449,9 +451,9 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
             break;
         }
         default: {
-            event.data.head.subtype = hng::Subtype::FILE;
+            syscall.head.subtype = hng::Subtype::FILE;
             hng::file_syscall_semantic_data& payload =
-                event.data.data.emplace<4>();
+                syscall.data.emplace<4>();
             payload.set_syscall_name("openat");
             payload.set_path1("/etc/honeyghost/bench.conf");
             payload.set_flags(0);  // O_RDONLY
@@ -460,7 +462,7 @@ hng::RuntimeEvent make_event(std::uint64_t seq)
             break;
         }
     }
-    event.runtimeInfo.subtype = event.data.head.subtype;
+    event.runtimeInfo.subtype = syscall.head.subtype;
     return event;
 }
 
@@ -795,14 +797,10 @@ class EngineProducer final {
                                         &context_service_);
 
         hng::RuntimeEngineOptions settings;
-        settings.syscall_input  = &channel_.reader();
-        settings.ctx_maintainer = &maintainer_;
-        settings.process_join   = &process_join_;
-        settings.process_update = &process_update_;
-        settings.process_lookup = &process_lookup_;
-        settings.role_join      = &role_join_;
-        settings.role_lookup    = &role_lookup_;
-        engine_                 = hng::RuntimeEngineFactory::create(settings);
+        settings.sources.push_back(hng::make_syscall_semantic_source(
+            &channel_.reader(), &maintainer_, &process_join_, &process_update_,
+            &process_lookup_, &role_join_, &role_lookup_));
+        engine_ = hng::RuntimeEngineFactory::create(std::move(settings));
         stats_.bind(*engine_);
     }
 

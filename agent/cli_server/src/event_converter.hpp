@@ -29,6 +29,8 @@ std::optional<hng::EventType> FromProtoEventType(hng::clisv::EventType etype);
 /// @param event 源事件；其载荷被移动，返回后 event.data 处于已移出状态
 /// @param out 目标记录；head 与 event oneof 被覆盖
 /// @note 载荷用 set_allocated_* 移动，不逐字段拷贝
+/// @note 报文头的 type 与 subtype 取自 RuntimeInformation，不从载荷推导；
+///       直接构造 RuntimeEvent 时须把这两个字段与载荷的语义头填成一致
 void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out);
 
 }  // namespace hng::cli

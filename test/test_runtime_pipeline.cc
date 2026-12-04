@@ -19,6 +19,7 @@
  */
 
 #include "agent/runtime_engine/src/runtime_pipeline.hpp"
+#include "agent/util/include/event_channel.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -217,9 +218,8 @@ struct Env {
     hng::EventChannel<hng::syscall_semantic_data> sys_ch{16};
 
     ContextMaintainer cm;
-    RuntimePipeline pipe{
-        &sys_ch.reader(), &cm,        &process_join, &process_update,
-        &process_lookup,  &role_join, &role_lookup};
+    RuntimePipeline pipe{&cm,        &process_join, &process_update,
+                         &process_lookup, &role_join, &role_lookup};
 
     Env() { cm.set_context_service(&ctx_svc, &ctx_svc, &ctx_svc); }
 };
@@ -277,14 +277,30 @@ bool is_default_decision(const ContextDeriveDecision& d)
     return d.kind == ContextDecisionKind::NONE && d.contextID == 0;
 }
 
+/// @brief 从通道取一条事件并交给流水线组装
+std::size_t take_round(
+    RuntimePipeline& pipe,
+    hng::EventChannelReader<hng::syscall_semantic_data>& reader,
+    RuntimeDraft* out, std::size_t capacity)
+{
+    hng::syscall_semantic_data src;
+    if (capacity == 0 || !reader.try_pop(src)) {
+        return 0;
+    }
+    return pipe.take_round(std::move(src), out, capacity);
+}
+
 /// 逐轮取事件直到出现空轮，最多取 max_events 条
 /// @note 每轮取至多一条，故多条事件需多轮才能取尽
-std::size_t drain(RuntimePipeline& pipe, RuntimeDraft* drafts,
-                  std::size_t max_events)
+std::size_t drain(
+    RuntimePipeline& pipe,
+    hng::EventChannelReader<hng::syscall_semantic_data>& reader,
+    RuntimeDraft* drafts, std::size_t max_events)
 {
     std::size_t total = 0;
     while (total < max_events) {
-        const std::size_t n = pipe.take_round(drafts + total, max_events - total);
+        const std::size_t n =
+            take_round(pipe, reader, drafts + total, max_events - total);
         if (n == 0) {
             break;
         }
@@ -299,12 +315,14 @@ void run_empty()
 {
     Env env;
     RuntimeDraft drafts[2]{};
-    CHECK(env.pipe.take_round(drafts, 2) == 0, "空队列不产出草稿");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 0,
+          "空队列不产出草稿");
 
     // 队列未接线：取轮不崩、不产出
-    RuntimePipeline bare(nullptr, &env.cm, &env.process_join, &env.process_update,
+    RuntimePipeline bare(&env.cm, &env.process_join, &env.process_update,
                          &env.process_lookup, &env.role_join, &env.role_lookup);
-    CHECK(bare.take_round(drafts, 2) == 0, "未接线的队列不产出草稿");
+    CHECK(take_round(bare, env.sys_ch.reader(), drafts, 2) == 0,
+          "未接线的队列不产出草稿");
 }
 
 // ---- 生命周期分派 ----
@@ -319,7 +337,8 @@ void run_birth()
     env.sys_ch.writer().push(make_lifecycle(5000, 500, 50, 500, "fork"));
 
     RuntimeDraft drafts[2]{};
-    CHECK(env.pipe.take_round(drafts, 2) == 1, "诞生事件取出一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 1,
+          "诞生事件取出一条");
 
     const RuntimeDraft& d = drafts[0];
     CHECK(env.process_join.registered.size() == 1 &&
@@ -351,7 +370,8 @@ void run_exit()
     env.sys_ch.writer().push(make_lifecycle(6000, 600, 50, 500, "exit_group"));
 
     RuntimeDraft drafts[2]{};
-    CHECK(drain(env.pipe, drafts, 2) == 2, "诞生与退出分两轮各取出一条");
+    CHECK(drain(env.pipe, env.sys_ch.reader(), drafts, 2) == 2,
+          "诞生与退出分两轮各取出一条");
     CHECK(drafts[0].event.runtimeInfo.contextID == 100, "诞生时归父 context");
 
     const RuntimeDraft& d = drafts[1];
@@ -379,7 +399,8 @@ void run_exec_derive()
     env.process_lookup.set(mk(7000, 700), "/stale/image");
 
     RuntimeDraft drafts[2]{};
-    CHECK(drain(env.pipe, drafts, 2) == 2, "诞生与 exec 分两轮各取出一条");
+    CHECK(drain(env.pipe, env.sys_ch.reader(), drafts, 2) == 2,
+          "诞生与 exec 分两轮各取出一条");
 
     const RuntimeDraft& d = drafts[1];
     CHECK(d.decision.kind == ContextDecisionKind::DERIVE, "解释器 exec 应派生");
@@ -408,7 +429,8 @@ void run_exec_keep_keeps_snapshot()
         make_exec(8000, 800, 50, 500, "/usr/bin/ls", "/usr/bin/ls"));
 
     RuntimeDraft drafts[3]{};
-    CHECK(drain(env.pipe, drafts, 3) == 3, "三次事件分三轮取出");
+    CHECK(drain(env.pipe, env.sys_ch.reader(), drafts, 3) == 3,
+          "三次事件分三轮取出");
     const uint32_t own = drafts[1].decision.contextID;
     CHECK(own != 0, "第一次 exec 已派生自身 context");
 
@@ -430,7 +452,7 @@ void run_exe_from_lookup()
     env.sys_ch.writer().push(make_credential(7001, 701, 50, 500));
 
     RuntimeDraft drafts[1]{};
-    CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1, "取出一条");
     CHECK(drafts[0].event.runtimeInfo.exe == "/usr/bin/worker",
           "非 EXEC 应取自身已落库镜像");
 }
@@ -444,7 +466,8 @@ void run_exe_from_parent()
         env.sys_ch.writer().push(make_credential(7002, 702, 50, 500));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条");
         CHECK(drafts[0].event.runtimeInfo.exe == "/bin/parent",
               "新进程未落库时应回退父进程镜像");
     }
@@ -453,7 +476,8 @@ void run_exe_from_parent()
         env.sys_ch.writer().push(make_credential(7003, 703, 0, 0));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条");
         CHECK(drafts[0].event.runtimeInfo.exe.empty(), "都未知时 EXE 留空");
     }
 }
@@ -466,7 +490,7 @@ void run_exe_exec_without_image()
     env.sys_ch.writer().push(make_exec(7004, 704, 0, 0, "", ""));
 
     RuntimeDraft drafts[1]{};
-    CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1, "取出一条");
     CHECK(drafts[0].event.runtimeInfo.exe == "/old/image",
           "image 缺失时应退回已落库镜像");
 }
@@ -482,8 +506,8 @@ void run_plain_event()
     // 窗口配额 2：窗口期内无 exec 的普通事件连续消耗配额，末次触发 NO_EXEC 派生
     ContextMaintainer cm(2);
     cm.set_context_service(&env.ctx_svc, &env.ctx_svc, &env.ctx_svc);
-    RuntimePipeline pipe(&env.sys_ch.reader(), &cm, &env.process_join,
-                         &env.process_update, &env.process_lookup, &env.role_join,
+    RuntimePipeline pipe(&cm, &env.process_join, &env.process_update,
+                         &env.process_lookup, &env.role_join,
                          &env.role_lookup);
 
     const hng::Process worker = mk(9100, 910);
@@ -491,12 +515,14 @@ void run_plain_event()
 
     env.sys_ch.writer().push(make_credential(9100, 910, 50, 500));
     RuntimeDraft drafts[2]{};
-    CHECK(pipe.take_round(drafts, 2) == 1, "普通事件取出一条");
+    CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 2) == 1,
+          "普通事件取出一条");
     CHECK(is_default_decision(drafts[0].decision), "配额未耗尽无派生");
     CHECK(drafts[0].event.runtimeInfo.contextID == 100, "窗口期内归父 context");
 
     env.sys_ch.writer().push(make_credential(9100, 910, 50, 500));
-    CHECK(pipe.take_round(drafts, 2) == 1, "普通事件取出一条(2)");
+    CHECK(take_round(pipe, env.sys_ch.reader(), drafts, 2) == 1,
+          "普通事件取出一条(2)");
     CHECK(drafts[0].decision.kind == ContextDecisionKind::DERIVE,
           "配额耗尽应由普通事件触发派生");
     CHECK(drafts[0].event.runtimeInfo.contextID == drafts[0].decision.contextID,
@@ -512,17 +538,21 @@ void run_round_discipline()
     env.sys_ch.writer().push(make_credential(2, 20, 0, 0));
 
     RuntimeDraft drafts[2]{};
-    CHECK(env.pipe.take_round(drafts, 2) == 1, "每轮取至多一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 1,
+          "每轮取至多一条");
     CHECK(drafts[0].event.runtimeInfo.process == mk(1, 10), "取队首");
 
-    CHECK(env.pipe.take_round(drafts, 2) == 1, "下一轮取走剩余一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 1,
+          "下一轮取走剩余一条");
     CHECK(drafts[0].event.runtimeInfo.process == mk(2, 20), "队列前进一条");
 
-    CHECK(env.pipe.take_round(drafts, 2) == 0, "空队列不再产出草稿");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 0,
+          "空队列不再产出草稿");
 
     // 槽位为 0 时不取事件
     env.sys_ch.writer().push(make_credential(4, 40, 0, 0));
-    CHECK(env.pipe.take_round(drafts, 0) == 0, "槽位为 0 时不取事件");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 0) == 0,
+          "槽位为 0 时不取事件");
     CHECK(env.sys_ch.size() == 1, "槽位为 0 时事件仍在队列");
 }
 
@@ -534,7 +564,7 @@ void run_role_miss()
     env.sys_ch.writer().push(make_credential(1, 10, 0, 0));
 
     RuntimeDraft drafts[1]{};
-    CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1, "取出一条");
     CHECK(drafts[0].event.runtimeInfo.roleID == 0, "未归属时角色快照为 0");
     CHECK(drafts[0].event.runtimeInfo.roleLabel.empty(), "未归属时角色标签为空");
     CHECK(drafts[0].event.runtimeInfo.contextID == 0, "未登记时上下文快照为 0");
@@ -551,7 +581,8 @@ void run_role_inherited_from_parent()
         env.sys_ch.writer().push(make_credential(9100, 910, 50, 500));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条");
         CHECK(drafts[0].event.runtimeInfo.roleID == 9, "未落定时取父进程角色");
         CHECK(drafts[0].event.runtimeInfo.roleLabel == "role-9",
               "角色标签应取自同一归属链");
@@ -565,7 +596,8 @@ void run_role_inherited_from_parent()
         env.sys_ch.writer().push(make_credential(9100, 910, 50, 500));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条(2)");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条(2)");
         CHECK(drafts[0].event.runtimeInfo.roleID == 3, "已落定时取自身角色");
     }
 
@@ -575,7 +607,8 @@ void run_role_inherited_from_parent()
         env.sys_ch.writer().push(make_credential(9200, 920, 0, 0));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条(3)");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条(3)");
         CHECK(drafts[0].event.runtimeInfo.roleID == 0, "父进程未知时不回退");
     }
 
@@ -585,7 +618,8 @@ void run_role_inherited_from_parent()
         env.sys_ch.writer().push(make_credential(9300, 930, 9300, 930));
 
         RuntimeDraft drafts[1]{};
-        CHECK(env.pipe.take_round(drafts, 1) == 1, "取出一条(4)");
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1,
+              "取出一条(4)");
         CHECK(drafts[0].event.runtimeInfo.roleID == 0, "父即自身时不回退");
     }
 }

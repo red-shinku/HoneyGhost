@@ -20,13 +20,13 @@ constexpr char kExitGroupName[] = "exit_group";
 
 }  // namespace
 
-RuntimePipeline::RuntimePipeline(
-    hng::EventChannelReader<hng::syscall_semantic_data>* syscall_input,
-    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
-    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
-    RoleJoinService* role_join, RoleLookupService* role_lookup)
-    : syscall_input_(syscall_input),
-      ctx_maintainer_(ctx_maintainer),
+RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
+                                 ProcessJoinService* process_join,
+                                 ProcessUpdateService* process_update,
+                                 ProcessLookupService* process_lookup,
+                                 RoleJoinService* role_join,
+                                 RoleLookupService* role_lookup)
+    : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),
       process_lookup_(process_lookup),
@@ -35,30 +35,14 @@ RuntimePipeline::RuntimePipeline(
 {
 }
 
-std::size_t RuntimePipeline::take_round(RuntimeDraft* out, std::size_t capacity)
+std::size_t RuntimePipeline::take_round(hng::syscall_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
 {
-    if (syscall_input_ == nullptr || capacity == 0) {
-        return 0;
-    }
-
-    hng::syscall_semantic_data src;
-    if (!syscall_input_->try_pop(src)) {
+    if (out == nullptr || capacity == 0) {
         return 0;
     }
     handle_syscall(std::move(src), out[0]);
     return 1;
-}
-
-int RuntimePipeline::syscall_fd() const noexcept
-{
-    return syscall_input_ == nullptr ? -1 : syscall_input_->fd();
-}
-
-std::uint64_t RuntimePipeline::syscall_dropped() const noexcept
-{
-    return syscall_input_ == nullptr
-               ? 0
-               : syscall_input_->dropped() + syscall_input_->rejected();
 }
 
 void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,

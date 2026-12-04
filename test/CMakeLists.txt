@@ -26,6 +26,12 @@ target_link_libraries(test_semantic_aggregate PRIVATE
     hng_semantic Threads::Threads)
 add_test(NAME test_semantic_aggregate COMMAND test_semantic_aggregate)
 
+# 语义聚合多线：真实双通道 + 测试线验证轮转、每线预算与停机排空
+add_executable(test_semantic_multiline test_semantic_multiline.cc)
+target_link_libraries(test_semantic_multiline PRIVATE
+    hng_semantic Threads::Threads)
+add_test(NAME test_semantic_multiline COMMAND test_semantic_multiline)
+
 add_executable(test_context_rule test_context_rule.cc)
 target_link_libraries(test_context_rule PRIVATE hng_context_rule)
 add_test(NAME test_context_rule COMMAND test_context_rule)
@@ -207,6 +213,12 @@ add_test(NAME test_runtime_event_dispatcher COMMAND test_runtime_event_dispatche
 add_executable(test_runtime_engine test_runtime_engine.cc)
 target_link_libraries(test_runtime_engine PRIVATE hng_runtime_engine)
 add_test(NAME test_runtime_engine COMMAND test_runtime_engine)
+
+# 运行时引擎多源：测试源验证轮转、每源预算与载荷变体，无特权
+add_executable(test_runtime_engine_sources test_runtime_engine_sources.cc)
+target_link_libraries(test_runtime_engine_sources PRIVATE
+    hng_runtime_engine Threads::Threads)
+add_test(NAME test_runtime_engine_sources COMMAND test_runtime_engine_sources)
 
 # ============================================================
 # CLI 服务端模块

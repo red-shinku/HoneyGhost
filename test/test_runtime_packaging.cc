@@ -53,7 +53,7 @@ hng::syscall_semantic_data make_syscall(uint32_t pid, uint64_t pid_start_time,
 
 const hng::syscall_semantic_data& syscall_of(const hng::RuntimeEvent& event)
 {
-    return event.data;
+    return std::get<hng::syscall_semantic_data>(event.data);
 }
 
 void run_syscall_identity_and_type()
@@ -80,7 +80,8 @@ void run_syscall_identity_and_type()
           "归属应按入参透传");
     CHECK(event.runtimeInfo.roleLabel == "nginx:1.25", "角色标签应按入参透传");
     CHECK(event.runtimeInfo.exe == "/usr/sbin/nginx", "进程镜像应按入参透传");
-    CHECK(event.data.head.pid == 1001, "头部应随载荷一并搬运");
+    CHECK(std::get<hng::syscall_semantic_data>(event.data).head.pid == 1001,
+          "头部应随载荷一并搬运");
 }
 
 void run_syscall_payload_kinds()
@@ -243,7 +244,8 @@ void run_subtype_not_derived_from_index()
     const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
     CHECK(event.runtimeInfo.subtype == hng::Subtype::KERNEL,
           "subtype 不应由变体下标推出");
-    CHECK(event.data.data.index() == 0, "载荷本身不应被改写");
+    CHECK(std::get<hng::syscall_semantic_data>(event.data).data.index() == 0,
+          "载荷本身不应被改写");
 }
 
 void run_event_subtype_values()

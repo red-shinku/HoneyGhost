@@ -16,17 +16,15 @@ namespace hng {
 
 struct RuntimeEngineComponent::Impl {
     /**
-     * @brief 先占用存活名额，再按选项接线引擎。
+     * @brief 先占用存活名额，再按选项接管语义源。
      * @param taken 本创建方法的存活标志
-     * @param options 语义通道读端与控制平面服务的借用指针
+     * @param options 语义源所有权与控制平面服务的借用指针
      * @throws std::logic_error 名额已被占用
      * @throws std::system_error 事件循环或命令唤醒 fd 创建失败
      */
-    Impl(std::atomic<bool>& taken, const RuntimeEngineOptions& options)
+    Impl(std::atomic<bool>& taken, RuntimeEngineOptions options)
         : guard(taken, "RuntimeEngineComponent"),
-          engine(options.syscall_input, options.ctx_maintainer,
-                 options.process_join, options.process_update,
-                 options.process_lookup, options.role_join, options.role_lookup)
+          engine(std::move(options))
     {
     }
 
@@ -85,7 +83,8 @@ std::unique_ptr<RuntimeEngineComponent> RuntimeEngineFactory::create(
     RuntimeEngineOptions options)
 {
     static std::atomic<bool> taken{false};
-    auto impl = std::make_unique<RuntimeEngineComponent::Impl>(taken, options);
+    auto impl = std::make_unique<RuntimeEngineComponent::Impl>(
+        taken, std::move(options));
     return std::unique_ptr<RuntimeEngineComponent>(
         new RuntimeEngineComponent(std::move(impl)));
 }

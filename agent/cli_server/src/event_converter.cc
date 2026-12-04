@@ -390,7 +390,6 @@ std::optional<hng::EventType> FromProtoEventType(hng::clisv::EventType etype)
 void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
 {
     const hng::RuntimeInformation& info = event.runtimeInfo;
-    hng::syscall_semantic_data& syscall = event.data;
 
     hng::clisv::eventhead* head         = out.mutable_head();
     // roleLabel 与 exe 不经过语义层，在此收敛为合法 UTF-8
@@ -398,16 +397,8 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     head->set_roleid(info.roleID);
     head->set_contextid(info.contextID);
     head->set_pid(info.process.pid);
-    head->set_pid_start_time(syscall.head.pid_start_time);
-    head->set_ppid(syscall.head.ppid);
-    head->set_ppid_start_time(syscall.head.ppid_start_time);
-    head->set_type(ToProtoEventType(syscall.head.type));
-    head->set_subtype(ToProtoSubtype(syscall.head.subtype));
-    head->set_uid(syscall.head.uid);
-    head->set_euid(syscall.head.euid);
-    head->set_ret(syscall.head.ret);
-    head->set_comm(syscall.head.comm);
-    head->set_mnt_ns(syscall.head.mnt_ns);
+    head->set_type(ToProtoEventType(info.etype));
+    head->set_subtype(ToProtoSubtype(info.subtype));
     head->set_exe(hng::sanitize_utf8(info.exe));
     head->set_ts_ns(info.tsNs);
     head->set_tid(info.tid);
@@ -415,6 +406,21 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     head->set_corr_id(info.corr.id);
     head->set_corr_kind(ToProtoCorrKind(info.corr.kind));
     head->set_corr_match_type(ToProtoCorrMatchType(info.corr.matchType));
+
+    // syscall 载荷才有的头字段与 oneof；其他 TYPE 的载荷暂不填
+    if (!std::holds_alternative<hng::syscall_semantic_data>(event.data)) {
+        return;
+    }
+    hng::syscall_semantic_data& syscall =
+        std::get<hng::syscall_semantic_data>(event.data);
+    head->set_pid_start_time(syscall.head.pid_start_time);
+    head->set_ppid(syscall.head.ppid);
+    head->set_ppid_start_time(syscall.head.ppid_start_time);
+    head->set_uid(syscall.head.uid);
+    head->set_euid(syscall.head.euid);
+    head->set_ret(syscall.head.ret);
+    head->set_comm(syscall.head.comm);
+    head->set_mnt_ns(syscall.head.mnt_ns);
     MoveSyscallPayload(syscall, *out.mutable_syscall_ev());
 }
 

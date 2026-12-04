@@ -183,18 +183,22 @@ void Assembly::Impl::build_pipeline()
         if (!collector->prepare()) {
             throw std::runtime_error("fail to prepare collector");
         }
-        semantic = SemanticFactory::create(
-            {&raw_syscall_ch.reader(), &semantic_syscall_ch.writer()});
+        hng::SemanticOptions semantic_options;
+        semantic_options.lines.push_back(hng::make_syscall_semantic_line(
+            &raw_syscall_ch.reader(), &semantic_syscall_ch.writer()));
+        semantic = SemanticFactory::create(std::move(semantic_options));
     }
 #endif
 
-    engine =
-        RuntimeEngineFactory::create({&semantic_syscall_ch.reader(), &maintainer,
-                                      &control_plane->process().join_service(),
-                                      &control_plane->process().update_service(),
-                                      &control_plane->process().lookup_service(),
-                                      &control_plane->role().join_service(),
-                                      &control_plane->role().lookup_service()});
+    hng::RuntimeEngineOptions engine_options;
+    engine_options.sources.push_back(hng::make_syscall_semantic_source(
+        &semantic_syscall_ch.reader(), &maintainer,
+        &control_plane->process().join_service(),
+        &control_plane->process().update_service(),
+        &control_plane->process().lookup_service(),
+        &control_plane->role().join_service(),
+        &control_plane->role().lookup_service()));
+    engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
 hng::PipelineStats Assembly::Impl::snapshot() const

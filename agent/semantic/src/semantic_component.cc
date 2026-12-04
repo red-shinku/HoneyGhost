@@ -16,15 +16,15 @@ namespace hng {
 
 struct SemanticComponent::Impl {
     /**
-     * @brief 先占用存活名额，再按选项绑定两条通道端。
+     * @brief 先占用存活名额，再接管各语义线。
      * @param taken 本创建方法的存活标志
-     * @param options 原始通道读端与语义通道写端
+     * @param options 各语义线的所有权
      * @throws std::logic_error 名额已被占用
      * @throws std::system_error 事件循环 fd 创建失败
      */
-    Impl(std::atomic<bool>& taken, const SemanticOptions& options)
+    Impl(std::atomic<bool>& taken, SemanticOptions options)
         : guard(taken, "SemanticComponent"),
-          aggregate(options.raw_syscall, options.out_syscall)
+          aggregate(std::move(options.lines))
     {
     }
 
@@ -57,9 +57,20 @@ std::unique_ptr<SemanticComponent> SemanticFactory::create(
     SemanticOptions options)
 {
     static std::atomic<bool> taken{false};
-    auto impl = std::make_unique<SemanticComponent::Impl>(taken, options);
+    auto impl = std::make_unique<SemanticComponent::Impl>(taken,
+                                                          std::move(options));
     return std::unique_ptr<SemanticComponent>(
         new SemanticComponent(std::move(impl)));
+}
+
+std::unique_ptr<SemanticComponent> SemanticFactory::create(
+    hng::EventChannelReader<::syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
+{
+    SemanticOptions options;
+    options.lines.push_back(
+        hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+    return create(std::move(options));
 }
 
 }  // namespace hng
