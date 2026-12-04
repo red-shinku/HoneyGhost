@@ -259,9 +259,9 @@ hng::RuntimeEngineOptions make_engine_options(
     FakeRoleLookup& role_lookup)
 {
     hng::RuntimeEngineOptions options;
-    options.sources.push_back(hng::make_syscall_semantic_source(
-        &channel.reader(), &cm, &process_join, &process_update, nullptr,
-        &role_join, &role_lookup));
+    hng::add_syscall_source(options, &channel.reader(), &cm, &process_join,
+                            &process_update, nullptr, &role_join,
+                            &role_lookup, nullptr);
     return options;
 }
 

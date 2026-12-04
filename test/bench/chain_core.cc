@@ -278,8 +278,8 @@ bool ChainRuntime::Impl::start(const ChainOptions& settings, std::string& error,
 
     try {
         hng::SemanticOptions semantic_settings;
-        semantic_settings.lines.push_back(hng::make_syscall_semantic_line(
-            &raw_channel->reader(), &sem_channel->writer()));
+        hng::add_syscall_line(semantic_settings, &raw_channel->reader(),
+                              &sem_channel->writer());
         semantic = hng::SemanticFactory::create(std::move(semantic_settings));
         if (!semantic) {
             error =
@@ -289,10 +289,10 @@ bool ChainRuntime::Impl::start(const ChainOptions& settings, std::string& error,
         }
 
         hng::RuntimeEngineOptions engine_settings;
-        engine_settings.sources.push_back(hng::make_syscall_semantic_source(
-            &sem_channel->reader(), &maintainer, process_join_target,
-            process_update_target, process_lookup_target, &role_join,
-            &role_lookup));
+        hng::add_syscall_source(engine_settings, &sem_channel->reader(),
+                                &maintainer, process_join_target,
+                                process_update_target, process_lookup_target,
+                                &role_join, &role_lookup, nullptr);
         engine =
             hng::RuntimeEngineFactory::create(std::move(engine_settings));
         if (!engine) {

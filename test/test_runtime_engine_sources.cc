@@ -2,7 +2,7 @@
  * @file test_runtime_engine_sources.cc
  * @brief 运行时引擎的多源轮转、每源预算与载荷变体，控制平面走替身。
  */
-#include "agent/runtime_engine/include/runtime_draft.hpp"
+#include "agent/runtime_engine/src/runtime_draft.hpp"
 #include "agent/runtime_engine/src/runtime_engine.hpp"
 
 #include <algorithm>

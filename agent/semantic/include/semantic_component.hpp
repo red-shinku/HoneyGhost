@@ -10,19 +10,48 @@
 #include <memory>
 #include <vector>
 
-#include "agent/semantic/include/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
+struct syscall_event;
+
 namespace hng {
+
+template <class T>
+class EventChannelReader;
+template <class T>
+class EventChannelWriter;
+
+struct syscall_semantic_data;
+
+class SemanticLine;  // 定义在 src/semantic_line.hpp，不对外暴露
 
 /**
  * @brief 语义组件的构造选项。
  * @details 每条语义线由一个元素表示；线的所有权随选项移交组件。
+ * @note 元素只能经 add_syscall_line 等工厂追加。
  */
 struct SemanticOptions {
+    SemanticOptions();
+    ~SemanticOptions();
+    SemanticOptions(SemanticOptions&&) noexcept;
+    SemanticOptions& operator=(SemanticOptions&&) noexcept;
+    SemanticOptions(const SemanticOptions&) = delete;
+    SemanticOptions& operator=(const SemanticOptions&) = delete;
+
+    /// 各语义线；元素只能经 hng::add_syscall_line 等工厂追加
     std::vector<std::unique_ptr<hng::SemanticLine>> lines;
 };
+
+/// @brief 向选项追加一条系统调用语义线
+/// @param options 目标选项
+/// @param raw_syscall 系统调用原始事件通道读端；未接线传 nullptr
+/// @param out_syscall 系统调用语义事件通道写端；未接线传 nullptr
+/// @note 两端须同时为空或同时非空；通道须比语义组件活得更久
+void add_syscall_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall);
 
 /**
  * @brief 语义聚合组件。

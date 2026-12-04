@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <memory>
 
-#include "agent/runtime_engine/include/runtime_draft.hpp"
+#include "agent/runtime_engine/src/runtime_draft.hpp"
 
 class ContextMaintainer;
 class ProcessJoinService;

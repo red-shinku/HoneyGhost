@@ -6,6 +6,7 @@
 
 #include "agent/semantic/include/semantic_factory.hpp"
 #include "agent/semantic/src/semantic.hpp"
+#include "agent/semantic/src/semantic_line.hpp"
 #include "agent/util/include/single_instance_guard.hpp"
 
 #include <atomic>
@@ -13,6 +14,24 @@
 #include <utility>
 
 namespace hng {
+
+SemanticOptions::SemanticOptions() = default;
+
+SemanticOptions::~SemanticOptions() = default;
+
+SemanticOptions::SemanticOptions(SemanticOptions&&) noexcept = default;
+
+SemanticOptions& SemanticOptions::operator=(
+    SemanticOptions&&) noexcept = default;
+
+void add_syscall_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
+{
+    options.lines.push_back(
+        hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+}
 
 struct SemanticComponent::Impl {
     /**
@@ -68,8 +87,7 @@ std::unique_ptr<SemanticComponent> SemanticFactory::create(
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
 {
     SemanticOptions options;
-    options.lines.push_back(
-        hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+    hng::add_syscall_line(options, raw_syscall, out_syscall);
     return create(std::move(options));
 }
 

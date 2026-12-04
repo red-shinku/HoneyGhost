@@ -8,7 +8,7 @@
 #define HNG_RUNTIME_PACKAGING_HPP_
 
 #include "agent/event_data/include/runtime_event.hpp"
-#include "agent/runtime_engine/include/attribution_service.hpp"
+#include "agent/runtime_engine/src/attribution_service.hpp"
 
 /**
  * @brief 把语义事件组装成 RuntimeEvent

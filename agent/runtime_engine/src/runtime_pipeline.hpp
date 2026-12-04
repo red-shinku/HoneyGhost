@@ -14,8 +14,8 @@
 #include "agent/context_maintainer/include/context_maintainer.hpp"
 #include "agent/control_plane/include/process_service.hpp"
 #include "agent/control_plane/include/role_service.hpp"
-#include "agent/runtime_engine/include/attribution_service.hpp"
-#include "agent/runtime_engine/include/runtime_draft.hpp"
+#include "agent/runtime_engine/src/attribution_service.hpp"
+#include "agent/runtime_engine/src/runtime_draft.hpp"
 
 namespace hng {
 class KernelTaskRegistry;

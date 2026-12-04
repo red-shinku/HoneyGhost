@@ -2,7 +2,7 @@
 #define SEMANTIC_HPP
 
 #include "agent/event_data/include/syscall_event.hpp"
-#include "agent/semantic/include/semantic_line.hpp"
+#include "agent/semantic/src/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/event_loop.hpp"

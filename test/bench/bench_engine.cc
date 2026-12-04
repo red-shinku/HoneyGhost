@@ -756,10 +756,10 @@ int run_engine(const bench::CommonOptions& options,
     std::unique_ptr<hng::RuntimeEngineComponent> engine;
     if (!engine_options.no_engine) {
         hng::RuntimeEngineOptions engine_settings;
-        engine_settings.sources.push_back(hng::make_syscall_semantic_source(
-            &channel.reader(), &maintainer, process_join_target,
-            process_update_target, process_lookup_target, &role_join,
-            &role_lookup));
+        hng::add_syscall_source(engine_settings, &channel.reader(), &maintainer,
+                                process_join_target, process_update_target,
+                                process_lookup_target, &role_join,
+                                &role_lookup, nullptr);
         try {
             engine = hng::RuntimeEngineFactory::create(
                 std::move(engine_settings));

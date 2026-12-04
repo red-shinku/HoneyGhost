@@ -797,9 +797,10 @@ class EngineProducer final {
                                         &context_service_);
 
         hng::RuntimeEngineOptions settings;
-        settings.sources.push_back(hng::make_syscall_semantic_source(
-            &channel_.reader(), &maintainer_, &process_join_, &process_update_,
-            &process_lookup_, &role_join_, &role_lookup_));
+        hng::add_syscall_source(settings, &channel_.reader(), &maintainer_,
+                                &process_join_, &process_update_,
+                                &process_lookup_, &role_join_, &role_lookup_,
+                                nullptr);
         engine_ = hng::RuntimeEngineFactory::create(std::move(settings));
         stats_.bind(*engine_);
     }

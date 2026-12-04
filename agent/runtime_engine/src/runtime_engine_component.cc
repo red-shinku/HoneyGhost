@@ -6,6 +6,7 @@
 
 #include "agent/runtime_engine/include/runtime_engine_factory.hpp"
 #include "agent/runtime_engine/src/runtime_engine.hpp"
+#include "agent/runtime_engine/src/semantic_source.hpp"
 #include "agent/util/include/single_instance_guard.hpp"
 
 #include <atomic>
@@ -13,6 +14,29 @@
 #include <utility>
 
 namespace hng {
+
+RuntimeEngineOptions::RuntimeEngineOptions() = default;
+
+RuntimeEngineOptions::~RuntimeEngineOptions() = default;
+
+RuntimeEngineOptions::RuntimeEngineOptions(RuntimeEngineOptions&&) noexcept =
+    default;
+
+RuntimeEngineOptions& RuntimeEngineOptions::operator=(
+    RuntimeEngineOptions&&) noexcept = default;
+
+void add_syscall_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::syscall_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update,
+    ProcessLookupService* process_lookup, RoleJoinService* role_join,
+    RoleLookupService* role_lookup, hng::KernelTaskRegistry* kernel_tasks)
+{
+    options.sources.push_back(hng::make_syscall_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks));
+}
 
 struct RuntimeEngineComponent::Impl {
     /**

@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "agent/runtime_engine/include/semantic_source.hpp"
+#include "agent/runtime_engine/src/semantic_source.hpp"
 #include "agent/runtime_engine/src/runtime_pipeline.hpp"
 
 namespace hng {

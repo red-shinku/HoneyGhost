@@ -12,11 +12,25 @@
 #include <vector>
 
 #include "agent/runtime_engine/include/runtime_decision_sink.hpp"
-#include "agent/runtime_engine/include/semantic_source.hpp"
 #include "agent/runtime_engine/include/subscriber_reg_service.hpp"
 #include "agent/util/include/component.hpp"
 
+class ContextMaintainer;
+class ProcessJoinService;
+class ProcessUpdateService;
+class ProcessLookupService;
+class RoleJoinService;
+class RoleLookupService;
+
 namespace hng {
+
+template <class T>
+class EventChannelReader;
+
+class KernelTaskRegistry;
+struct syscall_semantic_data;
+
+class SemanticSource;  // 定义在 src/semantic_source.hpp，不对外暴露
 
 /** @brief 运行时引擎的观测快照 */
 struct RuntimeEngineStats {
@@ -34,12 +48,30 @@ struct RuntimeEngineStats {
 
 /**
  * @brief 运行时引擎组件的构造选项。
- * @details 语义源不拥有；源的所有权随选项移交组件。
+ * @details 源的所有权随选项移交组件；源引用的通道与控制平面服务不归组件所有。
+ * @note 元素只能经 hng::add_syscall_source 等工厂追加。
  */
 struct RuntimeEngineOptions {
-    /// 各语义源；空列表表示引擎只处理订阅命令
+    RuntimeEngineOptions();
+    ~RuntimeEngineOptions();
+    RuntimeEngineOptions(RuntimeEngineOptions&&) noexcept;
+    RuntimeEngineOptions& operator=(RuntimeEngineOptions&&) noexcept;
+    RuntimeEngineOptions(const RuntimeEngineOptions&) = delete;
+    RuntimeEngineOptions& operator=(const RuntimeEngineOptions&) = delete;
+
+    /// 各语义源；元素只能经 hng::add_syscall_source 构造
     std::vector<std::unique_ptr<hng::SemanticSource>> sources;
 };
+
+/// @brief 向选项追加一条系统调用语义源
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表可空
+void add_syscall_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::syscall_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update,
+    ProcessLookupService* process_lookup, RoleJoinService* role_join,
+    RoleLookupService* role_lookup, hng::KernelTaskRegistry* kernel_tasks);
 
 /**
  * @brief 运行时引擎组件的公共句柄。

@@ -22,7 +22,6 @@
 
 #include "agent/control_plane/include/kernel_task_class.hpp"
 #include "agent/control_plane/include/kernel_task_stats.hpp"
-#include "agent/event_data/include/process.hpp"
 #include "agent/event_data/include/process_seed.hpp"
 #include "agent/util/include/tombstone_table.hpp"
 

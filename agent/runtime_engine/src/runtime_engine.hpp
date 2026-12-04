@@ -17,6 +17,7 @@
 #include "agent/runtime_engine/include/runtime_engine_component.hpp"
 #include "agent/runtime_engine/include/subscriber_reg_service.hpp"
 #include "agent/runtime_engine/src/runtime_event_dispatcher.hpp"
+#include "agent/runtime_engine/src/semantic_source.hpp"
 #include "agent/util/include/event_loop.hpp"
 #include "agent/util/include/event_wakeup.hpp"
 #include "agent/util/include/notification_queue.hpp"
