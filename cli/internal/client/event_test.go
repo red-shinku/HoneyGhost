@@ -16,7 +16,7 @@ import (
 )
 
 func testHead() *clisv.Eventhead {
-	return &clisv.Eventhead{
+	head := &clisv.Eventhead{
 		RoleLabel:     "nginx:1.25",
 		RoleID:        7,
 		ContextID:     3,
@@ -39,6 +39,12 @@ func testHead() *clisv.Eventhead {
 		CorrKind:      clisv.CorrKind_CORR_KIND_WORK_ITEM,
 		CorrMatchType: clisv.CorrMatchType_CORR_MATCH_PTR,
 	}
+	head.CorrInitiatorPid = 4321
+	head.CorrInitiatorStartTime = 987654321
+	head.OriginRoleId = 11
+	head.OriginRoleLabel = "redis:7"
+	head.OriginContextId = 5
+	return head
 }
 
 func syscallRecord(data *clisv.SyscallEventData) *clisv.Eventrecord {
@@ -73,8 +79,13 @@ func TestConvertEventHead(t *testing.T) {
 			Kind:               model.CorrKindWorkItem,
 			ID:                 "0x2a",
 			MatchType:          model.CorrMatchPtr,
-			InitiatorPID:       0,
-			InitiatorStartTime: 0,
+			InitiatorPID:       4321,
+			InitiatorStartTime: 987654321,
+		},
+		Origin: &model.Origin{
+			RoleID:    11,
+			RoleLabel: "redis:7",
+			ContextID: 5,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -193,8 +204,9 @@ func TestConvertEventHeadCorr(t *testing.T) {
 	if got.Corr.MatchType != model.CorrMatchPtr {
 		t.Errorf("Corr.MatchType = %q, want ptr", got.Corr.MatchType)
 	}
-	if got.Corr.InitiatorPID != 0 || got.Corr.InitiatorStartTime != 0 {
-		t.Errorf("Corr initiator = %d/%d, want 0/0",
+	if got.Corr.InitiatorPID != 4321 ||
+		got.Corr.InitiatorStartTime != 987654321 {
+		t.Errorf("Corr initiator = %d/%d, want 4321/987654321",
 			got.Corr.InitiatorPID, got.Corr.InitiatorStartTime)
 	}
 
@@ -212,6 +224,25 @@ func TestConvertEventHeadCorr(t *testing.T) {
 	orphan.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_ORPHAN
 	if got := convertEventHead(orphan); got.Corr == nil {
 		t.Error("Corr = nil, want an orphan correlation block")
+	}
+}
+
+func TestConvertEventHeadOrigin(t *testing.T) {
+	got := convertEventHead(testHead())
+	if got.Origin == nil {
+		t.Fatal("Origin = nil, want an origin snapshot")
+	}
+	if got.Origin.RoleID != 11 || got.Origin.RoleLabel != "redis:7" ||
+		got.Origin.ContextID != 5 {
+		t.Errorf("Origin = %+v, want 11/redis:7/5", *got.Origin)
+	}
+
+	none := testHead()
+	none.OriginRoleId = 0
+	none.OriginRoleLabel = ""
+	none.OriginContextId = 0
+	if got := convertEventHead(none); got.Origin != nil {
+		t.Errorf("Origin = %+v, want nil", *got.Origin)
 	}
 }
 

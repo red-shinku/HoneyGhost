@@ -360,6 +360,7 @@ add_subdirectory(agent/role_filter)
 # 在 src/。
 # ============================================================
 add_library(hng_runtime_engine STATIC
+    agent/runtime_engine/src/attribution_service.cc
     agent/runtime_engine/src/runtime_engine.cc
     agent/runtime_engine/src/runtime_engine_component.cc
     agent/runtime_engine/src/runtime_event_dispatcher.cc

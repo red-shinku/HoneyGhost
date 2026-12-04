@@ -10,6 +10,7 @@
  * 下标推导；
  *  - roleID / contextID 原样透传，0（未落定）不被改写、不视为异常；
  *  - 事件时刻的进程镜像 exe 原样填入运行时信息；
+ *  - 发起者归属 originRoleID/originRoleLabel/originContextID 取自 origin 快照；
  *  - 载荷被完整搬运：头部与内层载荷均可从产物中取回；
  *  - 源事件以右值传入时同样保留载荷。
  * @author red-shinku
@@ -56,14 +57,36 @@ const hng::syscall_semantic_data& syscall_of(const hng::RuntimeEvent& event)
     return std::get<hng::syscall_semantic_data>(event.data);
 }
 
+AttributionSnapshot make_subject(uint32_t roleID, hng::role_label_t roleLabel,
+                                 uint32_t contextID, std::string exe)
+{
+    AttributionSnapshot snapshot;
+    snapshot.roleID    = roleID;
+    snapshot.roleLabel = std::move(roleLabel);
+    snapshot.contextID = contextID;
+    snapshot.exe       = std::move(exe);
+    return snapshot;
+}
+
+AttributionSnapshot make_origin(uint32_t roleID, hng::role_label_t roleLabel,
+                                uint32_t contextID)
+{
+    AttributionSnapshot snapshot;
+    snapshot.roleID    = roleID;
+    snapshot.roleLabel = std::move(roleLabel);
+    snapshot.contextID = contextID;
+    return snapshot;
+}
+
 void run_syscall_identity_and_type()
 {
     hng::syscall_semantic_data src = make_syscall(1001, 555, 900, 111);
     src.head.subtype               = hng::Subtype::PROCESS;
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event =
-        RuntimePackaging::pack(src, 7, "nginx:1.25", 33, "/usr/sbin/nginx");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, make_subject(7, "nginx:1.25", 33, "/usr/sbin/nginx"),
+        AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.process.pid == 1001, "进程身份应取事件头的 pid");
     CHECK(event.runtimeInfo.process.pid_start_time == 555,
@@ -93,8 +116,9 @@ void run_syscall_payload_kinds()
     exec_payload.set_semantic_filename("/bin/sh");
     exec_payload.set_syscall_name("execve");
 
-    const hng::RuntimeEvent event =
-        RuntimePackaging::pack(std::move(src), 0, "", 4, "/bin/sh");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        std::move(src), make_subject(0, "", 4, "/bin/sh"),
+        AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.etype == hng::EventType::SYSCALL_EVENT,
           "内层 exec 载荷不应影响事件来源");
@@ -114,7 +138,8 @@ void run_unsettled_ids()
     hng::syscall_semantic_data src = make_syscall(5, 50, 1, 10);
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.roleID == 0 && event.runtimeInfo.contextID == 0,
           "未落定（0）应原样透传");
@@ -129,8 +154,9 @@ void run_payload_carried_by_value()
     payload.set_exit_code(-11);
     payload.set_syscall_name("exit_group");
 
-    const hng::RuntimeEvent event =
-        RuntimePackaging::pack(std::move(src), 9, "tool:1", 9, "/bin/tool");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        std::move(src), make_subject(9, "tool:1", 9, "/bin/tool"),
+        AttributionSnapshot{});
 
     const hng::syscall_semantic_data& packed = syscall_of(event);
     CHECK(packed.head.pid == 6 && packed.head.pid_start_time == 60,
@@ -153,7 +179,8 @@ void run_etype_and_corr_from_head()
     src.head.corr.initiator        = hng::Process{1, 10};
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, make_origin(11, "origin:1", 5));
 
     CHECK(event.runtimeInfo.etype == hng::EventType::KTHREAD_EVENT,
           "etype 应原样取事件头的 type");
@@ -168,6 +195,10 @@ void run_etype_and_corr_from_head()
           "关联依据应原样取事件头");
     CHECK(event.runtimeInfo.corr.initiator == (hng::Process{1, 10}),
           "发起者身份应原样取事件头");
+    CHECK(event.runtimeInfo.originRoleID == 11 &&
+              event.runtimeInfo.originRoleLabel == "origin:1" &&
+              event.runtimeInfo.originContextID == 5,
+          "发起者归属应取 origin 快照");
 }
 
 void run_parent_from_head()
@@ -175,7 +206,8 @@ void run_parent_from_head()
     hng::syscall_semantic_data src = make_syscall(1001, 555, 900, 111);
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.parent.pid == 900, "父进程 pid 应取事件头的 ppid");
     CHECK(event.runtimeInfo.parent.pid_start_time == 111,
@@ -189,7 +221,8 @@ void run_parent_from_head()
 void check_syscall_subtype(const hng::syscall_semantic_data& src,
                            hng::Subtype expected, const char* msg)
 {
-    const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, AttributionSnapshot{});
     CHECK(event.runtimeInfo.subtype == expected, msg);
     CHECK(event.runtimeInfo.etype == hng::EventType::SYSCALL_EVENT,
           "内层载荷变化不应影响 etype");
@@ -241,7 +274,8 @@ void run_subtype_not_derived_from_index()
     src.head.subtype               = hng::Subtype::KERNEL;
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(src, 0, "", 0, "");
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, AttributionSnapshot{});
     CHECK(event.runtimeInfo.subtype == hng::Subtype::KERNEL,
           "subtype 不应由变体下标推出");
     CHECK(std::get<hng::syscall_semantic_data>(event.data).data.index() == 0,

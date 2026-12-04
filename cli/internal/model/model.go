@@ -237,6 +237,15 @@ type Corr struct {
 	InitiatorStartTime uint64    `json:"initiator_start_time"`
 }
 
+// Origin 是事件发起者的归属快照；发起者未知或未落定时整个字段为 nil。
+//
+// 它描述 corr.initiator，不是主体；主体归属仍是 RoleID / RoleLabel / ContextID。
+type Origin struct {
+	RoleID    uint32 `json:"role_id"`
+	RoleLabel string `json:"role_label"`
+	ContextID uint32 `json:"context_id"`
+}
+
 // Head 是事件头。ts_ns 是事件时刻的单调时钟，只用于做差与排序。
 type Head struct {
 	RoleLabel     string    `json:"role_label"`
@@ -252,6 +261,7 @@ type Head struct {
 	TID           uint32    `json:"tid"`
 	TaskKind      TaskKind  `json:"task_kind"`
 	Corr          *Corr     `json:"corr"`
+	Origin        *Origin   `json:"origin"`
 	UID           uint32    `json:"uid"`
 	EUID          uint32    `json:"euid"`
 	Ret           int64     `json:"ret"`

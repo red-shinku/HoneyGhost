@@ -406,6 +406,11 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     head->set_corr_id(info.corr.id);
     head->set_corr_kind(ToProtoCorrKind(info.corr.kind));
     head->set_corr_match_type(ToProtoCorrMatchType(info.corr.matchType));
+    head->set_corr_initiator_pid(info.corr.initiator.pid);
+    head->set_corr_initiator_start_time(info.corr.initiator.pid_start_time);
+    head->set_origin_role_id(info.originRoleID);
+    head->set_origin_role_label(hng::sanitize_utf8(info.originRoleLabel));
+    head->set_origin_context_id(info.originContextID);
 
     // syscall 载荷才有的头字段与 oneof；其他 TYPE 的载荷暂不填
     if (!std::holds_alternative<hng::syscall_semantic_data>(event.data)) {

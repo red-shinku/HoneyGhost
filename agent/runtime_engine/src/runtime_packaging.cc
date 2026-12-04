@@ -47,24 +47,26 @@ static_assert(std::is_same_v<std::variant_alternative_t<8, SemanticPayload>,
 }  // namespace
 
 hng::RuntimeEvent RuntimePackaging::pack(hng::syscall_semantic_data src,
-                                         uint32_t roleID,
-                                         hng::role_label_t roleLabel,
-                                         uint32_t contextID, std::string exe)
+                                         const AttributionSnapshot& subject,
+                                         const AttributionSnapshot& origin)
 {
     hng::RuntimeEvent event{};
     event.runtimeInfo.process =
         hng::Process{src.head.pid, src.head.pid_start_time};
     event.runtimeInfo.parent =
         hng::Process{src.head.ppid, src.head.ppid_start_time};
-    event.runtimeInfo.roleID    = roleID;
-    event.runtimeInfo.roleLabel = std::move(roleLabel);
-    event.runtimeInfo.contextID = contextID;
-    event.runtimeInfo.etype     = src.head.type;
-    event.runtimeInfo.tsNs      = src.head.ts_ns;
-    event.runtimeInfo.tid       = src.head.tid;
-    event.runtimeInfo.taskKind  = src.head.task_kind;
-    event.runtimeInfo.corr      = src.head.corr;
-    event.runtimeInfo.exe       = std::move(exe);
+    event.runtimeInfo.roleID          = subject.roleID;
+    event.runtimeInfo.roleLabel       = subject.roleLabel;
+    event.runtimeInfo.contextID       = subject.contextID;
+    event.runtimeInfo.originRoleID    = origin.roleID;
+    event.runtimeInfo.originRoleLabel = origin.roleLabel;
+    event.runtimeInfo.originContextID = origin.contextID;
+    event.runtimeInfo.etype           = src.head.type;
+    event.runtimeInfo.tsNs            = src.head.ts_ns;
+    event.runtimeInfo.tid             = src.head.tid;
+    event.runtimeInfo.taskKind        = src.head.task_kind;
+    event.runtimeInfo.corr            = src.head.corr;
+    event.runtimeInfo.exe             = subject.exe;
 
     static_assert(
         std::variant_size_v<std::decay_t<decltype(src.data)>> == 9,

@@ -44,6 +44,12 @@ constexpr uint64_t kPpidStart = 84;
 constexpr uint32_t kRoleID    = 7;
 constexpr uint32_t kContextID = 9;
 constexpr char kRoleLabel[]   = "nginx:1.25";
+constexpr uint64_t kCorrID             = 0x2a;
+constexpr uint32_t kCorrInitiatorPID   = 4321;
+constexpr uint64_t kCorrInitiatorStart = 987654321;
+constexpr uint32_t kOriginRoleID       = 11;
+constexpr uint32_t kOriginContextID    = 5;
+constexpr char kOriginRoleLabel[]      = "redis:7";
 constexpr uint32_t kUid       = 1000;
 constexpr uint32_t kEuid      = 0;
 constexpr int64_t kRet        = 3;
@@ -66,7 +72,15 @@ hng::RuntimeEvent make_syscall()
     event.runtimeInfo.roleID        = kRoleID;
     event.runtimeInfo.roleLabel     = kRoleLabel;
     event.runtimeInfo.contextID     = kContextID;
-    event.runtimeInfo.exe           = kExe;
+    event.runtimeInfo.corr.id       = kCorrID;
+    event.runtimeInfo.corr.kind     = hng::CorrKind::WORK_ITEM;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::PTR;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    event.runtimeInfo.originRoleID      = kOriginRoleID;
+    event.runtimeInfo.originRoleLabel   = kOriginRoleLabel;
+    event.runtimeInfo.originContextID   = kOriginContextID;
+    event.runtimeInfo.exe               = kExe;
 
     syscall_of(event).head.pid             = kPid;
     syscall_of(event).head.pid_start_time  = kPidStart;
@@ -242,22 +256,38 @@ void run_head_fields()
     CHECK(msg.head().comm() == kComm, "comm 取自事件头");
     CHECK(msg.head().mnt_ns() == kMntNS, "mnt_ns 取自事件头");
     CHECK(msg.head().exe() == kExe, "exe 取自 RuntimeInformation");
+    CHECK(msg.head().corr_id() == kCorrID, "corr_id 取自关联块");
+    CHECK(msg.head().corr_initiator_pid() == kCorrInitiatorPID,
+          "发起者 TGID 取自关联块");
+    CHECK(msg.head().corr_initiator_start_time() == kCorrInitiatorStart,
+          "发起者启动时间取自关联块");
+    CHECK(msg.head().origin_role_id() == kOriginRoleID,
+          "发起者归属角色取自 RuntimeInformation");
+    CHECK(msg.head().origin_role_label() == kOriginRoleLabel,
+          "发起者归属角色标签取自 RuntimeInformation");
+    CHECK(msg.head().origin_context_id() == kOriginContextID,
+          "发起者归属 context 取自 RuntimeInformation");
 }
 
 /// roleLabel 与 exe 不经过语义层，应在此收敛为合法 UTF-8
 void run_utf8_convergence()
 {
-    hng::RuntimeEvent event     = make_syscall();
-    event.runtimeInfo.roleLabel = std::string("\xff", 1);
-    event.runtimeInfo.exe       = "a\xe4\xb8";
+    hng::RuntimeEvent event           = make_syscall();
+    event.runtimeInfo.roleLabel       = std::string("\xff", 1);
+    event.runtimeInfo.originRoleLabel = std::string("\xff", 1);
+    event.runtimeInfo.exe             = "a\xe4\xb8";
 
     hng::clisv::eventrecord msg;
     hng::cli::ToProto(event, msg);
 
     CHECK(msg.head().rolelabel() == "?", "roleLabel 非法字节替换为 ?");
+    CHECK(msg.head().origin_role_label() == "?",
+          "originRoleLabel 非法字节替换为 ?");
     CHECK(msg.head().exe() == "a??", "exe 被截断的多字节逐字节替换为 ?");
     CHECK(hng::is_valid_utf8(msg.head().rolelabel()),
           "roleLabel 收敛为合法 UTF-8");
+    CHECK(hng::is_valid_utf8(msg.head().origin_role_label()),
+          "originRoleLabel 收敛为合法 UTF-8");
     CHECK(hng::is_valid_utf8(msg.head().exe()), "exe 收敛为合法 UTF-8");
 }
 

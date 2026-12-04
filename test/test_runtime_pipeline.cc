@@ -556,6 +556,52 @@ void run_round_discipline()
     CHECK(env.sys_ch.size() == 1, "槽位为 0 时事件仍在队列");
 }
 
+// ---- 发起者归属 ----
+
+/// @brief 事件头带发起者时，主体与发起者归属各自取快照
+void run_origin_snapshot()
+{
+    Env env;
+    const hng::Process initiator = mk(1234, 123);
+    env.role_lookup.role_of_pid[1234] = 5;
+    env.process_lookup.set(initiator, "/usr/bin/nginx");
+    env.ctx_svc.seed(initiator, 9);
+
+    hng::syscall_semantic_data ev = make_credential(9100, 910, 50, 500);
+    ev.head.corr.id        = 0x2a;
+    ev.head.corr.kind      = hng::CorrKind::KTASK;
+    ev.head.corr.matchType = hng::CorrMatchType::TASK;
+    ev.head.corr.initiator = initiator;
+    env.sys_ch.writer().push(std::move(ev));
+
+    RuntimeDraft drafts[1]{};
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1, "取出一条");
+    const hng::RuntimeInformation& info = drafts[0].event.runtimeInfo;
+    CHECK(info.originRoleID == 5, "发起者角色应取发起者快照");
+    CHECK(info.originRoleLabel == "role-5", "发起者角色标签应同步取回");
+    CHECK(info.originContextID == 9, "发起者 context 应取发起者快照");
+    CHECK(info.corr.id == 0x2a && info.corr.kind == hng::CorrKind::KTASK &&
+              info.corr.matchType == hng::CorrMatchType::TASK &&
+              info.corr.initiator == initiator,
+          "corr 应原样取事件头");
+    CHECK(info.roleID == 0 && info.contextID == 0,
+          "主体归属不应被发起者归属顶替");
+}
+
+/// @brief 发起者身份为空时，发起者归属保持全 0/空
+void run_origin_unknown()
+{
+    Env env;
+    env.sys_ch.writer().push(make_credential(9101, 911, 50, 500));
+
+    RuntimeDraft drafts[1]{};
+    CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 1) == 1, "取出一条");
+    const hng::RuntimeInformation& info = drafts[0].event.runtimeInfo;
+    CHECK(info.originRoleID == 0 && info.originRoleLabel.empty() &&
+              info.originContextID == 0,
+          "发起者未知时归属应保持全 0/空");
+}
+
 // ---- 角色归属未命中 ----
 
 void run_role_miss()
@@ -638,6 +684,8 @@ int main()
     run_exe_exec_without_image();
     run_plain_event();
     run_round_discipline();
+    run_origin_snapshot();
+    run_origin_unknown();
     run_role_miss();
     run_role_inherited_from_parent();
 

@@ -281,13 +281,21 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 	var corr *model.Corr
 	if in.GetCorrId() != 0 ||
 		in.GetCorrMatchType() != clisv.CorrMatchType_CORR_MATCH_NONE {
-		// 发起者身份与归属尚未下发，当前恒 0。
 		corr = &model.Corr{
 			Kind:               corrKindFromProto(in.GetCorrKind()),
 			ID:                 fmt.Sprintf("0x%x", in.GetCorrId()),
 			MatchType:          corrMatchFromProto(in.GetCorrMatchType()),
-			InitiatorPID:       0,
-			InitiatorStartTime: 0,
+			InitiatorPID:       in.GetCorrInitiatorPid(),
+			InitiatorStartTime: in.GetCorrInitiatorStartTime(),
+		}
+	}
+	var origin *model.Origin
+	if in.GetOriginRoleId() != 0 || in.GetOriginRoleLabel() != "" ||
+		in.GetOriginContextId() != 0 {
+		origin = &model.Origin{
+			RoleID:    in.GetOriginRoleId(),
+			RoleLabel: in.GetOriginRoleLabel(),
+			ContextID: in.GetOriginContextId(),
 		}
 	}
 	return model.Head{
@@ -304,6 +312,7 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 		TID:           in.GetTid(),
 		TaskKind:      taskKindFromProto(in.GetTaskKind()),
 		Corr:          corr,
+		Origin:        origin,
 		UID:           in.GetUid(),
 		EUID:          in.GetEuid(),
 		Ret:           in.GetRet(),

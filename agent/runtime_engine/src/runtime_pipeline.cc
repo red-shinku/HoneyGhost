@@ -7,7 +7,6 @@
 
 #include "agent/runtime_engine/src/runtime_pipeline.hpp"
 
-#include <optional>
 #include <utility>
 #include <variant>
 
@@ -29,9 +28,8 @@ RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
     : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),
-      process_lookup_(process_lookup),
       role_join_(role_join),
-      role_lookup_(role_lookup)
+      attribution_(process_lookup, role_lookup, ctx_maintainer)
 {
 }
 
@@ -83,76 +81,24 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
         }
     }
 
-    RoleSnapshot role = role_of(self, parent);
-    std::string exe   = exe_of(src, self, parent);
-    out.event =
-        RuntimePackaging::pack(std::move(src), role.id, std::move(role.label),
-                               context_id_of(self), std::move(exe));
-    out.decision = decision;
-}
-
-std::string RuntimePipeline::exe_of(const hng::syscall_semantic_data& src,
-                                    const hng::Process& self,
-                                    const hng::Process& parent) const
-{
-    // 1. EXEC 事件自身刚换上的镜像：不等 update_exe_image 异步落库
+    std::string exe_hint;
     if (src.data.index() == kExecPayload) {
         const hng::exec_semantic_data& payload =
             std::get<hng::exec_semantic_data>(src.data);
         if (!payload.image().empty()) {
-            return payload.image();
+            exe_hint = payload.image();
         }
     }
-    if (process_lookup_ == nullptr) {
-        return {};
-    }
-    // 2. 事件主体已落库的镜像
-    const std::optional<hng::ProcessMessage> own = process_lookup_->lookup(self);
-    if (own.has_value() && !own->exe.empty()) {
-        return own->exe;
-    }
-    // 3. fork 的子进程与父同镜像，覆盖新进程尚未落库的窗口
-    if (parent.pid == 0 || parent.pid_start_time == 0 || parent == self) {
-        return {};
-    }
-    const std::optional<hng::ProcessMessage> up = process_lookup_->lookup(parent);
-    if (up.has_value() && !up->exe.empty()) {
-        return up->exe;
-    }
-    // 4. 都未知：DETAIL 不呈现
-    return {};
-}
+    const AttributionSnapshot subject =
+        attribution_.of(self, parent, exe_hint);
 
-RuntimePipeline::RoleSnapshot RuntimePipeline::role_of(
-    const hng::Process& p) const
-{
-    const std::optional<uint32_t> role_id = role_lookup_->lookup(p);
-    if (!role_id.has_value()) {
-        return {};
+    // 发起者未知时保持全 0/空；区分依据是身份与启动时间是否都为 0
+    const hng::EventCorr corr = src.head.corr;
+    AttributionSnapshot origin;
+    if (corr.initiator.pid != 0 || corr.initiator.pid_start_time != 0) {
+        origin = attribution_.of(corr.initiator, corr.initiator, {});
     }
 
-    RoleSnapshot snapshot;
-    snapshot.id = *role_id;
-    if (const std::optional<hng::Role> role = role_lookup_->role(*role_id)) {
-        snapshot.label = role->roleLabel;
-    }
-    return snapshot;
-}
-
-RuntimePipeline::RoleSnapshot RuntimePipeline::role_of(
-    const hng::Process& p, const hng::Process& parent) const
-{
-    const RoleSnapshot own = role_of(p);
-    if (own.id != 0) {
-        return own;
-    }
-    if (parent.pid == 0 || parent.pid_start_time == 0 || parent == p) {
-        return {};
-    }
-    return role_of(parent);
-}
-
-uint32_t RuntimePipeline::context_id_of(const hng::Process& p) const
-{
-    return ctx_maintainer_->lookup_contextID(p).value_or(0);
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = decision;
 }

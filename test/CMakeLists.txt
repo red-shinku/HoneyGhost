@@ -194,6 +194,11 @@ add_executable(test_event_model_contract test_event_model_contract.cc)
 target_link_libraries(test_event_model_contract PRIVATE hng_event_data)
 add_test(NAME test_event_model_contract COMMAND test_event_model_contract)
 
+# 归属快照服务：查询接口走替身，无 IO / 无特权
+add_executable(test_attribution_service test_attribution_service.cc)
+target_link_libraries(test_attribution_service PRIVATE hng_runtime_engine)
+add_test(NAME test_attribution_service COMMAND test_attribution_service)
+
 # 运行时引擎的包装器：纯转换，无 IO / 无特权
 add_executable(test_runtime_packaging test_runtime_packaging.cc)
 target_link_libraries(test_runtime_packaging PRIVATE hng_runtime_engine)

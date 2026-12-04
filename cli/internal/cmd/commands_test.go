@@ -1038,7 +1038,7 @@ func TestEventsJSON(t *testing.T) {
 	want := `{"kind":"event","head":{"role_label":"nginx","role_id":7,` +
 		`"context_id":0,"pid":1234,"pid_start_time":0,"ppid":1,` +
 		`"ppid_start_time":0,"type":"syscall","subtype":"file",` +
-		`"ts_ns":0,"tid":0,"task_kind":"user","corr":null,` +
+		`"ts_ns":0,"tid":0,"task_kind":"user","corr":null,"origin":null,` +
 		`"uid":0,"euid":0,"ret":0,"comm":"","mnt_ns":0,"exe":""},` +
 		`"payload":{"kind":"file","fields":{"path1":"/x",` +
 		`"syscall_name":"openat"}}}` + "\n" +

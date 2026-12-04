@@ -7,6 +7,7 @@
 #ifndef HNG_RUNTIME_EVENT_HPP_
 #define HNG_RUNTIME_EVENT_HPP_
 
+#include <cstdint>
 #include <variant>
 
 #include "agent/event_data/include/event_corr.hpp"
@@ -38,6 +39,15 @@ struct RuntimeInformation {
     /// @note 与 roleID 同属角色维度，取同一个归属快照
     hng::role_label_t roleLabel;
     uint32_t contextID;  ///< 0 表示此刻未落定
+    /// 发起者归属：描述 corr.initiator 的角色与 context，不是主体归属；
+    /// 主体归属仍是 roleID / roleLabel / contextID
+    /// @note 发起者未知时保持 0/空，与「未落定」不可区分；区分依据是
+    /// corr.initiator 的 pid 与 pid_start_time 是否都为 0
+    std::uint32_t originRoleID = 0;  ///< 0 表示发起者未知或未落定
+    /// 发起者归属的角色标签；同上
+    hng::role_label_t originRoleLabel;
+    /// 发起者归属的 context；同上
+    std::uint32_t originContextID = 0;
     /// 事件时刻的进程镜像绝对路径；未知时为空
     /// @note 归属快照语义：EXEC 事件取本事件刚换上的镜像，其余事件取当刻
     /// 已落库的镜像（进程自身优先，未落库时回退父进程）；它不随后续 exec

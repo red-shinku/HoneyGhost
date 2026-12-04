@@ -564,6 +564,47 @@ func TestGoldenEventsJSONCorrNull(t *testing.T) {
 		renderStream(t, FormatJSON, Options{}, []model.Event{ev}, nil))
 }
 
+// originFallbackEvent 是主体归属为空、发起者归属可配的事件夹具。
+func originFallbackEvent(origin *model.Origin) model.Event {
+	ev := newFieldEvent()
+	ev.Head.RoleID = 0
+	ev.Head.RoleLabel = ""
+	ev.Head.ContextID = 0
+	ev.Head.Origin = origin
+	return ev
+}
+
+// 主体归属有、发起者兜底、两者都无，三行各自按 JSON 的组合语义折列。
+func TestGoldenEventsTableAttributionFallback(t *testing.T) {
+	subject := newFieldEvent()
+	initiator := originFallbackEvent(&model.Origin{
+		RoleID:    7,
+		RoleLabel: "nginx:1.25",
+		ContextID: 3,
+	})
+	none := originFallbackEvent(nil)
+	checkGolden(t, "events_table_attribution_fallback",
+		renderStream(t, FormatTable, Options{},
+			[]model.Event{subject, initiator, none}, nil))
+}
+
+func TestGoldenEventsJSONOriginObject(t *testing.T) {
+	ev := newFieldEvent()
+	ev.Head.Origin = &model.Origin{
+		RoleID:    7,
+		RoleLabel: "nginx:1.25",
+		ContextID: 3,
+	}
+	checkGolden(t, "events_json_origin_object",
+		renderStream(t, FormatJSON, Options{}, []model.Event{ev}, nil))
+}
+
+func TestGoldenEventsJSONOriginNull(t *testing.T) {
+	checkGolden(t, "events_json_origin_null",
+		renderStream(t, FormatJSON, Options{},
+			[]model.Event{newFieldEvent()}, nil))
+}
+
 func TestEventDetail(t *testing.T) {
 	tests := []struct {
 		name    string

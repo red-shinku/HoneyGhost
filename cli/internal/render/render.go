@@ -290,18 +290,7 @@ func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
 		}
 	}
 
-	role := ev.Head.RoleLabel
-	if role == "" {
-		if ev.Head.RoleID != 0 {
-			role = fmt.Sprintf("#%d", ev.Head.RoleID)
-		} else {
-			role = "-"
-		}
-	}
-	contextID := "-"
-	if ev.Head.ContextID != 0 {
-		contextID = strconv.FormatUint(uint64(ev.Head.ContextID), 10)
-	}
+	role, contextID := roleAndContext(ev.Head)
 	eventType := string(ev.Head.Type)
 	if eventType == "" {
 		eventType = "-"
@@ -315,6 +304,49 @@ func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
 		eventType, subtype, ev.Head.UID, ev.Head.EUID, ev.Head.PID, ev.Head.PPID,
 		role, contextID, eventDetail(ev.Head, ev.Payload))
 	return err
+}
+
+// roleAndContext 生成 ROLE 与 CTX 两列，主体归属优先、发起者兜底。
+//
+// 主体归属有值时沿用原渲染；主体无归属而发起者有归属时加 ← 前缀，
+// ← 只表示本行的执行者不是该角色；两者都无归属时两列均为 "-"。
+func roleAndContext(head model.Head) (string, string) {
+	if head.RoleID != 0 || head.RoleLabel != "" {
+		return roleCell(head.RoleID, head.RoleLabel),
+			contextCell(head.ContextID)
+	}
+	if head.Origin != nil {
+		return arrowCell(roleCell(head.Origin.RoleID, head.Origin.RoleLabel)),
+			arrowCell(contextCell(head.Origin.ContextID))
+	}
+	return "-", "-"
+}
+
+// roleCell 渲染角色列：标签优先，无标签时用 #ID，两者都无时为 "-"。
+func roleCell(roleID uint32, roleLabel string) string {
+	if roleLabel != "" {
+		return roleLabel
+	}
+	if roleID != 0 {
+		return fmt.Sprintf("#%d", roleID)
+	}
+	return "-"
+}
+
+// contextCell 渲染 context 列：0 表示未落定。
+func contextCell(contextID uint32) string {
+	if contextID == 0 {
+		return "-"
+	}
+	return strconv.FormatUint(uint64(contextID), 10)
+}
+
+// arrowCell 给发起者兜底值加前缀；缺失值保持 "-"，不画箭头。
+func arrowCell(value string) string {
+	if value == "-" {
+		return "-"
+	}
+	return "←" + value
 }
 
 // StreamStats 在 table 模式不输出：丢弃提示由命令层写 stderr。

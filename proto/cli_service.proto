@@ -449,9 +449,18 @@ message eventhead
     uint64 corr_id         = 19;
     // 关联令牌种类；corr_id 为 0 时为 CORR_KIND_NONE
     CorrKind corr_kind     = 20;
+    // 发起者 TGID；0 表示无发起者或未知
+    uint32 corr_initiator_pid        = 21;
+    // 发起者组长启动时间（USER_HZ）
+    uint64 corr_initiator_start_time = 22;
+    // 发起者归属角色；0 表示未落定
+    uint32 origin_role_id            = 23;
+    // 发起者归属角色标签；未落定时为空
+    string origin_role_label         = 24;
+    // 发起者归属 context；0 表示未落定
+    uint32 origin_context_id         = 25;
     // 关联依据；corr_id 为 0 时为 CORR_MATCH_NONE
     CorrMatchType corr_match_type = 26;
-    // 字段号 21..25 留空，不得占用
 }
 
 // 本流丢弃事件的累计计数，可多次上报
