@@ -41,13 +41,19 @@ bool contains(const std::vector<uint32_t>& sorted_numbers, uint32_t value)
                               value);
 }
 
+bool contains(const std::vector<uint64_t>& sorted_numbers, uint64_t value)
+{
+    return std::binary_search(sorted_numbers.begin(), sorted_numbers.end(),
+                              value);
+}
+
 bool contains(const std::vector<hng::role_label_t>& sorted_labels,
               const hng::role_label_t& label)
 {
     return std::binary_search(sorted_labels.begin(), sorted_labels.end(), label);
 }
 
-/// @brief 取字段的数值形态；ROLE_LABEL 不是数值字段，返回 0 且不被使用
+/// @brief 取字段的 uint32_t 形态；字符串与 corrID 不由此函数求值
 uint32_t field_value(hng::FilterField field, const hng::RuntimeInformation& info)
 {
     switch (field) {
@@ -63,7 +69,21 @@ uint32_t field_value(hng::FilterField field, const hng::RuntimeInformation& info
             return info.roleID;
         case hng::FilterField::CONTEXT_ID:
             return info.contextID;
+        case hng::FilterField::TID:
+            return info.tid;
+        case hng::FilterField::TASK_KIND:
+            return static_cast<uint32_t>(info.taskKind);
+        case hng::FilterField::CORR_KIND:
+            return static_cast<uint32_t>(info.corr.kind);
+        case hng::FilterField::ORIGIN_PID:
+            return info.corr.initiator.pid;
+        case hng::FilterField::ORIGIN_ROLE_ID:
+            return info.originRoleID;
+        case hng::FilterField::ORIGIN_CONTEXT_ID:
+            return info.originContextID;
         case hng::FilterField::ROLE_LABEL:
+        case hng::FilterField::ORIGIN_ROLE_LABEL:
+        case hng::FilterField::CORR_ID:
             break;
     }
     return 0;
@@ -117,9 +137,17 @@ bool atom_matches(const hng::FilterAtom& atom,
     if (atom.field == hng::FilterField::ROLE_LABEL) {
         return label_matches(atom.compare, atom.strings, info.roleLabel);
     }
-    // PREFIX 仅对 ROLE_LABEL 有效，非法组合由订阅入口拒绝，这里不求值
+    if (atom.field == hng::FilterField::ORIGIN_ROLE_LABEL) {
+        return label_matches(atom.compare, atom.strings,
+                             info.originRoleLabel);
+    }
+    // PREFIX 仅对 role/originRole 标签有效，非法组合由订阅入口拒绝
     if (atom.compare == hng::FilterCompare::PREFIX) {
         return false;
+    }
+    if (atom.field == hng::FilterField::CORR_ID) {
+        const bool hit = contains(atom.numbers64, info.corr.id);
+        return atom.compare == hng::FilterCompare::NE ? !hit : hit;
     }
     const bool hit = contains(atom.numbers, field_value(atom.field, info));
     return atom.compare == hng::FilterCompare::NE ? !hit : hit;
@@ -155,6 +183,7 @@ bool FilterExpr::Node::match(const hng::RuntimeInformation& info) const
 FilterExpr FilterExpr::make_atom(FilterAtom atom)
 {
     sort_unique(atom.numbers);
+    sort_unique(atom.numbers64);
     sort_unique(atom.strings);
 
     auto node  = std::make_shared<Node>();

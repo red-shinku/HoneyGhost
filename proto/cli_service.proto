@@ -285,7 +285,8 @@ enum CorrMatchType {
     CORR_MATCH_ORPHAN     = 6;
 }
 
-// 命令行 -i 选项的取值；未设置的维度表示该维度不限
+// 命令行 -i 选项的取值；未设置的维度表示该维度不限。
+// 同一维度内取并集，不同维度之间取交集。
 message runtimeinfo
 {
     repeated uint32 roleID    = 1;
@@ -293,6 +294,16 @@ message runtimeinfo
     repeated string roleLabel = 2;
     repeated uint32 contextID = 3;
     repeated uint32 pid       = 4;
+    // 执行线程；与 pid 不同，可为任务组内的非组长线程
+    repeated uint32 tid               = 5;
+    repeated TaskKind task_kind       = 6;
+    repeated uint64 corr_id           = 7;
+    // 发起者身份取 corr.initiator.pid，不是事件主体 pid
+    repeated uint32 origin_pid        = 8;
+    // originRoleID 与 originRoleLabel 同属发起者角色维度，两者取并集
+    repeated uint32 origin_role_id    = 9;
+    repeated string origin_role_label = 10;
+    repeated uint32 origin_context_id = 11;
 }
 
 // 语义子类型，与内核各 per-TYPE 事件枚举同数值；全局唯一，每个 TYPE
@@ -346,6 +357,14 @@ enum FilterField {
     FILTER_FIELD_ROLE_ID     = 5;
     FILTER_FIELD_ROLE_LABEL  = 6;
     FILTER_FIELD_CONTEXT_ID  = 7;
+    FILTER_FIELD_TID         = 8;
+    FILTER_FIELD_TASK_KIND   = 9;
+    FILTER_FIELD_CORR_ID     = 10;
+    FILTER_FIELD_CORR_KIND   = 11;
+    FILTER_FIELD_ORIGIN_PID  = 12;
+    FILTER_FIELD_ORIGIN_ROLE_ID = 13;
+    FILTER_FIELD_ORIGIN_ROLE_LABEL = 14;
+    FILTER_FIELD_ORIGIN_CONTEXT_ID = 15;
 }
 
 // 原子谓词的比较方式，取值与 hng::FilterCompare 一一对应
@@ -367,9 +386,12 @@ enum FilterLogic {
 message filter_atom {
     FilterField field = 1;
     FilterCompare compare = 2;
-    // 数值字段与 type/subtype 用 numbers；role 标签用 strings
+    // uint32 字段与 type/subtype/task_kind/corr_kind 用 numbers；
+    // role/originRole 标签用 strings
     repeated uint32 numbers = 3;
     repeated string strings = 4;
+    // u64 字段用 numbers64；当前只有 corrID，与 numbers 互斥
+    repeated uint64 numbers64 = 5;
 }
 
 message filter_operands {

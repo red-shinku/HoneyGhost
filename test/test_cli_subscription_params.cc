@@ -16,7 +16,7 @@
  * @date 2026.10.16
  */
 
-#include "agent/cli_server/src/cli_runtime_service.hpp"
+#include "agent/cli_server/src/filter_conversion.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +61,26 @@ hng::RuntimeInformation make_info(uint32_t pid, hng::EventType etype,
     info.roleID    = roleID;
     info.roleLabel = roleLabel;
     info.contextID = contextID;
+    return info;
+}
+
+hng::RuntimeInformation make_extended_info(
+    uint32_t pid, hng::EventType etype, uint32_t roleID, uint32_t contextID,
+    hng::role_label_t roleLabel, uint32_t tid, hng::TaskKind taskKind,
+    uint64_t corrID, hng::CorrKind corrKind, uint32_t originPid,
+    uint32_t originRoleID, hng::role_label_t originRoleLabel,
+    uint32_t originContextID)
+{
+    hng::RuntimeInformation info =
+        make_info(pid, etype, roleID, contextID, std::move(roleLabel));
+    info.tid             = tid;
+    info.taskKind        = taskKind;
+    info.corr.id         = corrID;
+    info.corr.kind       = corrKind;
+    info.corr.initiator  = hng::Process{originPid, originPid * 10};
+    info.originRoleID    = originRoleID;
+    info.originRoleLabel = std::move(originRoleLabel);
+    info.originContextID = originContextID;
     return info;
 }
 
@@ -117,15 +137,31 @@ filter_atom number_atom(hng::clisv::FilterField field,
     return atom;
 }
 
-/// 构造 role 标签的 atom
+/// 构造 role/originRole 标签的 atom
 filter_atom label_atom(hng::clisv::FilterCompare compare,
-                       std::initializer_list<const char*> values)
+                       std::initializer_list<const char*> values,
+                       bool origin = false)
 {
     filter_atom atom;
-    atom.set_field(hng::clisv::FILTER_FIELD_ROLE_LABEL);
+    atom.set_field(origin ? hng::clisv::FILTER_FIELD_ORIGIN_ROLE_LABEL
+                          : hng::clisv::FILTER_FIELD_ROLE_LABEL);
     atom.set_compare(compare);
     for (const char* value : values) {
         atom.add_strings(value);
+    }
+    return atom;
+}
+
+/// 构造 corrID 的 u64 atom
+filter_atom number64_atom(hng::clisv::FilterField field,
+                          hng::clisv::FilterCompare compare,
+                          std::initializer_list<uint64_t> values)
+{
+    filter_atom atom;
+    atom.set_field(field);
+    atom.set_compare(compare);
+    for (const uint64_t value : values) {
+        atom.add_numbers64(value);
     }
     return atom;
 }
@@ -151,6 +187,21 @@ filter_expr label(hng::clisv::FilterCompare compare,
                   std::initializer_list<const char*> values)
 {
     return atom_expr(label_atom(compare, values));
+}
+
+/// originRole 标签的原子表达式
+filter_expr origin_label(hng::clisv::FilterCompare compare,
+                         std::initializer_list<const char*> values)
+{
+    return atom_expr(label_atom(compare, values, true));
+}
+
+/// corrID 的 u64 原子表达式
+filter_expr numeric64(hng::clisv::FilterField field,
+                      hng::clisv::FilterCompare compare,
+                      std::initializer_list<uint64_t> values)
+{
+    return atom_expr(number64_atom(field, compare, values));
 }
 
 /// 逻辑节点；操作数原样搬入
@@ -297,6 +348,102 @@ const std::vector<Case>& cases()
          make_info(1, hng::EventType::SYSCALL_EVENT, 8, 0, {}, 0,
                    hng::Subtype::FILE),
          false},
+
+        {"-i tid 命中集合成员",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_tid(200);
+             r.mutable_info()->add_tid(300);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 300,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 0, 0,
+                            "", 0),
+         true},
+        {"-i tid 不命中集合之外",
+         [](ReceiveEventRequest& r) { r.mutable_info()->add_tid(200); },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 201,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 0, 0,
+                            "", 0),
+         false},
+
+        {"-i taskKind 命中集合成员",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_task_kind(
+                 hng::clisv::TASK_KIND_KTHREAD);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::KTHREAD, 0,
+                            hng::CorrKind::NONE, 0, 0, "", 0),
+         true},
+        {"-i taskKind 不命中集合之外",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_task_kind(
+                 hng::clisv::TASK_KIND_KTHREAD);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::IO_WORKER, 0,
+                            hng::CorrKind::NONE, 0, 0, "", 0),
+         false},
+
+        {"-i corrID 命中大于 UINT32_MAX 的 u64",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_corr_id(0x1'0000'0001ULL);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::USER, 0x1'0000'0001ULL,
+                            hng::CorrKind::WORK_ITEM, 0, 0, "", 0),
+         true},
+        {"-i corrID 不命中集合之外",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_corr_id(0x1'0000'0001ULL);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::USER, 0x1'0000'0002ULL,
+                            hng::CorrKind::WORK_ITEM, 0, 0, "", 0),
+         false},
+
+        {"-i originPid 取 corr.initiator.pid",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_origin_pid(555);
+         },
+         make_extended_info(555, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 556,
+                            0, "", 0),
+         false},
+        {"-i originPid 命中发起者而非主体",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_origin_pid(556);
+         },
+         make_extended_info(555, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 556,
+                            0, "", 0),
+         true},
+
+        {"-i originRoleID 与 originRole 取并集",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_origin_role_id(7);
+             r.mutable_info()->add_origin_role_label("nginx:1.25");
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 9, 0, "subject",
+                            1, hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                            555, 8, "nginx:1.25", 0),
+         true},
+        {"-i originContextID 命中发起者上下文",
+         [](ReceiveEventRequest& r) {
+             r.mutable_info()->add_origin_context_id(9);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 3, "", 1,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 555,
+                            0, "", 9),
+         true},
+        {"-i 主体角色命中但发起者角色不命中时必须拒绝",
+         [](ReceiveEventRequest& r) {
+             add_roles(r, {42});
+             r.mutable_info()->add_origin_role_id(7);
+         },
+         make_extended_info(1, hng::EventType::SYSCALL_EVENT, 42, 0, "", 1,
+                            hng::TaskKind::USER, 0, hng::CorrKind::NONE, 555,
+                            8, "", 0),
+         false},
     };
     return table;
 }
@@ -339,6 +486,28 @@ const std::vector<Case>& expression_cases()
             label(hng::clisv::FILTER_COMPARE_NE, {"nginx:1.25"});
         const filter_expr role_prefix =
             label(hng::clisv::FILTER_COMPARE_PREFIX, {"nginx:", "redis:"});
+        const filter_expr tid_123 = numeric(
+            hng::clisv::FILTER_FIELD_TID, hng::clisv::FILTER_COMPARE_EQ, {123});
+        const filter_expr task_kind_kthread =
+            numeric(hng::clisv::FILTER_FIELD_TASK_KIND,
+                    hng::clisv::FILTER_COMPARE_EQ, {1});
+        const filter_expr corr_id_u64 =
+            numeric64(hng::clisv::FILTER_FIELD_CORR_ID,
+                      hng::clisv::FILTER_COMPARE_EQ, {0x1'0000'0001ULL});
+        const filter_expr corr_kind_ktask =
+            numeric(hng::clisv::FILTER_FIELD_CORR_KIND,
+                    hng::clisv::FILTER_COMPARE_EQ, {4});
+        const filter_expr origin_pid_555 =
+            numeric(hng::clisv::FILTER_FIELD_ORIGIN_PID,
+                    hng::clisv::FILTER_COMPARE_EQ, {555});
+        const filter_expr origin_role_id_7 =
+            numeric(hng::clisv::FILTER_FIELD_ORIGIN_ROLE_ID,
+                    hng::clisv::FILTER_COMPARE_EQ, {7});
+        const filter_expr origin_role_prefix =
+            origin_label(hng::clisv::FILTER_COMPARE_PREFIX, {"nginx"});
+        const filter_expr origin_context_id_9 =
+            numeric(hng::clisv::FILTER_FIELD_ORIGIN_CONTEXT_ID,
+                    hng::clisv::FILTER_COMPARE_EQ, {9});
         const filter_expr subtype_exec_and_pid_1001 =
             and_expr({subtype_exec, pid_1001});
         const filter_expr pid_1001_or_subtype_exec =
@@ -416,6 +585,62 @@ const std::vector<Case>& expression_cases()
             {"表达式 PREFIX：roleLabel 前缀不命中", set(role_prefix),
              make_info(1, hng::EventType::SYSCALL_EVENT, 9, 0, "postgres:16"),
              false},
+
+            {"表达式 atom：tid 命中", set(tid_123),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 123,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                0, 0, "", 0),
+             true},
+            {"表达式 atom：tid 不命中", set(tid_123),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 124,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                0, 0, "", 0),
+             false},
+            {"表达式 atom：taskKind 命中", set(task_kind_kthread),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::KTHREAD, 0,
+                                hng::CorrKind::NONE, 0, 0, "", 0),
+             true},
+            {"表达式 atom：taskKind 不命中", set(task_kind_kthread),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                0, 0, "", 0),
+             false},
+            {"表达式 atom：corrID 以 numbers64 命中 u64", set(corr_id_u64),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0x1'0000'0001ULL,
+                                hng::CorrKind::WORK_ITEM, 0, 0, "", 0),
+             true},
+            {"表达式 atom：corrID 不命中", set(corr_id_u64),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0x1'0000'0002ULL,
+                                hng::CorrKind::WORK_ITEM, 0, 0, "", 0),
+             false},
+            {"表达式 atom：corrKind 命中", set(corr_kind_ktask),
+             make_extended_info(1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::KTASK,
+                                0, 0, "", 0),
+             true},
+            {"表达式 atom：originPid 命中发起者", set(origin_pid_555),
+             make_extended_info(42, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                555, 0, "", 0),
+             true},
+            {"表达式 atom：originRoleID 命中发起者", set(origin_role_id_7),
+             make_extended_info(42, hng::EventType::SYSCALL_EVENT, 7, 0, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                555, 7, "", 0),
+             true},
+            {"表达式 atom：originRole 前缀命中", set(origin_role_prefix),
+             make_extended_info(42, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                555, 8, "nginx:1.25", 0),
+             true},
+            {"表达式 atom：originContextID 命中", set(origin_context_id_9),
+             make_extended_info(42, hng::EventType::SYSCALL_EVENT, 0, 3, "", 1,
+                                hng::TaskKind::USER, 0, hng::CorrKind::NONE,
+                                555, 0, "", 9),
+             true},
 
             {"表达式 AND：两原子均命中", set(subtype_exec_and_pid_1001),
              make_info(1001, hng::EventType::SYSCALL_EVENT, 0, 0, {}, 0,
@@ -595,6 +820,60 @@ const std::vector<InvalidCase>& invalid_cases()
                                  numeric(hng::clisv::FILTER_FIELD_PID,
                                          hng::clisv::FILTER_COMPARE_EQ, {0});
                          }});
+
+        cases.push_back({"非法：tid 取值为 0", [](ReceiveEventRequest& r) {
+                             *r.mutable_expr() =
+                                 numeric(hng::clisv::FILTER_FIELD_TID,
+                                         hng::clisv::FILTER_COMPARE_EQ, {0});
+                         }});
+
+        cases.push_back(
+            {"非法：originPid 取值为 0", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric(hng::clisv::FILTER_FIELD_ORIGIN_PID,
+                             hng::clisv::FILTER_COMPARE_EQ, {0});
+             }});
+
+        cases.push_back(
+            {"非法：taskKind 取值为 3", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric(hng::clisv::FILTER_FIELD_TASK_KIND,
+                             hng::clisv::FILTER_COMPARE_EQ, {3});
+             }});
+
+        cases.push_back(
+            {"非法：corrKind 取值为 7", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric(hng::clisv::FILTER_FIELD_CORR_KIND,
+                             hng::clisv::FILTER_COMPARE_EQ, {7});
+             }});
+
+        cases.push_back(
+            {"非法：corrID 被填进 numbers", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric(hng::clisv::FILTER_FIELD_CORR_ID,
+                             hng::clisv::FILTER_COMPARE_EQ, {7});
+             }});
+
+        cases.push_back(
+            {"非法：u32 字段被填进 numbers64", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric64(hng::clisv::FILTER_FIELD_TID,
+                               hng::clisv::FILTER_COMPARE_EQ, {7});
+             }});
+
+        cases.push_back(
+            {"非法：corrID 使用 PREFIX", [](ReceiveEventRequest& r) {
+                 *r.mutable_expr() =
+                     numeric64(hng::clisv::FILTER_FIELD_CORR_ID,
+                               hng::clisv::FILTER_COMPARE_PREFIX, {7});
+             }});
+
+        cases.push_back(
+            {"非法：-i taskKind 取值为 3", [](ReceiveEventRequest& r) {
+                 r.mutable_info()->add_task_kind(
+                     static_cast<hng::clisv::TaskKind>(3));
+             }});
 
         cases.push_back({"非法：type 取值为 1", [](ReceiveEventRequest& r) {
                              *r.mutable_expr() =

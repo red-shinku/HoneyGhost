@@ -8,6 +8,9 @@
  *  - 角色 / 上下文 / 事件来源 / 语义子类型维度按集合成员判定；
  *  - 角色维度含 roleID 与 roleLabel 两组，两组之间取并集；
  *  - 维度之内取并集（命中任一成员即可），维度之间取交集；
+ *  - tid / taskKind / corrID / corrKind / 发起者 pid / 发起者角色 /
+ *    发起者 context 维度均覆盖命中、未命中与空集合不限；
+ *  - 发起者维度只看 corr.initiator 与 origin* 字段，不混用主体归属；
  *  - 空集合与未设置的维度一样表示不限；
  *  - set_role({0}, {}) / set_context({0}) 只命中未落定的信息，而非不限；
  *  - 未落定的事件不带标签，不会被非空的标签集合命中。
@@ -64,8 +67,43 @@ hng::FilterExpr atom(hng::FilterField field, hng::FilterCompare compare,
                      std::vector<uint32_t> numbers          = {},
                      std::vector<hng::role_label_t> strings = {})
 {
-    return hng::FilterExpr::make_atom(
-        hng::FilterAtom{field, compare, std::move(numbers), std::move(strings)});
+    hng::FilterAtom value;
+    value.field   = field;
+    value.compare = compare;
+    value.numbers = std::move(numbers);
+    value.strings = std::move(strings);
+    return hng::FilterExpr::make_atom(std::move(value));
+}
+
+hng::FilterExpr atom64(hng::FilterField field, hng::FilterCompare compare,
+                       std::vector<uint64_t> numbers64)
+{
+    hng::FilterAtom value;
+    value.field     = field;
+    value.compare   = compare;
+    value.numbers64 = std::move(numbers64);
+    return hng::FilterExpr::make_atom(std::move(value));
+}
+
+hng::RuntimeInformation make_extended_info(
+    uint32_t pid, hng::EventType etype, uint32_t roleID, uint32_t contextID,
+    hng::role_label_t roleLabel, uint32_t tid, hng::TaskKind taskKind,
+    uint64_t corrID, hng::CorrKind corrKind, uint32_t originPid,
+    uint32_t originRoleID, hng::role_label_t originRoleLabel,
+    uint32_t originContextID)
+{
+    hng::RuntimeInformation info =
+        make_info(pid, pid * 10, etype, roleID, contextID,
+                  std::move(roleLabel));
+    info.tid             = tid;
+    info.taskKind        = taskKind;
+    info.corr.id         = corrID;
+    info.corr.kind       = corrKind;
+    info.corr.initiator  = hng::Process{originPid, originPid * 10};
+    info.originRoleID    = originRoleID;
+    info.originRoleLabel = std::move(originRoleLabel);
+    info.originContextID = originContextID;
+    return info;
 }
 
 void run_take_all()
@@ -197,6 +235,173 @@ void run_subtype_dimension()
     CHECK(!filter.should_take(make_info(1, 10, hng::EventType::SYSCALL_EVENT, 0,
                                         0, {}, hng::Subtype::UNKNOWN, 0)),
           "未归类子类型不在集合中不应命中");
+}
+
+void run_tid_dimension()
+{
+    RuntimeInfoFilter filter;
+    filter.set_tid({100, 200});
+    const hng::RuntimeInformation hit = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 200, hng::TaskKind::USER,
+        0, hng::CorrKind::NONE, 0, 0, "", 0);
+    hng::RuntimeInformation miss = hit;
+    miss.tid                     = 201;
+    CHECK(filter.should_take(hit), "tid 在集合中应命中");
+    CHECK(!filter.should_take(miss), "tid 不在集合中不应命中");
+
+    filter.set_tid({});
+    CHECK(filter.should_take(miss), "空 tid 集合表示不限");
+}
+
+void run_task_kind_dimension()
+{
+    RuntimeInfoFilter filter;
+    filter.set_task_kind({hng::TaskKind::KTHREAD});
+    const hng::RuntimeInformation hit = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1,
+        hng::TaskKind::KTHREAD, 0, hng::CorrKind::NONE, 0, 0, "", 0);
+    hng::RuntimeInformation miss = hit;
+    miss.taskKind                = hng::TaskKind::IO_WORKER;
+    CHECK(filter.should_take(hit), "taskKind 在集合中应命中");
+    CHECK(!filter.should_take(miss), "taskKind 不在集合中不应命中");
+
+    filter.set_task_kind({});
+    CHECK(filter.should_take(miss), "空 taskKind 集合表示不限");
+}
+
+void run_corr_dimension()
+{
+    constexpr uint64_t kCorrID = 0x1'0000'0001ULL;
+    RuntimeInfoFilter filter;
+    filter.set_corr_id({kCorrID}).set_corr_kind({hng::CorrKind::WORK_ITEM});
+    const hng::RuntimeInformation hit = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 0, 0, "", 1, hng::TaskKind::USER,
+        kCorrID, hng::CorrKind::WORK_ITEM, 0, 0, "", 0);
+    hng::RuntimeInformation miss_id = hit;
+    miss_id.corr.id                 = kCorrID + 1;
+    hng::RuntimeInformation miss_kind = hit;
+    miss_kind.corr.kind               = hng::CorrKind::SOCKET;
+    CHECK(filter.should_take(hit), "corrID 与 corrKind 同时命中应通过");
+    CHECK(!filter.should_take(miss_id),
+          "corrID 不在集合中不应命中（u64 大于 UINT32_MAX）");
+    CHECK(!filter.should_take(miss_kind), "corrKind 不在集合中不应命中");
+
+    filter.set_corr_id({}).set_corr_kind({});
+    CHECK(filter.should_take(miss_id), "空 corrID 集合表示不限");
+    CHECK(filter.should_take(miss_kind), "空 corrKind 集合表示不限");
+}
+
+void run_origin_pid_and_context_dimensions()
+{
+    RuntimeInfoFilter filter;
+    filter.set_origin_pid({555}).set_origin_context({9});
+    const hng::RuntimeInformation hit = make_extended_info(
+        42, hng::EventType::SYSCALL_EVENT, 42, 3, "subject", 7,
+        hng::TaskKind::USER, 11, hng::CorrKind::SOCKET, 555, 0, "", 9);
+    hng::RuntimeInformation miss_pid = hit;
+    miss_pid.corr.initiator.pid      = 556;
+    hng::RuntimeInformation miss_context = hit;
+    miss_context.originContextID         = 10;
+
+    CHECK(filter.should_take(hit), "originPid 与 originContextID 命中应通过");
+    CHECK(!filter.should_take(miss_pid),
+          "originPid 只比 corr.initiator.pid，不比主体 pid");
+    CHECK(!filter.should_take(miss_context),
+          "originContextID 不在集合中不应命中");
+
+    hng::RuntimeInformation wrong_subject = hit;
+    wrong_subject.process.pid             = 555;
+    wrong_subject.corr.initiator.pid      = 556;
+    CHECK(!filter.should_take(wrong_subject),
+          "主体 pid 命中但发起者 pid 不命中时必须拒绝");
+
+    filter.set_origin_pid({}).set_origin_context({});
+    CHECK(filter.should_take(miss_pid), "空 originPid 集合表示不限");
+    CHECK(filter.should_take(miss_context), "空 originContextID 集合表示不限");
+}
+
+void run_origin_role_dimension()
+{
+    RuntimeInfoFilter filter;
+    filter.set_origin_role({7}, {"nginx:1.25"});
+    const hng::RuntimeInformation by_id = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 42, 0, "subject", 1,
+        hng::TaskKind::USER, 0, hng::CorrKind::NONE, 555, 7, "", 0);
+    const hng::RuntimeInformation by_label = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 43, 0, "other", 1,
+        hng::TaskKind::USER, 0, hng::CorrKind::NONE, 555, 8, "nginx:1.25", 0);
+    const hng::RuntimeInformation miss = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 42, 0, "subject", 1,
+        hng::TaskKind::USER, 0, hng::CorrKind::NONE, 555, 8, "redis:7", 0);
+    const hng::RuntimeInformation unknown = make_extended_info(
+        1, hng::EventType::SYSCALL_EVENT, 42, 0, "subject", 1,
+        hng::TaskKind::USER, 0, hng::CorrKind::NONE, 0, 0, "", 0);
+
+    CHECK(filter.should_take(by_id), "发起者 roleID 命中应通过");
+    CHECK(filter.should_take(by_label),
+          "originRoleID 与 originRoleLabel 同维度取并集");
+    CHECK(!filter.should_take(miss),
+          "发起者角色两组都不命中时必须拒绝");
+    CHECK(!filter.should_take(unknown),
+          "发起者未知时不命中非空的发起者角色集合");
+
+    RuntimeInfoFilter subject_and_origin;
+    subject_and_origin.set_role({42}, {}).set_origin_role({7}, {});
+    CHECK(!subject_and_origin.should_take(by_label),
+          "主体角色命中但发起者角色不命中时必须拒绝");
+    CHECK(subject_and_origin.should_take(by_id),
+          "主体角色与发起者角色都命中时通过");
+
+    filter.set_origin_role({}, {});
+    CHECK(filter.should_take(unknown), "空发起者角色集合表示不限");
+}
+
+void run_new_field_atoms()
+{
+    constexpr uint64_t kCorrID = 0x1'0000'0002ULL;
+    const hng::RuntimeInformation info = make_extended_info(
+        42, hng::EventType::SYSCALL_EVENT, 77, 5, "subject", 123,
+        hng::TaskKind::KTHREAD, kCorrID, hng::CorrKind::KTASK, 555, 7,
+        "nginx:1.25", 9);
+
+    CHECK(atom(hng::FilterField::TID, hng::FilterCompare::EQ, {123})
+              .matches(info),
+          "TID 原子应取执行线程");
+    CHECK(atom(hng::FilterField::TASK_KIND, hng::FilterCompare::EQ, {1})
+              .matches(info),
+          "TASK_KIND 原子应取执行类别");
+    CHECK(atom64(hng::FilterField::CORR_ID, hng::FilterCompare::EQ, {kCorrID})
+              .matches(info),
+          "CORR_ID 原子应比较 u64 关联 ID");
+    CHECK(!atom64(hng::FilterField::CORR_ID, hng::FilterCompare::EQ,
+                  {kCorrID + 1})
+               .matches(info),
+          "CORR_ID 不在集合中不应命中");
+    CHECK(atom(hng::FilterField::CORR_KIND, hng::FilterCompare::EQ, {4})
+              .matches(info),
+          "CORR_KIND 原子应取关联种类");
+    CHECK(atom(hng::FilterField::ORIGIN_PID, hng::FilterCompare::EQ, {555})
+              .matches(info),
+          "ORIGIN_PID 原子应取 corr.initiator.pid");
+    CHECK(atom(hng::FilterField::ORIGIN_ROLE_ID, hng::FilterCompare::EQ, {7})
+              .matches(info),
+          "ORIGIN_ROLE_ID 原子应取发起者角色 ID");
+    CHECK(atom(hng::FilterField::ORIGIN_ROLE_LABEL,
+               hng::FilterCompare::PREFIX, {}, {"nginx"})
+              .matches(info),
+          "ORIGIN_ROLE_LABEL 原子应支持前缀比较");
+    CHECK(atom(hng::FilterField::ORIGIN_CONTEXT_ID, hng::FilterCompare::EQ,
+               {9})
+              .matches(info),
+          "ORIGIN_CONTEXT_ID 原子应取发起者上下文 ID");
+
+    CHECK(!atom(hng::FilterField::ORIGIN_ROLE_ID, hng::FilterCompare::EQ, {77})
+               .matches(info),
+          "ORIGIN_ROLE_ID 不应命中主体 roleID");
+    CHECK(!atom(hng::FilterField::ORIGIN_ROLE_LABEL, hng::FilterCompare::EQ,
+                {}, {"subject"})
+               .matches(info),
+          "ORIGIN_ROLE_LABEL 不应命中主体 roleLabel");
 }
 
 void run_dimensions_are_intersected()
@@ -516,6 +721,12 @@ int main()
     run_context_dimension();
     run_etype_dimension();
     run_subtype_dimension();
+    run_tid_dimension();
+    run_task_kind_dimension();
+    run_corr_dimension();
+    run_origin_pid_and_context_dimensions();
+    run_origin_role_dimension();
+    run_new_field_atoms();
     run_dimensions_are_intersected();
     run_zero_is_literal();
     run_copyable();
