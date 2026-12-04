@@ -171,16 +171,27 @@ type ContextRef struct {
 //
 // 维度之内取并集，维度之间取交集；空值表示该维度不加过滤。
 type RuntimeSelector struct {
-	RoleIDs    []uint32
-	RoleLabels []string
-	ContextIDs []uint32
-	PIDs       []uint32
+	RoleIDs          []uint32
+	RoleLabels       []string
+	ContextIDs       []uint32
+	PIDs             []uint32
+	TIDs             []uint32
+	TaskKinds        []TaskKind
+	CorrIDs          []uint64
+	OriginPIDs       []uint32
+	OriginRoleIDs    []uint32
+	OriginRoleLabels []string
+	OriginContextIDs []uint32
 }
 
 // IsZero 报告是否没有任何过滤条件。
 func (s RuntimeSelector) IsZero() bool {
 	return len(s.RoleIDs) == 0 && len(s.RoleLabels) == 0 &&
-		len(s.ContextIDs) == 0 && len(s.PIDs) == 0
+		len(s.ContextIDs) == 0 && len(s.PIDs) == 0 &&
+		len(s.TIDs) == 0 && len(s.TaskKinds) == 0 &&
+		len(s.CorrIDs) == 0 && len(s.OriginPIDs) == 0 &&
+		len(s.OriginRoleIDs) == 0 && len(s.OriginRoleLabels) == 0 &&
+		len(s.OriginContextIDs) == 0
 }
 
 // EventType 是事件的来源。

@@ -15,6 +15,13 @@ func numberAtom(field model.FilterField, compare model.FilterCompare, numbers ..
 	}}
 }
 
+func number64Atom(field model.FilterField, compare model.FilterCompare,
+	numbers ...uint64) *model.FilterExpr {
+	return &model.FilterExpr{Atom: &model.FilterAtom{
+		Field: field, Compare: compare, Numbers64: numbers,
+	}}
+}
+
 func typeAtom(compare model.FilterCompare, types ...model.EventType) *model.FilterExpr {
 	return &model.FilterExpr{Atom: &model.FilterAtom{
 		Field: model.FilterFieldType, Compare: compare, Types: types,
@@ -96,6 +103,48 @@ func TestParseExpr(t *testing.T) {
 			"role not in",
 			[]string{"role!=nginx,redis"},
 			roleAtom(model.FilterCompareNe, "nginx", "redis"),
+		},
+		{
+			"tid",
+			[]string{"tid=123"},
+			numberAtom(model.FilterFieldTID, model.FilterCompareEq, 123),
+		},
+		{
+			"task kind is encoded as wire value",
+			[]string{"taskKind=kthread"},
+			numberAtom(model.FilterFieldTaskKind, model.FilterCompareEq, 1),
+		},
+		{
+			"corr id accepts hex",
+			[]string{"corrID=0x1f3a,31"},
+			number64Atom(model.FilterFieldCorrID, model.FilterCompareEq,
+				31, 0x1f3a),
+		},
+		{
+			"corr kind is encoded as wire value",
+			[]string{"corrKind=ktask,socket"},
+			numberAtom(model.FilterFieldCorrKind, model.FilterCompareEq, 4, 5),
+		},
+		{
+			"origin fields",
+			[]string{"originPid=555 and originRoleID=0 and " +
+				"originContextID=9"},
+			logicExpr(model.FilterLogicAnd,
+				numberAtom(model.FilterFieldOriginPID,
+					model.FilterCompareEq, 555),
+				numberAtom(model.FilterFieldOriginRoleID,
+					model.FilterCompareEq, 0),
+				numberAtom(model.FilterFieldOriginContextID,
+					model.FilterCompareEq, 9)),
+		},
+		{
+			"origin role prefix",
+			[]string{"originRole~=nginx"},
+			&model.FilterExpr{Atom: &model.FilterAtom{
+				Field:   model.FilterFieldOriginRoleLabel,
+				Compare: model.FilterComparePrefix,
+				Strings: []string{"nginx"},
+			}},
 		},
 		{
 			"quoted comma",
@@ -227,6 +276,13 @@ func TestParseExprErrors(t *testing.T) {
 		{"empty repeated", []string{"pid=1", " "}, "empty expression"},
 		{"dangling and", []string{"pid=1 and"}, "expected a predicate"},
 		{"pid zero", []string{"pid=0"}, "must be greater than 0"},
+		{"tid zero", []string{"tid=0"}, "must be greater than 0"},
+		{"origin pid zero", []string{"originPid=0"}, "must be greater than 0"},
+		{"bad task kind", []string{"taskKind=idle"}, "invalid taskKind"},
+		{"bad corr kind", []string{"corrKind=none"}, "invalid corrKind"},
+		{"bad corr id", []string{"corrID=xyz"}, "not a uint64"},
+		{"hex overflow corr id", []string{"corrID=0x10000000000000000"},
+			"not a uint64"},
 		{"empty numeric", []string{"pid="}, "expected a value"},
 		{"empty role", []string{"role="}, "expected a value"},
 		{"empty quoted", []string{"role=\"\""}, "empty value"},

@@ -122,6 +122,25 @@ func TestParseSelector(t *testing.T) {
 				PIDs:       []uint32{4},
 			},
 		},
+		{
+			name: "new dimensions",
+			values: []string{
+				"tid=200,100", "taskKind=kthread,user",
+				"corrID=0x1f3a,31", "originPid=555",
+				"originRoleID=0,7", "originRole=nginx,redis",
+				"originContextID=0,9",
+			},
+			want: model.RuntimeSelector{
+				TIDs: []uint32{100, 200},
+				TaskKinds: []model.TaskKind{model.TaskKindUser,
+					model.TaskKindKthread},
+				CorrIDs:          []uint64{31, 0x1f3a},
+				OriginPIDs:       []uint32{555},
+				OriginRoleIDs:    []uint32{0, 7},
+				OriginRoleLabels: []string{"nginx", "redis"},
+				OriginContextIDs: []uint32{0, 9},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -152,6 +171,11 @@ func TestParseSelectorErrors(t *testing.T) {
 		{"unknown key", []string{"bogus=1"}},
 		{"not a number", []string{"roleID=abc"}},
 		{"zero pid", []string{"pid=0"}},
+		{"zero tid", []string{"tid=0"}},
+		{"zero origin pid", []string{"originPid=0"}},
+		{"bad task kind", []string{"taskKind=idle"}},
+		{"bad corr id", []string{"corrID=not-hex"}},
+		{"overflow corr id", []string{"corrID=0x10000000000000000"}},
 		{"overflow", []string{"pid=4294967296"}},
 		{"number with space", []string{"pid= 1"}},
 		{"negative", []string{"pid=-1"}},

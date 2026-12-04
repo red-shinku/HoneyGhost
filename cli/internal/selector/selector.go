@@ -57,14 +57,21 @@ func ParseSubtypes(values []string) ([]model.Subtype, error) {
 // ParseSelector 解析 -i 的取值。
 //
 // 语法为 key=value[,value...]；值内的逗号写作 \,。维度之内取并集，
-// 维度之间取交集；空结果表示不过滤。roleID 与 contextID 允许 0（字面未落定），
-// pid 必须大于 0。
+// 维度之间取交集；空结果表示不过滤。roleID / originRoleID / contextID /
+// originContextID 允许 0（字面未落定），pid / tid / originPid 必须大于 0。
 func ParseSelector(values []string) (model.RuntimeSelector, error) {
 	var result model.RuntimeSelector
 	roleIDs := make(map[uint32]bool)
 	roleLabels := make(map[string]bool)
 	contextIDs := make(map[uint32]bool)
 	pids := make(map[uint32]bool)
+	tids := make(map[uint32]bool)
+	taskKinds := make(map[model.TaskKind]bool)
+	corrIDs := make(map[uint64]bool)
+	originPIDs := make(map[uint32]bool)
+	originRoleIDs := make(map[uint32]bool)
+	originRoleLabels := make(map[string]bool)
+	originContextIDs := make(map[uint32]bool)
 
 	for _, token := range values {
 		key, rawValues, ok := strings.Cut(token, "=")
@@ -115,9 +122,69 @@ func ParseSelector(values []string) (model.RuntimeSelector, error) {
 				}
 				pids[id] = true
 			}
+		case "tid":
+			for _, item := range items {
+				id, err := parseSelectorID(token, item, false)
+				if err != nil {
+					return model.RuntimeSelector{}, err
+				}
+				tids[id] = true
+			}
+		case "taskKind":
+			for _, item := range items {
+				kind := model.TaskKind(strings.ToLower(item))
+				if _, ok := taskKindNumbers[kind]; !ok {
+					return model.RuntimeSelector{}, fmt.Errorf(
+						"invalid -i value %q: %q is not a task kind",
+						token, item)
+				}
+				taskKinds[kind] = true
+			}
+		case "corrID":
+			for _, item := range items {
+				id, err := parseSelectorUint64(token, item)
+				if err != nil {
+					return model.RuntimeSelector{}, err
+				}
+				corrIDs[id] = true
+			}
+		case "originPid":
+			for _, item := range items {
+				id, err := parseSelectorID(token, item, false)
+				if err != nil {
+					return model.RuntimeSelector{}, err
+				}
+				originPIDs[id] = true
+			}
+		case "originRoleID":
+			for _, item := range items {
+				id, err := parseSelectorID(token, item, true)
+				if err != nil {
+					return model.RuntimeSelector{}, err
+				}
+				originRoleIDs[id] = true
+			}
+		case "originRole":
+			for _, item := range items {
+				if item == "" {
+					return model.RuntimeSelector{}, fmt.Errorf(
+						"invalid -i value %q: empty value in list", token)
+				}
+				originRoleLabels[item] = true
+			}
+		case "originContextID":
+			for _, item := range items {
+				id, err := parseSelectorID(token, item, true)
+				if err != nil {
+					return model.RuntimeSelector{}, err
+				}
+				originContextIDs[id] = true
+			}
 		default:
 			return model.RuntimeSelector{}, fmt.Errorf(
-				"invalid -i value %q: unknown key %q (want roleID, role, contextID, or pid)",
+				"invalid -i value %q: unknown key %q (want roleID, role, "+
+					"contextID, pid, tid, taskKind, corrID, originPid, "+
+					"originRoleID, originRole, or originContextID)",
 				token, key)
 		}
 	}
@@ -125,10 +192,20 @@ func ParseSelector(values []string) (model.RuntimeSelector, error) {
 	result.RoleIDs = sortedUint32s(roleIDs)
 	result.ContextIDs = sortedUint32s(contextIDs)
 	result.PIDs = sortedUint32s(pids)
+	result.TIDs = sortedUint32s(tids)
+	result.CorrIDs = sortedUint64s(corrIDs)
+	result.OriginPIDs = sortedUint32s(originPIDs)
+	result.OriginRoleIDs = sortedUint32s(originRoleIDs)
+	result.OriginContextIDs = sortedUint32s(originContextIDs)
+	result.TaskKinds = sortedTaskKinds(taskKinds)
 	for label := range roleLabels {
 		result.RoleLabels = append(result.RoleLabels, label)
 	}
 	sort.Strings(result.RoleLabels)
+	for label := range originRoleLabels {
+		result.OriginRoleLabels = append(result.OriginRoleLabels, label)
+	}
+	sort.Strings(result.OriginRoleLabels)
 	return result, nil
 }
 
@@ -162,6 +239,29 @@ func parseSelectorID(token, item string, allowZero bool) (uint32, error) {
 			"invalid -i value %q: %q must be greater than 0", token, item)
 	}
 	return uint32(value), nil
+}
+
+func parseSelectorUint64(token, item string) (uint64, error) {
+	value, err := strconv.ParseUint(item, 0, 64)
+	if err != nil {
+		return 0, fmt.Errorf(
+			"invalid -i value %q: %q is not a uint64", token, item)
+	}
+	return value, nil
+}
+
+func sortedTaskKinds(set map[model.TaskKind]bool) []model.TaskKind {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]model.TaskKind, 0, len(set))
+	for kind := range set {
+		out = append(out, kind)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return taskKindNumbers[out[i]] < taskKindNumbers[out[j]]
+	})
+	return out
 }
 
 func sortedUint32s(set map[uint32]bool) []uint32 {

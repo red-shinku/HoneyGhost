@@ -173,6 +173,56 @@ func TestToProtoFilterAtom(t *testing.T) {
 				Strings: []string{"registry/"},
 			},
 		},
+		{
+			name: "corr id uses numbers64",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldCorrID, Compare: model.FilterCompareEq,
+				Numbers64: []uint64{0x1f3a},
+			},
+			want: &clisv.FilterAtom{
+				Field:     clisv.FilterField_FILTER_FIELD_CORR_ID,
+				Compare:   clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers64: []uint64{0x1f3a},
+			},
+		},
+		{
+			name: "task kind",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldTaskKind, Compare: model.FilterCompareEq,
+				Numbers: []uint32{1},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_TASK_KIND,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{1},
+			},
+		},
+		{
+			name: "origin role prefix",
+			atom: &model.FilterAtom{
+				Field:   model.FilterFieldOriginRoleLabel,
+				Compare: model.FilterComparePrefix,
+				Strings: []string{"nginx"},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_ORIGIN_ROLE_LABEL,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_PREFIX,
+				Strings: []string{"nginx"},
+			},
+		},
+		{
+			name: "origin context id",
+			atom: &model.FilterAtom{
+				Field:   model.FilterFieldOriginContextID,
+				Compare: model.FilterCompareEq,
+				Numbers: []uint32{9},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_ORIGIN_CONTEXT_ID,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{9},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -244,6 +294,27 @@ func TestProtoEventVocabulary(t *testing.T) {
 		if got != want {
 			t.Errorf("toProtoSubtype(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+func TestProtoTaskKind(t *testing.T) {
+	tests := map[model.TaskKind]clisv.TaskKind{
+		model.TaskKindUser:    clisv.TaskKind_TASK_KIND_USER,
+		model.TaskKindKthread: clisv.TaskKind_TASK_KIND_KTHREAD,
+		model.TaskKindIowq:    clisv.TaskKind_TASK_KIND_IO_WORKER,
+	}
+	for in, want := range tests {
+		got, err := toProtoTaskKind(in)
+		if err != nil {
+			t.Errorf("toProtoTaskKind(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("toProtoTaskKind(%q) = %v, want %v", in, got, want)
+		}
+	}
+	if _, err := toProtoTaskKind(model.TaskKind("bogus")); err == nil {
+		t.Error("toProtoTaskKind(bogus) succeeded, want an error")
 	}
 }
 

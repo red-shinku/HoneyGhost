@@ -759,6 +759,48 @@ func TestSubscribeSendsExpr(t *testing.T) {
 	}
 }
 
+func TestSubscribeSendsRuntimeSelector(t *testing.T) {
+	fake := &fakeRuntimeClient{}
+	service := eventService{c: &Client{events: fake}}
+	selector := model.RuntimeSelector{
+		TIDs:             []uint32{123},
+		TaskKinds:        []model.TaskKind{model.TaskKindKthread},
+		CorrIDs:          []uint64{0x1f3a},
+		OriginPIDs:       []uint32{555},
+		OriginRoleIDs:    []uint32{0, 7},
+		OriginRoleLabels: []string{"nginx"},
+		OriginContextIDs: []uint32{9},
+	}
+	if _, err := service.Subscribe(context.Background(), selector, nil,
+		api.SubscribeOptions{BatchSize: 7}); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	info := fake.request.GetInfo()
+	if got := info.GetTid(); !reflect.DeepEqual(got, []uint32{123}) {
+		t.Errorf("Tid = %v, want [123]", got)
+	}
+	if got := info.GetTaskKind(); !reflect.DeepEqual(got,
+		[]clisv.TaskKind{clisv.TaskKind_TASK_KIND_KTHREAD}) {
+		t.Errorf("TaskKind = %v, want [kthread]", got)
+	}
+	if got := info.GetCorrId(); !reflect.DeepEqual(got, []uint64{0x1f3a}) {
+		t.Errorf("CorrId = %v, want [0x1f3a]", got)
+	}
+	if got := info.GetOriginPid(); !reflect.DeepEqual(got, []uint32{555}) {
+		t.Errorf("OriginPid = %v, want [555]", got)
+	}
+	if got := info.GetOriginRoleId(); !reflect.DeepEqual(got, []uint32{0, 7}) {
+		t.Errorf("OriginRoleId = %v, want [0 7]", got)
+	}
+	if got := info.GetOriginRoleLabel(); !reflect.DeepEqual(got,
+		[]string{"nginx"}) {
+		t.Errorf("OriginRoleLabel = %v, want [nginx]", got)
+	}
+	if got := info.GetOriginContextId(); !reflect.DeepEqual(got, []uint32{9}) {
+		t.Errorf("OriginContextId = %v, want [9]", got)
+	}
+}
+
 func TestSubscribeOmitsNilExpr(t *testing.T) {
 	fake := &fakeRuntimeClient{}
 	service := eventService{c: &Client{events: fake}}

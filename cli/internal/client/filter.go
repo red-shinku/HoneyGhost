@@ -64,13 +64,15 @@ func toProtoFilterAtom(atom *model.FilterAtom) (*clisv.FilterAtom, error) {
 		return nil, err
 	}
 	if compare == clisv.FilterCompare_FILTER_COMPARE_PREFIX &&
-		atom.Field != model.FilterFieldRoleLabel {
-		return nil, fmt.Errorf("filter: prefix comparison is only supported for role")
+		atom.Field != model.FilterFieldRoleLabel &&
+		atom.Field != model.FilterFieldOriginRoleLabel {
+		return nil, fmt.Errorf(
+			"filter: prefix comparison is only supported for role or originRole")
 	}
 
 	out := &clisv.FilterAtom{Field: field, Compare: compare}
 	switch atom.Field {
-	case model.FilterFieldRoleLabel:
+	case model.FilterFieldRoleLabel, model.FilterFieldOriginRoleLabel:
 		out.Strings = append([]string(nil), atom.Strings...)
 	case model.FilterFieldType:
 		for _, eventType := range atom.Types {
@@ -88,10 +90,13 @@ func toProtoFilterAtom(atom *model.FilterAtom) (*clisv.FilterAtom, error) {
 			}
 			out.Numbers = append(out.Numbers, uint32(value))
 		}
+	case model.FilterFieldCorrID:
+		out.Numbers64 = append([]uint64(nil), atom.Numbers64...)
 	default:
 		out.Numbers = append([]uint32(nil), atom.Numbers...)
 	}
-	if len(out.Numbers) == 0 && len(out.Strings) == 0 {
+	if len(out.Numbers) == 0 && len(out.Numbers64) == 0 &&
+		len(out.Strings) == 0 {
 		return nil, fmt.Errorf("filter: predicate has no values")
 	}
 	return out, nil
@@ -113,6 +118,22 @@ func toProtoFilterField(field model.FilterField) (clisv.FilterField, error) {
 		return clisv.FilterField_FILTER_FIELD_ROLE_LABEL, nil
 	case model.FilterFieldContextID:
 		return clisv.FilterField_FILTER_FIELD_CONTEXT_ID, nil
+	case model.FilterFieldTID:
+		return clisv.FilterField_FILTER_FIELD_TID, nil
+	case model.FilterFieldTaskKind:
+		return clisv.FilterField_FILTER_FIELD_TASK_KIND, nil
+	case model.FilterFieldCorrID:
+		return clisv.FilterField_FILTER_FIELD_CORR_ID, nil
+	case model.FilterFieldCorrKind:
+		return clisv.FilterField_FILTER_FIELD_CORR_KIND, nil
+	case model.FilterFieldOriginPID:
+		return clisv.FilterField_FILTER_FIELD_ORIGIN_PID, nil
+	case model.FilterFieldOriginRoleID:
+		return clisv.FilterField_FILTER_FIELD_ORIGIN_ROLE_ID, nil
+	case model.FilterFieldOriginRoleLabel:
+		return clisv.FilterField_FILTER_FIELD_ORIGIN_ROLE_LABEL, nil
+	case model.FilterFieldOriginContextID:
+		return clisv.FilterField_FILTER_FIELD_ORIGIN_CONTEXT_ID, nil
 	default:
 		return 0, fmt.Errorf("filter: unknown field %d", field)
 	}
@@ -141,6 +162,19 @@ func toProtoFilterLogic(logic model.FilterLogic) (clisv.FilterLogic, error) {
 		return clisv.FilterLogic_FILTER_LOGIC_NOT, nil
 	default:
 		return 0, fmt.Errorf("filter: unknown logic %d", logic)
+	}
+}
+
+func toProtoTaskKind(taskKind model.TaskKind) (clisv.TaskKind, error) {
+	switch taskKind {
+	case model.TaskKindUser:
+		return clisv.TaskKind_TASK_KIND_USER, nil
+	case model.TaskKindKthread:
+		return clisv.TaskKind_TASK_KIND_KTHREAD, nil
+	case model.TaskKindIowq:
+		return clisv.TaskKind_TASK_KIND_IO_WORKER, nil
+	default:
+		return 0, fmt.Errorf("unknown task kind %q", taskKind)
 	}
 }
 
