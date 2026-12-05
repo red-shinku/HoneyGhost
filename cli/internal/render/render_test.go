@@ -562,8 +562,10 @@ func newFieldEvent() model.Event {
 			Kind: model.SubtypeExecStart,
 			Fields: map[string]any{
 				"wq_name": "xfs-buf/nvme0n1",
-				"func":    "xfs_buf_ioend",
+				"func_id": uint64(0x2b1c9d4e77a3),
+				"req_cpu": uint32(3),
 				"cpu":     uint32(3),
+				"flags":   uint32(2),
 			},
 		},
 	}

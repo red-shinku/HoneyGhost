@@ -86,6 +86,30 @@ void MoveKthreadPayload(hng::kthread_semantic_data& src,
     }
 }
 
+/// @brief 把 workqueue 载荷的 variant 挪进报文的 oneof
+/// @note 变体索引与 oneof 成员按各自的定义顺序一一对应。
+void MoveWorkqueuePayload(hng::workqueue_semantic_data& src,
+                          hng::clisv::workqueue_event_data& out)
+{
+    switch (src.data.index()) {
+        case 0:
+            out.set_allocated_enqueue_data(
+                new hng::workqueue_enqueue_semantic_data(
+                    std::move(std::get<0>(src.data))));
+            break;
+        case 1:
+            out.set_allocated_exec_start_data(
+                new hng::workqueue_exec_start_semantic_data(
+                    std::move(std::get<1>(src.data))));
+            break;
+        case 2:
+            out.set_allocated_exec_end_data(
+                new hng::workqueue_exec_end_semantic_data(
+                    std::move(std::get<2>(src.data))));
+            break;
+    }
+}
+
 /// @brief 语义子类型：公共枚举 → 报文
 /// @note 两侧数值一致，由下方 static_assert 在编译期锁定
 hng::clisv::Subtype ToProtoSubtype(hng::Subtype subtype)
@@ -444,6 +468,10 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
                  std::get_if<hng::kthread_semantic_data>(&event.data)) {
         src_head = &kthread->head;
     }
+    else if (const auto* workqueue =
+                 std::get_if<hng::workqueue_semantic_data>(&event.data)) {
+        src_head = &workqueue->head;
+    }
     if (src_head != nullptr) {
         head->set_pid_start_time(src_head->pid_start_time);
         head->set_ppid(src_head->ppid);
@@ -462,6 +490,11 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     }
     if (auto* kthread = std::get_if<hng::kthread_semantic_data>(&event.data)) {
         MoveKthreadPayload(*kthread, *out.mutable_kthread_ev());
+        return;
+    }
+    if (auto* workqueue =
+            std::get_if<hng::workqueue_semantic_data>(&event.data)) {
+        MoveWorkqueuePayload(*workqueue, *out.mutable_workqueue_ev());
     }
 }
 

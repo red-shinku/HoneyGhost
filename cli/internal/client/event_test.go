@@ -64,6 +64,16 @@ func kthreadRecord(data *clisv.KthreadEventData) *clisv.Eventrecord {
 	}
 }
 
+func workqueueRecord(data *clisv.WorkqueueEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_WORKQUEUE
+	head.Subtype = clisv.Subtype_SUBTYPE_ENQUEUE
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_WorkqueueEv{WorkqueueEv: data},
+	}
+}
+
 func TestConvertEventHead(t *testing.T) {
 	got := convertEventHead(testHead())
 	want := model.Head{
@@ -803,6 +813,63 @@ func TestConvertBatch(t *testing.T) {
 	}
 }
 
+func TestConvertWorkqueuePayloads(t *testing.T) {
+	tests := []struct {
+		name     string
+		data     *clisv.WorkqueueEventData
+		subtype  model.Subtype
+		wantFunc uint64
+	}{
+		{
+			name: "enqueue",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_EnqueueData{
+				EnqueueData: &hng.WorkqueueEnqueueData{
+					WqName: "kblockd", FuncId: 0x1234, ReqCpu: 1, Cpu: 2, Flags: 3,
+				},
+			}},
+			subtype:  model.SubtypeEnqueue,
+			wantFunc: 0x1234,
+		},
+		{
+			name: "exec_start",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecStartData{
+				ExecStartData: &hng.WorkqueueExecStartData{
+					WqName: "xfs-buf", FuncId: 0x2345, ReqCpu: 3, Cpu: 4, Flags: 5,
+				},
+			}},
+			subtype:  model.SubtypeExecStart,
+			wantFunc: 0x2345,
+		},
+		{
+			name: "exec_end",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecEndData{
+				ExecEndData: &hng.WorkqueueExecEndData{
+					FuncId: 0x3456, DurationNs: 77, Flags: 6,
+				},
+			}},
+			subtype:  model.SubtypeExecEnd,
+			wantFunc: 0x3456,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(workqueueRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeWorkqueue {
+				t.Errorf("Head.Type = %q, want %q", event.Head.Type, model.EventTypeWorkqueue)
+			}
+			if event.Payload.Kind != tt.subtype {
+				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.subtype)
+			}
+			if got := event.Payload.Fields["func_id"]; got != tt.wantFunc {
+				t.Errorf("func_id = %v, want %#x", got, tt.wantFunc)
+			}
+		})
+	}
+}
+
 func TestConvertUnknownPayload(t *testing.T) {
 	if _, err := convertEventResponse(&clisv.ReceiveEventResponse{}); err == nil {
 		t.Error("expected an error for a missing payload")
@@ -815,6 +882,9 @@ func TestConvertUnknownPayload(t *testing.T) {
 	}
 	if _, err := convertKthreadPayload(&clisv.KthreadEventData{}); err == nil {
 		t.Error("expected an error for a missing kthread payload")
+	}
+	if _, err := convertWorkqueuePayload(&clisv.WorkqueueEventData{}); err == nil {
+		t.Error("expected an error for a missing workqueue payload")
 	}
 }
 

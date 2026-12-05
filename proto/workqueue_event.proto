@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package hng;
+
+// ============================================================
+// workqueue 语义事件载荷
+//
+// 三条消息与 kernel/include/workqueue_event.h 的三种载荷一一对应；
+// func_id 是函数指针的混合值，符号化在用户态按 kallsyms 完成。
+// ============================================================
+
+// 工作项入队
+message workqueue_enqueue_data
+{
+    string wq_name  = 1;  // 工作队列名
+    uint64 func_id  = 2;  // 工作函数指针的混合值
+    uint32 req_cpu  = 3;  // 入队请求 CPU
+    uint32 cpu      = 4;  // 实际 CPU
+    uint32 flags    = 5;  // 采集来源标志
+    string func     = 6;  // 用户态按 kallsyms 反查的符号；未知时为空
+}
+
+// 工作项开始执行；载荷字段与入队事件一致
+message workqueue_exec_start_data
+{
+    string wq_name  = 1;
+    uint64 func_id  = 2;
+    uint32 req_cpu  = 3;
+    uint32 cpu      = 4;
+    uint32 flags    = 5;
+    string func     = 6;
+}
+
+// 工作项执行结束；新 comm 等头字段不在载荷里
+message workqueue_exec_end_data
+{
+    uint64 func_id     = 1;
+    uint64 duration_ns = 2;  // execute_start 到 execute_end 的差值
+    uint32 flags       = 3;
+    string func        = 4;  // 用户态按 kallsyms 反查的符号；未知时为空
+}

@@ -32,6 +32,7 @@ class KernelTaskRegistrar;
 class KernelTaskLookup;
 struct syscall_semantic_data;
 struct kthread_semantic_data;
+struct workqueue_semantic_data;
 
 class SemanticSource;  // 定义在 src/semantic_source.hpp，不对外暴露
 
@@ -95,6 +96,17 @@ void add_syscall_source(
 void add_kthread_source(
     RuntimeEngineOptions& options,
     hng::EventChannelReader<hng::kthread_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
+    hng::KernelTaskLookup* kernel_task_lookup = nullptr);
+
+/// @brief 向选项追加一条 workqueue 语义源
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表读写入口可空
+void add_workqueue_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::workqueue_semantic_data>* input,
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
     ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
     RoleJoinService* role_join, RoleLookupService* role_lookup,

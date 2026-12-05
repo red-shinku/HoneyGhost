@@ -371,6 +371,28 @@ hng::syscall_semantic_data make_credential(uint32_t pid, uint64_t pstart,
     return ev;
 }
 
+hng::workqueue_semantic_data make_workqueue(uint32_t tid, uint64_t tstart,
+                                            uint32_t initiator_pid,
+                                            uint64_t initiator_start)
+{
+    hng::workqueue_semantic_data ev;
+    ev.head.pid            = tid;
+    ev.head.pid_start_time = tstart;
+    ev.head.tid            = tid;
+    ev.head.type           = hng::EventType::WORKQUEUE_EVENT;
+    ev.head.subtype        = hng::Subtype::EXEC_START;
+    ev.head.task_kind      = hng::TaskKind::KTHREAD;
+    ev.head.corr.id        = 0x1234;
+    ev.head.corr.kind      = hng::CorrKind::WORK_ITEM;
+    ev.head.corr.matchType = hng::CorrMatchType::PTR;
+    ev.head.corr.initiator = mk(initiator_pid, initiator_start);
+    auto& payload = ev.data.emplace<hng::workqueue_exec_start_semantic_data>();
+    payload.set_wq_name("kblockd");
+    payload.set_func_id(0x99);
+    payload.set_cpu(3);
+    return ev;
+}
+
 /// 一条草稿的默认决策（无派生）
 bool is_default_decision(const ContextDeriveDecision& d)
 {
@@ -1093,6 +1115,34 @@ void run_kthread_creator_missing()
     }
 }
 
+/// @brief workqueue 无写副作用，主体归属与发起者归属分别成快照
+void run_workqueue_attribution()
+{
+    Env env;
+    env.role_lookup.role_of_pid[1234] = 7;
+    env.ctx_svc.seed(mk(1234, 123400), 55);
+
+    RuntimeDraft draft{};
+    hng::workqueue_semantic_data src = make_workqueue(3311, 331100, 1234, 123400);
+    CHECK(env.pipe.take_round(std::move(src), &draft, 1) == 1,
+          "workqueue 事件应产出草稿");
+    CHECK(env.process_join.registered.empty() &&
+              env.process_join.unregistered.empty(),
+          "workqueue 不写进程树");
+    CHECK(env.role_join.bound.empty(), "workqueue 不写角色继承");
+    CHECK(env.ctx_svc.register_calls == 0, "workqueue 不写 context");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::WORKQUEUE_EVENT, "etype 应取事件头");
+    CHECK(info.subtype == hng::Subtype::EXEC_START, "subtype 应取事件头");
+    CHECK(info.corr.id == 0x1234 && info.corr.kind == hng::CorrKind::WORK_ITEM &&
+              info.corr.matchType == hng::CorrMatchType::PTR,
+          "关联块应原样透传");
+    CHECK(info.roleID == 0 && info.contextID == 0, "kworker 主体归属为 0");
+    CHECK(info.originRoleID == 7 && info.originContextID == 55,
+          "发起者归属取 corr.initiator 快照");
+}
+
 }  // namespace
 
 int main()
@@ -1118,6 +1168,7 @@ int main()
     run_kthread_exit();
     run_kthread_rename();
     run_kthread_creator_missing();
+    run_workqueue_attribution();
 
     if (g_fail) {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_fail);

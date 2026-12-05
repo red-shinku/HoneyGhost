@@ -13,6 +13,7 @@
 
 struct kthread_event;
 struct syscall_event;
+struct workqueue_event;
 
 namespace hng {
 
@@ -23,6 +24,7 @@ class EventChannelWriter;
 
 struct kthread_semantic_data;
 struct syscall_semantic_data;
+struct workqueue_semantic_data;
 
 /**
  * @brief 一条语义线：把一类原始事件转换为语义事件。
@@ -75,6 +77,17 @@ std::unique_ptr<hng::SemanticLine> make_syscall_semantic_line(
 std::unique_ptr<hng::SemanticLine> make_kthread_semantic_line(
     hng::EventChannelReader<::kthread_event>* raw_kthread,
     hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread);
+
+/**
+ * @brief 构造 workqueue 语义线。
+ * @param raw_workqueue workqueue 原始事件通道读端；未接线传 nullptr
+ * @param out_workqueue workqueue 语义事件通道写端；未接线传 nullptr
+ * @return 一条 workqueue 语义线
+ * @note 两端须同时为空或同时非空；通道须比返回的线活得更久。
+ */
+std::unique_ptr<hng::SemanticLine> make_workqueue_semantic_line(
+    hng::EventChannelReader<::workqueue_event>* raw_workqueue,
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue);
 
 }  // namespace hng
 

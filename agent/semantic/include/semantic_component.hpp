@@ -15,6 +15,7 @@
 
 struct kthread_event;
 struct syscall_event;
+struct workqueue_event;
 
 namespace hng {
 
@@ -25,6 +26,7 @@ class EventChannelWriter;
 
 struct kthread_semantic_data;
 struct syscall_semantic_data;
+struct workqueue_semantic_data;
 
 class SemanticLine;  // 定义在 src/semantic_line.hpp，不对外暴露
 
@@ -64,6 +66,16 @@ void add_kthread_line(
     SemanticOptions& options,
     hng::EventChannelReader<::kthread_event>* raw_kthread,
     hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread);
+
+/// @brief 向选项追加一条 workqueue 语义线
+/// @param options 目标选项
+/// @param raw_workqueue workqueue 原始事件通道读端；未接线传 nullptr
+/// @param out_workqueue workqueue 语义事件通道写端；未接线传 nullptr
+/// @note 两端须同时为空或同时非空；通道须比语义组件活得更久
+void add_workqueue_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::workqueue_event>* raw_workqueue,
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue);
 
 /**
  * @brief 语义聚合组件。

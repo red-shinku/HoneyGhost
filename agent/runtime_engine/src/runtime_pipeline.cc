@@ -122,6 +122,16 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
     out.decision = decision;
 }
 
+std::size_t RuntimePipeline::take_round(hng::workqueue_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_workqueue(std::move(src), out[0]);
+    return 1;
+}
+
 std::size_t RuntimePipeline::take_round(hng::kthread_semantic_data src,
                                         RuntimeDraft* out, std::size_t capacity)
 {
@@ -188,6 +198,23 @@ void RuntimePipeline::handle_kthread(hng::kthread_semantic_data src,
     const hng::Process initiator = src.head.corr.initiator;
     if (initiator_known(initiator)) {
         origin = attribution_.of(initiator, initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_workqueue(hng::workqueue_semantic_data src,
+                                       RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
     }
 
     out.event    = RuntimePackaging::pack(std::move(src), subject, origin);

@@ -9,6 +9,7 @@
 
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
+#include "kernel/include/corr_allocator.h"
 #include "kernel/kthread.skel.h"
 
 #include <linux/bpf.h>
@@ -74,8 +75,15 @@ struct KthreadProbeLoader::Impl {
         BpfMapView reserve =
             detail::skeleton_map_view(object, "reserve_failures");
         detail::require_map_spec(reserve, counter_spec, "reserve_failures");
+        const BpfMapSpec corr_config_spec{BPF_MAP_TYPE_ARRAY,
+                                          sizeof(std::uint32_t),
+                                          sizeof(struct hng_corr_config), 1};
+        BpfMapView config = detail::skeleton_map_view(object, "hng_corr_config");
+        detail::require_map_spec(config, corr_config_spec, "hng_corr_config");
+        BpfMapView sequence = detail::skeleton_map_view(object, "hng_corr_seq");
+        detail::require_map_spec(sequence, counter_spec, "hng_corr_seq");
 
-        maps = KthreadProbeMaps(events, reserve);
+        maps = KthreadProbeMaps(events, reserve, config);
         return true;
     }
 

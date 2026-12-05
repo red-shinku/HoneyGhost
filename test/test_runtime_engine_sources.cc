@@ -148,6 +148,15 @@ class Sink final : public RuntimeDecisionSink {
             }
             kthread_calls.fetch_add(1);
         }
+        else if (std::holds_alternative<hng::workqueue_semantic_data>(
+                     event.data)) {
+            const hng::workqueue_semantic_data& workqueue =
+                std::get<hng::workqueue_semantic_data>(event.data);
+            if (workqueue.head.pid != event.runtimeInfo.process.pid) {
+                bad_variant.fetch_add(1);
+            }
+            workqueue_calls.fetch_add(1);
+        }
         else {
             bad_variant.fetch_add(1);
         }
@@ -157,6 +166,7 @@ class Sink final : public RuntimeDecisionSink {
     std::atomic<int> calls{0};
     std::atomic<int> bad_variant{0};
     std::atomic<int> kthread_calls{0};
+    std::atomic<int> workqueue_calls{0};
 };
 
 void run_two_sources()
@@ -265,6 +275,55 @@ void run_kthread_source()
     REQUIRE(stats.syscall_dropped == 0);
 }
 
+hng::workqueue_semantic_data make_workqueue(std::uint32_t pid)
+{
+    hng::workqueue_semantic_data event;
+    event.head.pid            = pid;
+    event.head.pid_start_time = pid * 10ull;
+    event.head.type           = hng::EventType::WORKQUEUE_EVENT;
+    event.head.subtype        = hng::Subtype::ENQUEUE;
+    event.head.task_kind      = hng::TaskKind::USER;
+    event.head.tid            = pid;
+    event.head.corr.id        = 0x1234;
+    event.head.corr.kind      = hng::CorrKind::WORK_ITEM;
+    event.head.corr.matchType = hng::CorrMatchType::PTR;
+    event.data.emplace<hng::workqueue_enqueue_semantic_data>();
+    return event;
+}
+
+/// @brief 真实 workqueue 源与测试源混跑：轮转、载荷变体与源名归集
+void run_workqueue_source()
+{
+    hng::EventChannel<hng::workqueue_semantic_data> channel(32);
+
+    CountingSource::Order order_other;
+    auto owned_other =
+        std::make_unique<CountingSource>("syscall", 2, 1000, order_other);
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_other));
+    hng::add_workqueue_source(options, &channel.reader(), nullptr, nullptr,
+                              nullptr, nullptr, nullptr, nullptr);
+
+    RuntimeEngine engine(std::move(options));
+    Sink sink;
+    engine.add_system_sink(&sink);
+
+    channel.writer().push(make_workqueue(4001));
+    channel.writer().push(make_workqueue(4002));
+
+    std::thread thread([&engine] { engine.run(); });
+    REQUIRE(wait_until([&sink] { return sink.calls.load() == 4; }));
+    engine.stop();
+    thread.join();
+
+    REQUIRE(sink.workqueue_calls.load() == 2);
+    REQUIRE(sink.bad_variant.load() == 0);
+    REQUIRE(engine.stats().source_drops.size() == 2);
+    REQUIRE(engine.stats().source_drops[1].line == "workqueue");
+    REQUIRE(engine.stats().source_drops[1].dropped == 0);
+}
+
 /// @brief 逐源丢包表按源名归集，legacy syscall_dropped 只取 syscall 源
 void run_source_drops()
 {
@@ -306,6 +365,7 @@ int main()
     try {
         run_two_sources();
         run_kthread_source();
+        run_workqueue_source();
         run_source_drops();
         std::printf("PASS: runtime engine sources, %d checks\n", checks);
         return 0;

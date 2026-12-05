@@ -515,6 +515,121 @@ void run_kthread_payload_mapping()
     CHECK(packed.creator_comm() == "systemd", "创建者进程名应被搬运");
 }
 
+hng::workqueue_semantic_data& workqueue_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::workqueue_semantic_data>(event.data);
+}
+
+hng::RuntimeEvent make_workqueue()
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.etype          = hng::EventType::WORKQUEUE_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::ENQUEUE;
+    event.runtimeInfo.roleID         = 0;
+    event.runtimeInfo.contextID      = 0;
+    event.runtimeInfo.corr.id        = kCorrID;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::WORK_ITEM;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::PTR;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    event.runtimeInfo.originRoleID    = kOriginRoleID;
+    event.runtimeInfo.originContextID = kOriginContextID;
+
+    hng::workqueue_semantic_data& src =
+        event.data.emplace<hng::workqueue_semantic_data>();
+    src.head.pid             = kPid;
+    src.head.pid_start_time  = kPidStart;
+    src.head.ppid            = kPpid;
+    src.head.ppid_start_time = kPpidStart;
+    src.head.type            = hng::EventType::WORKQUEUE_EVENT;
+    src.head.subtype         = hng::Subtype::ENQUEUE;
+    src.head.uid             = kUid;
+    src.head.euid            = kEuid;
+    src.head.ret             = kRet;
+    src.head.comm            = kComm;
+    src.head.mnt_ns          = kMntNS;
+    return event;
+}
+
+using WqDataCase = hng::clisv::workqueue_event_data::WqDataCase;
+
+void run_workqueue_payload_mapping()
+{
+    struct Case {
+        hng::Subtype subtype;
+        std::function<void(hng::workqueue_semantic_data&)> fill;
+        WqDataCase expected;
+        std::function<std::uint64_t(const hng::clisv::workqueue_event_data&)>
+            read;
+    };
+    const std::vector<Case> table{
+        {hng::Subtype::ENQUEUE,
+         [](hng::workqueue_semantic_data& s) {
+             auto& d = s.data.emplace<hng::workqueue_enqueue_semantic_data>();
+             d.set_wq_name("kblockd");
+             d.set_func_id(0x1234);
+         },
+         hng::clisv::workqueue_event_data::kEnqueueData,
+         [](const hng::clisv::workqueue_event_data& d) {
+             return d.enqueue_data().func_id();
+         }},
+        {hng::Subtype::EXEC_START,
+         [](hng::workqueue_semantic_data& s) {
+             auto& d = s.data.emplace<hng::workqueue_exec_start_semantic_data>();
+             d.set_wq_name("kblockd");
+             d.set_func_id(0x2345);
+         },
+         hng::clisv::workqueue_event_data::kExecStartData,
+         [](const hng::clisv::workqueue_event_data& d) {
+             return d.exec_start_data().func_id();
+         }},
+        {hng::Subtype::EXEC_END,
+         [](hng::workqueue_semantic_data& s) {
+             auto& d = s.data.emplace<hng::workqueue_exec_end_semantic_data>();
+             d.set_func_id(0x3456);
+             d.set_duration_ns(77);
+         },
+         hng::clisv::workqueue_event_data::kExecEndData,
+         [](const hng::clisv::workqueue_event_data& d) {
+             return d.exec_end_data().func_id();
+         }},
+    };
+
+    for (const Case& c : table) {
+        hng::RuntimeEvent event          = make_workqueue();
+        workqueue_of(event).head.subtype = c.subtype;
+        event.runtimeInfo.subtype        = c.subtype;
+        c.fill(workqueue_of(event));
+
+        hng::clisv::eventrecord msg;
+        hng::cli::ToProto(event, msg);
+        CHECK(msg.event_case() == hng::clisv::eventrecord::kWorkqueueEv,
+              "workqueue 事件应走 workqueue_ev");
+        CHECK(msg.workqueue_ev().wq_data_case() == c.expected,
+              "变体备选应落到对应的 workqueue oneof 成员");
+        CHECK(c.read(msg.workqueue_ev()) != 0, "载荷字段不应丢");
+    }
+
+    hng::RuntimeEvent event = make_workqueue();
+    auto& data =
+        std::get<hng::workqueue_enqueue_semantic_data>(workqueue_of(event).data);
+    data.set_wq_name("xfs-buf/nvme0n1");
+    data.set_func_id(0x2b1c9d4e77a3ULL);
+    data.set_req_cpu(3);
+    data.set_cpu(4);
+    data.set_flags(6);
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+    const hng::workqueue_enqueue_data& packed = msg.workqueue_ev().enqueue_data();
+    CHECK(packed.wq_name() == "xfs-buf/nvme0n1", "队列名应被搬运");
+    CHECK(packed.func_id() == 0x2b1c9d4e77a3ULL, "func_id 应被搬运");
+    CHECK(packed.req_cpu() == 3, "请求 CPU 应被搬运");
+    CHECK(packed.cpu() == 4, "实际 CPU 应被搬运");
+    CHECK(packed.flags() == 6, "来源标志应被搬运");
+}
+
 void run_event_type_round_trip()
 {
     const hng::EventType type = hng::EventType::SYSCALL_EVENT;
@@ -541,6 +656,7 @@ int main()
     run_subtype_mapping();
     run_kthread_head_fields();
     run_kthread_payload_mapping();
+    run_workqueue_payload_mapping();
     run_event_type_round_trip();
 
     if (g_fail) {

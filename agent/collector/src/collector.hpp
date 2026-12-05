@@ -7,12 +7,14 @@
 
 #include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
 #include "agent/event_data/include/event_type.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 #include "kernel/include/kthread_event.h"
 #include "kernel/include/syscall_event.h"
+#include "kernel/include/workqueue_event.h"
 
 #include <atomic>
 #include <cstddef>
@@ -24,6 +26,7 @@
 namespace hng::detail {
 struct KthreadCollectorState;
 struct SyscallCollectorState;
+struct WorkqueueCollectorState;
 
 /**
  * @brief 按 (type, subtype) 给出 ringbuf 记录的精确长度。
@@ -35,6 +38,19 @@ struct SyscallCollectorState;
  */
 constexpr std::size_t RecordSize(hng::EventType type, uint32_t subtype) noexcept
 {
+    if (type == hng::EventType::WORKQUEUE_EVENT) {
+        switch (subtype) {
+            case WORKQUEUE_ENQUEUE:
+            case WORKQUEUE_EXECUTE_START:
+                return sizeof(struct workqueue_event_head) +
+                       sizeof(struct workqueue_lifecycle_event);
+            case WORKQUEUE_EXECUTE_END:
+                return sizeof(struct workqueue_event_head) +
+                       sizeof(struct workqueue_execute_end_event);
+            default:
+                return 0;
+        }
+    }
     if (type == hng::EventType::KTHREAD_EVENT) {
         switch (subtype) {
             case KTHREAD_BIRTH:
@@ -128,6 +144,26 @@ static_assert(offsetof(syscall_event, kernel_event) ==
               sizeof(struct syscall_event_head));
 static_assert(offsetof(syscall_event, signal_event) ==
               sizeof(struct syscall_event_head));
+
+// workqueue ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct workqueue_event_head) == 112,
+              "workqueue_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct workqueue_event_head, corr) == 80,
+              "workqueue_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct workqueue_event_head, subtype) == 104,
+              "workqueue_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct workqueue_lifecycle_event) == 56,
+              "workqueue lifecycle payload size change alters record length");
+static_assert(sizeof(struct workqueue_execute_end_event) == 24,
+              "workqueue execute_end payload size change alters record length");
+static_assert(sizeof(struct workqueue_event) == 168,
+              "user channel element must hold the largest workqueue payload");
+static_assert(offsetof(workqueue_event, enqueue_event) ==
+              sizeof(struct workqueue_event_head));
+static_assert(offsetof(workqueue_event, execute_start_event) ==
+              sizeof(struct workqueue_event_head));
+static_assert(offsetof(workqueue_event, execute_end_event) ==
+              sizeof(struct workqueue_event_head));
 
 // kthread ringbuf 记录与通道元素尺寸同样锁定在编译期。
 static_assert(sizeof(struct kthread_event_head) == 112,
@@ -372,6 +408,34 @@ class KthreadEventCollector : public CollectorType {
     hng::EventChannelWriter<kthread_event>& kthread_sink;
     hng::KthreadProbeMaps maps_;
     std::unique_ptr<hng::detail::KthreadCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief workqueue 事件采集线；借用的通道写端必须比采集器活得更久。 */
+class WorkqueueEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与 workqueue map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit WorkqueueEventCollector(
+        hng::EventChannelWriter<workqueue_event>& sink,
+        hng::WorkqueueProbeMaps maps);
+    ~WorkqueueEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<workqueue_event>& workqueue_sink;
+    hng::WorkqueueProbeMaps maps_;
+    std::unique_ptr<hng::detail::WorkqueueCollectorState> state_;
     static int handle_rb_event(void* ctx, const void* data,
                                std::size_t data_sz) noexcept;
 };

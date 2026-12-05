@@ -4,6 +4,7 @@ package hng.clisv;
 
 import "syscall_event.proto";
 import "kthread_event.proto";
+import "workqueue_event.proto";
 
 message role
 {
@@ -448,6 +449,17 @@ message kthread_event_data
     }
 }
 
+// workqueue 事件载荷；三个 SUBTYPE 互斥，消息定义在 workqueue_event.proto
+message workqueue_event_data
+{
+    oneof wq_data
+    {
+        hng.workqueue_enqueue_data enqueue_data       = 1;
+        hng.workqueue_exec_start_data exec_start_data = 2;
+        hng.workqueue_exec_end_data exec_end_data     = 3;
+    }
+}
+
 // CLI订阅流事件的头
 message eventhead
 {
@@ -511,6 +523,7 @@ message eventrecord
     {
         syscall_event_data syscall_ev = 2;
         kthread_event_data kthread_ev = 4;
+        workqueue_event_data workqueue_ev = 5;
     }
     reserved 3;
     reserved "file_ev";

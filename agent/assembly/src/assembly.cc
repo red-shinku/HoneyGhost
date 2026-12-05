@@ -18,9 +18,12 @@
 #include "agent/assembly/src/component_threads.hpp"
 #include "agent/bpf_loader/include/bpf_environment.hpp"
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
+#include "agent/bpf_loader/include/bpf_map_writer.hpp"
 #include "agent/bpf_loader/include/bpf_program_group.hpp"
+#include "agent/bpf_loader/include/correlation_epoch.hpp"
 #include "agent/bpf_loader/include/kthread_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 #include "agent/assembly/src/proc_snapshot.hpp"
 #include "agent/collector/include/collector_component.hpp"
 #include "agent/collector/include/collector_factory.hpp"
@@ -32,6 +35,7 @@
 #include "agent/control_plane/include/process_component.hpp"
 #include "agent/control_plane/include/role_component.hpp"
 #include "agent/event_data/include/kthread_event.hpp"
+#include "agent/event_data/include/workqueue_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/role_discovery/include/role_discovery_component.hpp"
 #include "agent/role_discovery/include/role_discovery_factory.hpp"
@@ -47,22 +51,67 @@
 #include "agent/util/include/log.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 #include "kernel/include/syscall_event.h"
+#include "kernel/include/workqueue_event.h"
+
+#include <algorithm>
+#include <linux/bpf.h>
 
 #include <atomic>
+#include <cstring>
 #include <cstddef>
 #include <exception>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
 namespace hng {
 
+namespace {
+
+/// @brief 默认关注的 workqueue 队列名前缀
+constexpr const char* kDefaultWorkqueueNames[] = {
+    "kblockd",        "writeback", "jbd2",     "xfs-", "ext4-",
+    "btrfs-",         "nvme-",     "dm-",      "md",   "cryptd",
+    "usermodehelper", "netns",     "cfg80211",
+};
+
+/**
+ * @brief 写入 workqueue 队列名前缀白名单。
+ * @param maps 已 prepare 的 workqueue map 视图。
+ * @throws std::system_error map ABI 不符或写入失败。
+ */
+void seed_workqueue_watches(const hng::WorkqueueProbeMaps& maps)
+{
+    const hng::BpfMapSpec expected{BPF_MAP_TYPE_LPM_TRIE,
+                                   sizeof(struct hng_wq_name_key),
+                                   sizeof(std::uint32_t), 256};
+    auto writer = hng::BpfMapWriter::create(maps.name_watch_map(), expected);
+    for (const char* name : kDefaultWorkqueueNames) {
+        struct hng_wq_name_key key{};
+        const std::size_t length =
+            std::min<std::size_t>(std::strlen(name), sizeof(key.data) - 1);
+        if (length == 0) {
+            continue;
+        }
+        key.prefixlen = static_cast<__u32>(length * 8);
+        std::memcpy(key.data, name, length);
+        const std::uint32_t value   = 1;
+        const std::error_code error = writer->update(&key, &value);
+        if (error) {
+            throw std::system_error(error, "write hng_wq_name_watch");
+        }
+    }
+}
+
+}  // namespace
+
 struct Assembly::Impl final : public PipelineStatsService {
     /**
-     * @brief 保存选项并按容量创建两条事件通道
+     * @brief 保存选项并按容量创建各采集线事件通道
      * @param opts 通道容量与启动参数
      * @throws std::system_error 通道唤醒 fd 创建失败
      */
@@ -71,7 +120,9 @@ struct Assembly::Impl final : public PipelineStatsService {
           raw_syscall_ch(options.raw_queue_capacity),
           semantic_syscall_ch(options.semantic_queue_capacity),
           raw_kthread_ch(options.raw_queue_capacity),
-          semantic_kthread_ch(options.semantic_queue_capacity)
+          semantic_kthread_ch(options.semantic_queue_capacity),
+          raw_workqueue_ch(options.raw_queue_capacity),
+          semantic_workqueue_ch(options.semantic_queue_capacity)
     {
     }
 
@@ -125,6 +176,8 @@ struct Assembly::Impl final : public PipelineStatsService {
     hng::EventChannel<hng::syscall_semantic_data> semantic_syscall_ch;
     hng::EventChannel<::kthread_event> raw_kthread_ch;
     hng::EventChannel<hng::kthread_semantic_data> semantic_kthread_ch;
+    hng::EventChannel<::workqueue_event> raw_workqueue_ch;
+    hng::EventChannel<hng::workqueue_semantic_data> semantic_workqueue_ch;
     ::ContextMaintainer maintainer;
     /// @brief 控制面三个组件的聚合句柄
     std::unique_ptr<hng::ControlPlane> control_plane;
@@ -133,6 +186,8 @@ struct Assembly::Impl final : public PipelineStatsService {
     std::unique_ptr<hng::SyscallProbeLoader> syscall_loader;
     /// @brief 内核线程 BPF 程序加载器；collect 为 false 时为空
     std::unique_ptr<hng::KthreadProbeLoader> kthread_loader;
+    /// @brief workqueue BPF 程序加载器；collect 为 false 时为空
+    std::unique_ptr<hng::WorkqueueProbeLoader> workqueue_loader;
     /// @brief 非拥有登记 BPF 程序加载器，统一驱动生命周期
     hng::BpfProgramGroup bpf_programs;
     /// @brief 采集组件；collect 为 false 时为空
@@ -185,18 +240,22 @@ void Assembly::Impl::build_pipeline()
 {
 #ifdef HNG_HAVE_COLLECTOR
     if (options.collect) {
-        syscall_loader = BpfLoaderFactory::create_syscall_probe();
-        kthread_loader = BpfLoaderFactory::create_kthread_probe();
+        syscall_loader   = BpfLoaderFactory::create_syscall_probe();
+        kthread_loader   = BpfLoaderFactory::create_kthread_probe();
+        workqueue_loader = BpfLoaderFactory::create_workqueue_probe();
         bpf_programs.add(*syscall_loader);
         bpf_programs.add(*kthread_loader);
+        bpf_programs.add(*workqueue_loader);
         if (!bpf_programs.prepare_all()) {
             throw std::runtime_error("fail to prepare BPF programs");
         }
         hng::CollectorOptions collector_options;
-        collector_options.syscall_sink = &raw_syscall_ch.writer();
-        collector_options.syscall_maps = syscall_loader->maps();
-        collector_options.kthread_sink = &raw_kthread_ch.writer();
-        collector_options.kthread_maps = kthread_loader->maps();
+        collector_options.syscall_sink   = &raw_syscall_ch.writer();
+        collector_options.syscall_maps   = syscall_loader->maps();
+        collector_options.kthread_sink   = &raw_kthread_ch.writer();
+        collector_options.kthread_maps   = kthread_loader->maps();
+        collector_options.workqueue_sink = &raw_workqueue_ch.writer();
+        collector_options.workqueue_maps = workqueue_loader->maps();
         collector = CollectorFactory::create(std::move(collector_options));
         if (!collector->prepare()) {
             throw std::runtime_error("fail to prepare collector");
@@ -206,6 +265,8 @@ void Assembly::Impl::build_pipeline()
                               &semantic_syscall_ch.writer());
         hng::add_kthread_line(semantic_options, &raw_kthread_ch.reader(),
                               &semantic_kthread_ch.writer());
+        hng::add_workqueue_line(semantic_options, &raw_workqueue_ch.reader(),
+                                &semantic_workqueue_ch.writer());
         semantic = SemanticFactory::create(std::move(semantic_options));
     }
 #endif
@@ -227,6 +288,14 @@ void Assembly::Impl::build_pipeline()
                             &control_plane->role().lookup_service(),
                             &control_plane->registrar(),
                             &control_plane->lookup());
+    hng::add_workqueue_source(
+        engine_options, &semantic_workqueue_ch.reader(), &maintainer,
+        &control_plane->process().join_service(),
+        &control_plane->process().update_service(),
+        &control_plane->process().lookup_service(),
+        &control_plane->role().join_service(),
+        &control_plane->role().lookup_service(), &control_plane->registrar(),
+        &control_plane->lookup());
     engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
@@ -279,7 +348,8 @@ void Assembly::Impl::build_filter()
         ropt.ignore = &control_plane->role().ignore_service();
         ropt.policy = RoleFilterPolicy(options.role_filter_config);
         ropt.map    = make_bpf_process_filter_map(
-            {syscall_loader->maps().role_filter_map()});
+            {syscall_loader->maps().role_filter_map(),
+                workqueue_loader->maps().role_filter_map()});
         ropt.filter_options = options.role_filter_options;
         role_filter         = RoleFilterFactory::create(std::move(ropt));
         control_plane->role().add_lifecycle_sink(&role_filter->lifecycle_sink());
@@ -349,6 +419,19 @@ InitReport Assembly::Impl::initialize()
                 HNG_LOG_ERROR(
                     "cannot add agent process to ignore list; refusing to "
                     "attach");
+                return false;
+            }
+            try {
+                const std::uint64_t epoch = hng::make_correlation_epoch();
+                hng::seed_correlation_epoch(
+                    kthread_loader->maps().corr_config_map(), epoch);
+                hng::seed_correlation_epoch(
+                    workqueue_loader->maps().corr_config_map(), epoch);
+                seed_workqueue_watches(workqueue_loader->maps());
+            }
+            catch (const std::exception& error) {
+                HNG_LOG_ERROR("cannot seed workqueue correlation config: {}",
+                              error.what());
                 return false;
             }
             return bpf_programs.attach_all() && collector->mark_ready();

@@ -8,6 +8,7 @@
 
 #include "agent/bpf_loader/include/kthread_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -58,6 +59,14 @@ class BpfLoaderFactory {
      * @return 尚未准备的 loader
      */
     static std::unique_ptr<KthreadProbeLoader> create_kthread_probe(
+        BpfLoaderPaths paths = {});
+
+    /**
+     * @brief 构造 workqueue 采集骨架的加载器
+     * @param paths tracefs 与 kallsyms 路径
+     * @return 尚未准备的 loader
+     */
+    static std::unique_ptr<WorkqueueProbeLoader> create_workqueue_probe(
         BpfLoaderPaths paths = {});
 
     BpfLoaderFactory() = delete;

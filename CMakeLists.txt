@@ -53,6 +53,7 @@ target_include_directories(hng_event_data PUBLIC
 target_link_libraries(hng_event_data PUBLIC protobuf::libprotobuf)
 protobuf_generate(TARGET hng_event_data LANGUAGE cpp
     PROTOS proto/syscall_event.proto proto/kthread_event.proto
+           proto/workqueue_event.proto
     IMPORT_DIRS ${HNG_SOURCE_DIR}/proto
     PROTOC_OUT_DIR ${PROTO_GEN_DIR}
 )
@@ -129,7 +130,9 @@ add_library(hng_semantic STATIC
     agent/semantic/src/semantic.cc
     agent/semantic/src/semantic_component.cc
     agent/semantic/src/semantic_kthread.cc
+    agent/semantic/src/function_symbolizer.cc
     agent/semantic/src/semantic_syscall.cc
+    agent/semantic/src/semantic_workqueue.cc
 )
 target_include_directories(hng_semantic PUBLIC
     ${HNG_SOURCE_DIR}
@@ -387,6 +390,7 @@ add_library(hng_runtime_engine STATIC
     agent/runtime_engine/src/runtime_packaging.cc
     agent/runtime_engine/src/runtime_pipeline.cc
     agent/runtime_engine/src/syscall_semantic_source.cc
+    agent/runtime_engine/src/workqueue_semantic_source.cc
 )
 target_include_directories(hng_runtime_engine PUBLIC
     ${HNG_SOURCE_DIR}

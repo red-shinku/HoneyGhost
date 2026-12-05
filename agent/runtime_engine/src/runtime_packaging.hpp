@@ -27,6 +27,14 @@ class RuntimePackaging {
                                   const AttributionSnapshot& subject,
                                   const AttributionSnapshot& origin);
 
+    /// @brief workqueue 语义事件 → RuntimeEvent
+    /// @param src 语义事件；右值搬入产物
+    /// @param subject 主体归属快照
+    /// @param origin 发起者归属快照
+    static hng::RuntimeEvent pack(hng::workqueue_semantic_data src,
+                                  const AttributionSnapshot& subject,
+                                  const AttributionSnapshot& origin);
+
     /// @brief 内核线程语义事件 → RuntimeEvent
     /// @param src 语义事件；右值搬入产物
     /// @param subject 主体归属快照；内核线程恒为空快照（0/0、exe 为空）

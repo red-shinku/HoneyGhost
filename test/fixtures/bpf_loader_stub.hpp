@@ -70,6 +70,67 @@ inline hng_test_map_spec hng_test_kthread_spawn_map_spec()
     return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t), 16, 1024};
 }
 
+inline hng_test_map_spec hng_test_corr_config_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_ARRAY, sizeof(std::uint32_t), 8, 1};
+}
+
+inline hng_test_map_spec hng_test_corr_seq_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_PERCPU_ARRAY, sizeof(std::uint32_t),
+                             sizeof(std::uint64_t), 1};
+}
+
+inline hng_test_map_spec hng_test_workqueue_events_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_RINGBUF, 0, 0, 256 * 1024};
+}
+
+inline hng_test_map_spec hng_test_workqueue_counters_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_PERCPU_ARRAY, sizeof(std::uint32_t),
+                             sizeof(std::uint64_t), 16};
+}
+
+inline hng_test_map_spec hng_test_wq_name_watch_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_LPM_TRIE, 36, sizeof(std::uint32_t),
+                             256};
+}
+
+inline hng_test_map_spec hng_test_wq_func_watch_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t),
+                             sizeof(std::uint32_t), 8192};
+}
+
+inline hng_test_map_spec hng_test_wq_page_watch_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t),
+                             sizeof(std::uint32_t), 8192};
+}
+
+inline hng_test_map_spec hng_test_wq_pending_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 112, 8192};
+}
+
+inline hng_test_map_spec hng_test_wq_timer_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 72, 4096};
+}
+
+inline hng_test_map_spec hng_test_wq_running_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t), 104, 1024};
+}
+
+inline hng_test_map_spec hng_test_corr_task_stack_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_TASK_STORAGE, sizeof(std::uint32_t),
+                             104, 0};
+}
+
 struct bpf_map {
     int fd;
 };
@@ -431,6 +492,14 @@ inline const std::vector<std::string>& hng_test_program_sections(
         "tracepoint/task/task_rename",
     };
     if (skeleton == "kthread_collector") return kthread;
+    static const std::vector<std::string> workqueue = {
+        "kprobe/queue_delayed_work_on",
+        "kprobe/mod_delayed_work_on",
+        "tracepoint/workqueue/workqueue_queue_work",
+        "tracepoint/workqueue/workqueue_execute_start",
+        "tracepoint/workqueue/workqueue_execute_end",
+    };
+    if (skeleton == "workqueue_collector") return workqueue;
     static const std::vector<std::string> empty;
     return empty;
 }
@@ -548,16 +617,21 @@ struct kthread_collector {
     bpf_map reserve_failures_storage{
         hng_test_kthread_reserve_fd_override.value_or(hng_test_next_fd++)};
     bpf_map hng_kthread_spawn_storage{hng_test_next_fd++};
+    bpf_map corr_config_storage{hng_test_next_fd++};
+    bpf_map corr_seq_storage{hng_test_next_fd++};
     struct {
         bpf_map* kthread_events;
         bpf_map* reserve_failures;
         bpf_map* hng_kthread_spawn;
+        bpf_map* hng_corr_config;
+        bpf_map* hng_corr_seq;
     } maps;
     bpf_object* obj = nullptr;
 
     kthread_collector()
         : maps{&kthread_events_storage, &reserve_failures_storage,
-               &hng_kthread_spawn_storage}
+               &hng_kthread_spawn_storage, &corr_config_storage,
+               &corr_seq_storage}
     {
         hng_test_last_kthread_events_fd           = kthread_events_storage.fd;
         hng_test_last_kthread_reserve_failures_fd = reserve_failures_storage.fd;
@@ -570,10 +644,15 @@ struct kthread_collector {
                                   hng_test_counter_map_spec()));
         hng_test_register_map(hng_kthread_spawn_storage.fd,
                               hng_test_kthread_spawn_map_spec());
+        hng_test_register_map(corr_config_storage.fd,
+                              hng_test_corr_config_map_spec());
+        hng_test_register_map(corr_seq_storage.fd, hng_test_corr_seq_map_spec());
         obj = new bpf_object{hng_test_make_programs("kthread_collector"), {}};
         obj->maps            = {{"kthread_events", &kthread_events_storage},
                                 {"reserve_failures", &reserve_failures_storage},
-                                {"hng_kthread_spawn", &hng_kthread_spawn_storage}};
+                                {"hng_kthread_spawn", &hng_kthread_spawn_storage},
+                                {"hng_corr_config", &corr_config_storage},
+                                {"hng_corr_seq", &corr_seq_storage}};
         hng_test_last_object = obj;
     }
 };
@@ -617,6 +696,8 @@ inline void kthread_collector__destroy(kthread_collector* skeleton)
     hng_test_unregister_map(skeleton->maps.kthread_events->fd);
     hng_test_unregister_map(skeleton->maps.reserve_failures->fd);
     hng_test_unregister_map(skeleton->maps.hng_kthread_spawn->fd);
+    hng_test_unregister_map(skeleton->maps.hng_corr_config->fd);
+    hng_test_unregister_map(skeleton->maps.hng_corr_seq->fd);
     delete skeleton->obj;
     --hng_test_live_skeletons;
     delete skeleton;
@@ -632,4 +713,156 @@ inline kthread_collector* kthread_collector__open_and_load()
     }
     return skeleton;
 }
+
+struct workqueue_collector {
+    bpf_map workqueue_events_storage{hng_test_next_fd++};
+    bpf_map reserve_failures_storage{hng_test_next_fd++};
+    bpf_map role_filter_storage{hng_test_next_fd++};
+    bpf_map corr_config_storage{hng_test_next_fd++};
+    bpf_map corr_seq_storage{hng_test_next_fd++};
+    bpf_map counters_storage{hng_test_next_fd++};
+    bpf_map name_watch_storage{hng_test_next_fd++};
+    bpf_map func_watch_storage{hng_test_next_fd++};
+    bpf_map page_watch_storage{hng_test_next_fd++};
+    bpf_map pending_storage{hng_test_next_fd++};
+    bpf_map timer_storage{hng_test_next_fd++};
+    bpf_map running_storage{hng_test_next_fd++};
+    bpf_map task_stack_storage{hng_test_next_fd++};
+    struct {
+        bpf_map* workqueue_events;
+        bpf_map* reserve_failures;
+        bpf_map* hng_role_filter;
+        bpf_map* hng_corr_config;
+        bpf_map* hng_corr_seq;
+        bpf_map* hng_wq_counters;
+        bpf_map* hng_wq_name_watch;
+        bpf_map* hng_wq_func_watch;
+        bpf_map* hng_wq_page_watch;
+        bpf_map* hng_wq_pending;
+        bpf_map* hng_wq_timer;
+        bpf_map* hng_wq_running;
+        bpf_map* hng_corr_task_stack;
+    } maps;
+    bpf_object* obj = nullptr;
+
+    workqueue_collector()
+        : maps{&workqueue_events_storage,
+               &reserve_failures_storage,
+               &role_filter_storage,
+               &corr_config_storage,
+               &corr_seq_storage,
+               &counters_storage,
+               &name_watch_storage,
+               &func_watch_storage,
+               &page_watch_storage,
+               &pending_storage,
+               &timer_storage,
+               &running_storage,
+               &task_stack_storage}
+    {
+        hng_test_register_map(workqueue_events_storage.fd,
+                              hng_test_workqueue_events_map_spec());
+        hng_test_register_map(reserve_failures_storage.fd,
+                              hng_test_counter_map_spec());
+        hng_test_register_map(role_filter_storage.fd,
+                              hng_test_role_filter_map_spec());
+        hng_test_register_map(corr_config_storage.fd,
+                              hng_test_corr_config_map_spec());
+        hng_test_register_map(corr_seq_storage.fd, hng_test_corr_seq_map_spec());
+        hng_test_register_map(counters_storage.fd,
+                              hng_test_workqueue_counters_map_spec());
+        hng_test_register_map(name_watch_storage.fd,
+                              hng_test_wq_name_watch_map_spec());
+        hng_test_register_map(func_watch_storage.fd,
+                              hng_test_wq_func_watch_map_spec());
+        hng_test_register_map(page_watch_storage.fd,
+                              hng_test_wq_page_watch_map_spec());
+        hng_test_register_map(pending_storage.fd, hng_test_wq_pending_map_spec());
+        hng_test_register_map(timer_storage.fd, hng_test_wq_timer_map_spec());
+        hng_test_register_map(running_storage.fd, hng_test_wq_running_map_spec());
+        hng_test_register_map(task_stack_storage.fd,
+                              hng_test_corr_task_stack_map_spec());
+        obj = new bpf_object{hng_test_make_programs("workqueue_collector"), {}};
+        obj->maps            = {{"workqueue_events", &workqueue_events_storage},
+                                {"reserve_failures", &reserve_failures_storage},
+                                {"hng_role_filter", &role_filter_storage},
+                                {"hng_corr_config", &corr_config_storage},
+                                {"hng_corr_seq", &corr_seq_storage},
+                                {"hng_wq_counters", &counters_storage},
+                                {"hng_wq_name_watch", &name_watch_storage},
+                                {"hng_wq_func_watch", &func_watch_storage},
+                                {"hng_wq_page_watch", &page_watch_storage},
+                                {"hng_wq_pending", &pending_storage},
+                                {"hng_wq_timer", &timer_storage},
+                                {"hng_wq_running", &running_storage},
+                                {"hng_corr_task_stack", &task_stack_storage}};
+        hng_test_last_object = obj;
+    }
+};
+
+inline workqueue_collector* workqueue_collector__open()
+{
+    ++hng_test_open_calls;
+    if (hng_test_open_failure) return nullptr;
+    auto* result = new workqueue_collector;
+    ++hng_test_live_skeletons;
+    return result;
+}
+
+inline int workqueue_collector__load(workqueue_collector* skeleton)
+{
+    ++hng_test_load_calls;
+    if (!skeleton) return -EINVAL;
+    return hng_test_load_failure ? -EINVAL : 0;
+}
+
+inline int workqueue_collector__attach(workqueue_collector*)
+{
+    ++hng_test_attach_calls;
+    return hng_test_attach_failure ? -EINVAL : 0;
+}
+
+inline void workqueue_collector__detach(workqueue_collector* skeleton)
+{
+    if (!skeleton) return;
+    ++hng_test_detach_calls;
+}
+
+inline void workqueue_collector__destroy(workqueue_collector* skeleton)
+{
+    if (!skeleton) return;
+    for (const auto* buffer : hng_test_rings) {
+        if (buffer->map_fd == skeleton->maps.workqueue_events->fd)
+            hng_test_bad_cleanup_order = true;
+    }
+    if (hng_test_last_object == skeleton->obj) hng_test_last_object = nullptr;
+    hng_test_unregister_map(skeleton->maps.workqueue_events->fd);
+    hng_test_unregister_map(skeleton->maps.reserve_failures->fd);
+    hng_test_unregister_map(skeleton->maps.hng_role_filter->fd);
+    hng_test_unregister_map(skeleton->maps.hng_corr_config->fd);
+    hng_test_unregister_map(skeleton->maps.hng_corr_seq->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_counters->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_name_watch->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_func_watch->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_page_watch->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_pending->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_timer->fd);
+    hng_test_unregister_map(skeleton->maps.hng_wq_running->fd);
+    hng_test_unregister_map(skeleton->maps.hng_corr_task_stack->fd);
+    delete skeleton->obj;
+    --hng_test_live_skeletons;
+    delete skeleton;
+}
+
+inline workqueue_collector* workqueue_collector__open_and_load()
+{
+    workqueue_collector* skeleton = workqueue_collector__open();
+    if (!skeleton) return nullptr;
+    if (workqueue_collector__load(skeleton) != 0) {
+        workqueue_collector__destroy(skeleton);
+        return nullptr;
+    }
+    return skeleton;
+}
+
 #endif

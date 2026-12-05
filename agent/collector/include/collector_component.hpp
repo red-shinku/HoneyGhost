@@ -9,6 +9,7 @@
 
 #include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
@@ -18,6 +19,7 @@
 
 struct kthread_event;
 struct syscall_event;
+struct workqueue_event;
 
 namespace hng {
 
@@ -38,6 +40,10 @@ struct CollectorOptions {
     hng::EventChannelWriter<::kthread_event>* kthread_sink = nullptr;
     /// 内核线程 map 视图；与 kthread_sink 同时有值才构造内核线程线
     std::optional<hng::KthreadProbeMaps> kthread_maps;
+    /// workqueue 原始事件通道写端
+    hng::EventChannelWriter<::workqueue_event>* workqueue_sink = nullptr;
+    /// workqueue map 视图；与 workqueue_sink 同时有值才构造 workqueue 线
+    std::optional<hng::WorkqueueProbeMaps> workqueue_maps;
 };
 
 /**

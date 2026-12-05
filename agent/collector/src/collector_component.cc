@@ -34,6 +34,10 @@ std::vector<std::unique_ptr<::CollectorType>> build_lines(
         lines.push_back(std::make_unique<::KthreadEventCollector>(
             *options.kthread_sink, *options.kthread_maps));
     }
+    if (options.workqueue_sink && options.workqueue_maps) {
+        lines.push_back(std::make_unique<::WorkqueueEventCollector>(
+            *options.workqueue_sink, *options.workqueue_maps));
+    }
     return lines;
 }
 

@@ -30,16 +30,23 @@ class KthreadProbeMaps {
     /// @brief ringbuf 预留失败计数 map
     BpfMapView reserve_failures_map() const noexcept { return reserve_; }
 
+    /// @brief 令牌分配器 epoch 配置 map
+    BpfMapView corr_config_map() const noexcept { return corr_config_; }
+
    private:
     friend class KthreadProbeLoader;
 
-    KthreadProbeMaps(BpfMapView events, BpfMapView reserve) noexcept
-        : events_(std::move(events)), reserve_(std::move(reserve))
+    KthreadProbeMaps(BpfMapView events, BpfMapView reserve,
+                     BpfMapView corr_config) noexcept
+        : events_(std::move(events)),
+          reserve_(std::move(reserve)),
+          corr_config_(std::move(corr_config))
     {
     }
 
     BpfMapView events_;
     BpfMapView reserve_;
+    BpfMapView corr_config_;
 };
 
 }  // namespace hng

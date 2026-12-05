@@ -289,6 +289,8 @@ func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
 		payload, err = convertSyscallPayload(data.SyscallEv)
 	case *clisv.Eventrecord_KthreadEv:
 		payload, err = convertKthreadPayload(data.KthreadEv)
+	case *clisv.Eventrecord_WorkqueueEv:
+		payload, err = convertWorkqueuePayload(data.WorkqueueEv)
 	default:
 		return model.Event{}, fmt.Errorf("ReceiveEvent: unknown event payload")
 	}
@@ -336,6 +338,45 @@ func convertKthreadPayload(in *clisv.KthreadEventData) (model.Payload, error) {
 
 	default:
 		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown kthread payload")
+	}
+}
+
+// convertWorkqueuePayload 把 workqueue 载荷转成 model.Payload；Kind 取 subtype 名。
+func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error) {
+	switch data := in.GetWqData().(type) {
+	case *clisv.WorkqueueEventData_EnqueueData:
+		value := data.EnqueueData
+		return payload(model.SubtypeEnqueue, map[string]any{
+			"wq_name": value.GetWqName(),
+			"func_id": value.GetFuncId(),
+			"func":    value.GetFunc(),
+			"req_cpu": value.GetReqCpu(),
+			"cpu":     value.GetCpu(),
+			"flags":   value.GetFlags(),
+		}), nil
+
+	case *clisv.WorkqueueEventData_ExecStartData:
+		value := data.ExecStartData
+		return payload(model.SubtypeExecStart, map[string]any{
+			"wq_name": value.GetWqName(),
+			"func_id": value.GetFuncId(),
+			"func":    value.GetFunc(),
+			"req_cpu": value.GetReqCpu(),
+			"cpu":     value.GetCpu(),
+			"flags":   value.GetFlags(),
+		}), nil
+
+	case *clisv.WorkqueueEventData_ExecEndData:
+		value := data.ExecEndData
+		return payload(model.SubtypeExecEnd, map[string]any{
+			"func_id":     value.GetFuncId(),
+			"func":        value.GetFunc(),
+			"duration_ns": value.GetDurationNs(),
+			"flags":       value.GetFlags(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown workqueue payload")
 	}
 }
 

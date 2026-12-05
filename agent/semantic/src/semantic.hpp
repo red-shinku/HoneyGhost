@@ -3,6 +3,8 @@
 
 #include "agent/event_data/include/kthread_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
+#include "agent/event_data/include/workqueue_event.hpp"
+#include "agent/semantic/src/function_symbolizer.hpp"
 #include "agent/semantic/src/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
@@ -10,6 +12,7 @@
 #include "agent/util/include/pipeline_stats.hpp"
 #include "kernel/include/kthread_event.h"
 #include "kernel/include/syscall_event.h"
+#include "kernel/include/workqueue_event.h"
 
 #include <atomic>
 #include <cstddef>
@@ -126,6 +129,58 @@ class KthreadSemanticLine final : public hng::SemanticLine {
     Semantic_kthread kthread_tool_;
     hng::EventChannelReader<struct kthread_event>* raw_kthread_;
     hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread_;
+    std::atomic<std::uint64_t> processed_{0};
+};
+
+/**
+ * @brief workqueue 事件语义化工具。
+ * @details 按 hdr.subtype 分派到三种语义载荷；无状态、无队列。
+ */
+class Semantic_workqueue {
+   public:
+    Semantic_workqueue();
+
+    /**
+     * @brief 单条 workqueue 原始事件 → 语义事件（纯转换）。
+     * @param raw workqueue 原始事件
+     * @param[out] out 语义事件；头部按 raw 填充，载荷按 hdr.subtype 构造
+     */
+    void transform_one(const struct workqueue_event& raw,
+                       hng::workqueue_semantic_data& out) const;
+
+   private:
+    /// @brief func_id → symbol 字典
+    hng::FunctionSymbolizer symbolizer_;
+};
+
+/**
+ * @brief workqueue 语义线：原始 workqueue 事件 → workqueue 语义事件。
+ * @details 无队列；drain() 做转换与写输出。
+ * @note 未接线时 drain() 恒为 0；通道须比本对象活得更久。
+ */
+class WorkqueueSemanticLine final : public hng::SemanticLine {
+   public:
+    /**
+     * @brief 绑定 workqueue 原始事件读端与语义事件写端。
+     * @param raw_workqueue workqueue 原始事件通道读端；未接线传 nullptr
+     * @param out_workqueue workqueue 语义事件通道写端；未接线传 nullptr
+     */
+    WorkqueueSemanticLine(
+        hng::EventChannelReader<struct workqueue_event>* raw_workqueue,
+        hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue);
+
+    const char* name() const noexcept override;
+    int epoll_fd() const noexcept override;
+    std::size_t drain(std::size_t budget) override;
+    void close_sink() noexcept override;
+
+    /// @brief 本线的累计计数快照；可从任意线程调用
+    hng::SemanticLineStats stats() const override;
+
+   private:
+    Semantic_workqueue workqueue_tool_;
+    hng::EventChannelReader<struct workqueue_event>* raw_workqueue_;
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue_;
     std::atomic<std::uint64_t> processed_{0};
 };
 

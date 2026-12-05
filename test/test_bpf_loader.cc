@@ -9,6 +9,8 @@
 #include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
 #include "agent/bpf_loader/src/probe_attach.hpp"
 #include "test/fixtures/bpf_loader_stub.hpp"
 
@@ -39,8 +41,9 @@ int checks = 0;
                                      std::to_string(__LINE__));               \
     } while (false)
 
-constexpr const char* kSkeleton        = "syscalls_collector";
-constexpr const char* kKthreadSkeleton = "kthread_collector";
+constexpr const char* kSkeleton          = "syscalls_collector";
+constexpr const char* kKthreadSkeleton   = "kthread_collector";
+constexpr const char* kWorkqueueSkeleton = "workqueue_collector";
 
 template <class Action>
 void require_logic_error(Action action)
@@ -134,7 +137,8 @@ struct TempKallsyms {
         }
         root = pattern;
         file = root / "kallsyms";
-        write({"wake_up_new_task", "kthread_create_on_node"});
+        write({"wake_up_new_task", "kthread_create_on_node",
+               "queue_delayed_work_on", "mod_delayed_work_on"});
     }
 
     ~TempKallsyms()
@@ -172,6 +176,13 @@ void add_kthread_programs(TempTracefs& tracefs)
     }
 }
 
+void add_workqueue_programs(TempTracefs& tracefs)
+{
+    for (const std::string& section :
+         hng_test_program_sections(kWorkqueueSkeleton)) {
+        tracefs.add(section);
+    }
+}
 bpf_program* find_program(const std::string& section)
 {
     REQUIRE(hng_test_last_object != nullptr);
@@ -531,6 +542,50 @@ void verify_kthread_lifecycle()
     REQUIRE(!hng_test_bad_cleanup_order);
 }
 
+void verify_workqueue_lifecycle()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_workqueue_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto programs = static_cast<std::uint64_t>(
+        hng_test_program_sections(kWorkqueueSkeleton).size());
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_workqueue_probe(paths);
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(loader->stats().line == "workqueue");
+        require_logic_error([&] { (void)loader->maps(); });
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
+        const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "workqueue");
+        REQUIRE(prepared.total_programs == programs);
+        REQUIRE(prepared.skipped_probes == 0);
+
+        const hng::WorkqueueProbeMaps maps = loader->maps();
+        REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
+        REQUIRE(maps.reserve_failures_map().spec().max_entries == 1);
+        REQUIRE(maps.role_filter_map().spec().max_entries == 65536);
+        REQUIRE(maps.corr_config_map().spec().type == BPF_MAP_TYPE_ARRAY);
+        REQUIRE(maps.counters_map().spec().max_entries == 16);
+        REQUIRE(maps.name_watch_map().spec().type == BPF_MAP_TYPE_LPM_TRIE);
+        REQUIRE(maps.func_watch_map().spec().max_entries == 8192);
+
+        REQUIRE(loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
+        REQUIRE(loader->stats().attached_programs == programs);
+        loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+}
+
 void verify_kallsyms_precheck()
 {
     reset_stub();
@@ -636,6 +691,7 @@ int main()
         verify_attach_failure_accounting();
         verify_map_validation_and_cleanup();
         verify_kthread_lifecycle();
+        verify_workqueue_lifecycle();
         verify_kallsyms_precheck();
         std::printf("PASS: bpf loader, %d checks (skeleton mocks)\n", checks);
         return 0;

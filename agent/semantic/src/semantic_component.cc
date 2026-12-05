@@ -41,6 +41,15 @@ void add_kthread_line(
         hng::make_kthread_semantic_line(raw_kthread, out_kthread));
 }
 
+void add_workqueue_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::workqueue_event>* raw_workqueue,
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue)
+{
+    options.lines.push_back(
+        hng::make_workqueue_semantic_line(raw_workqueue, out_workqueue));
+}
+
 struct SemanticComponent::Impl {
     /**
      * @brief 先占用存活名额，再接管各语义线。

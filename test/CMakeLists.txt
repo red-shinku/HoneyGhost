@@ -455,7 +455,7 @@ endif()
 set(HNG_BPF_LOADER_MOCK_DIR ${CMAKE_CURRENT_BINARY_DIR}/bpf-loader-mocks)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/kernel)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/bpf)
-foreach(probe syscalls kthread)
+foreach(probe syscalls kthread workqueue)
     configure_file(fixtures/bpf_loader_stub.hpp
         ${HNG_BPF_LOADER_MOCK_DIR}/kernel/${probe}.skel.h COPYONLY)
 endforeach()
@@ -472,7 +472,8 @@ add_executable(test_bpf_loader
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc)
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/workqueue_probe_loader.cc)
 target_include_directories(test_bpf_loader PRIVATE
     ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
 target_link_libraries(test_bpf_loader PRIVATE
@@ -529,6 +530,19 @@ add_executable(test_semantic_kthread test_semantic_kthread.cc)
 target_link_libraries(test_semantic_kthread PRIVATE hng_semantic)
 add_test(NAME test_semantic_kthread COMMAND test_semantic_kthread)
 
+add_executable(test_semantic_workqueue test_semantic_workqueue.cc)
+target_link_libraries(test_semantic_workqueue PRIVATE hng_semantic)
+add_test(NAME test_semantic_workqueue COMMAND test_semantic_workqueue)
+
+add_executable(test_function_symbolizer test_function_symbolizer.cc)
+target_link_libraries(test_function_symbolizer PRIVATE hng_semantic)
+add_test(NAME test_function_symbolizer COMMAND test_function_symbolizer)
+
+# 令牌分配器与关联表 ABI：纯常量与布局断言，无 IO / 无特权
+add_executable(test_corr_allocator test_corr_allocator.cc)
+target_include_directories(test_corr_allocator PRIVATE ${HNG_SOURCE_DIR})
+add_test(NAME test_corr_allocator COMMAND test_corr_allocator)
+
 # 内核线程采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
 add_executable(test_collector_kthread_line
     test_collector_kthread_line.cc
@@ -552,6 +566,29 @@ target_link_options(test_collector_kthread_line PRIVATE
 add_test(NAME test_collector_kthread_line
     COMMAND test_collector_kthread_line)
 
+
+# workqueue 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_workqueue_line
+    test_collector_workqueue_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/workqueue_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/workqueue_event_collector.cc)
+target_include_directories(test_collector_workqueue_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_workqueue_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_workqueue_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_workqueue_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_workqueue_line
+    COMMAND test_collector_workqueue_line)
 # 采集聚合：假线 + eventfd 验证 epoll 唤醒、预算与停机排空，不依赖 libbpf。
 add_executable(test_collector_aggregate
     test_collector_aggregate.cc

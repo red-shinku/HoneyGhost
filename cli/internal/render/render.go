@@ -459,6 +459,19 @@ func payloadDetail(p model.Payload) string {
 			detail += " preload=" + preload
 		}
 		return detail
+	case model.SubtypeEnqueue:
+		return fmt.Sprintf("enqueue wq=%s func=%s req_cpu=%d cpu=%d flags=0x%x",
+			stringField(fields, "wq_name"), funcField(fields),
+			uintField(fields, "req_cpu"), uintField(fields, "cpu"),
+			uintField(fields, "flags"))
+	case model.SubtypeExecStart:
+		return fmt.Sprintf("exec_start wq=%s func=%s cpu=%d flags=0x%x",
+			stringField(fields, "wq_name"), funcField(fields),
+			uintField(fields, "cpu"), uintField(fields, "flags"))
+	case model.SubtypeExecEnd:
+		return fmt.Sprintf("exec_end func=%s duration_ns=%d flags=0x%x",
+			funcField(fields), uintField(fields, "duration_ns"),
+			uintField(fields, "flags"))
 	case model.SubtypeCredential:
 		return credentialDetail(name, fields)
 	case model.SubtypeNamespace:
@@ -820,6 +833,14 @@ func unresolvedPathPrefix(flags uint64) string {
 		return "?"
 	}
 	return ""
+}
+
+// funcField 返回符号名；旧载荷没有 func 时回退为 func_id 十六进制。
+func funcField(fields map[string]any) string {
+	if name := stringField(fields, "func"); name != "" {
+		return name
+	}
+	return fmt.Sprintf("0x%x", uintField(fields, "func_id"))
 }
 
 func stringField(fields map[string]any, key string) string {
