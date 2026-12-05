@@ -91,7 +91,8 @@ int trace_kthread_birth(struct pt_regs *ctx)
     }
 
     hng_kthread_init_head(&event->hdr, child, KTHREAD_BIRTH);
-    hng_kthread_init_birth_corr(&event->hdr, creator_pid, creator_start);
+    __u64 corr_id = hng_corr_alloc(CORR_KIND_KTASK);
+    hng_kthread_init_birth_corr(&event->hdr, creator_pid, creator_start, corr_id);
 
     event->birth_event.task_flags        = BPF_CORE_READ(child, flags);
     event->birth_event.creator_tid       = creator_tid;

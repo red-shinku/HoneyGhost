@@ -96,15 +96,17 @@ static __always_inline void hng_kthread_init_head(struct kthread_event_head *hdr
  * @param[out] hdr 已由 hng_kthread_init_head 填写的事件头。
  * @param[in] creator_pid 创建者组长 TGID；0 表示未知。
  * @param[in] creator_start_time 创建者组长启动时间（USER_HZ）；0 表示未知。
- * @note 令牌分配器属 C2，本阶段 id 恒 0，match_type 标 ORPHAN。
+ * @param[in] id 分配器给出的 KTASK 令牌；0 表示分配失败。
+ * @note 令牌由 C2 分配器在链起点分配；创建者证据不足时仍标 ORPHAN。
  */
 static __always_inline void hng_kthread_init_birth_corr(
-    struct kthread_event_head *hdr, __u32 creator_pid, __u64 creator_start_time)
+    struct kthread_event_head *hdr, __u32 creator_pid, __u64 creator_start_time,
+    __u64 id)
 {
     if (!hdr) {
         return;
     }
-    hdr->corr.id                   = 0;
+    hdr->corr.id                   = id;
     hdr->corr.initiator_pid        = creator_pid;
     hdr->corr.kind                 = CORR_KIND_KTASK;
     hdr->corr.match_type           = CORR_MATCH_ORPHAN;

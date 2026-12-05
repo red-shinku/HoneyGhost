@@ -26,7 +26,7 @@ endif()
 
 option(HNG_ENABLE_EBPF "构建 eBPF 探针与骨架（需 clang 与 bpftool）" ON)
 
-set(HNG_EBPF_PROBES syscalls kthread)
+set(HNG_EBPF_PROBES syscalls kthread workqueue)
 
 set(HNG_EBPF_OBJ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build)
 set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/include/vmlinux.h)
@@ -40,6 +40,9 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/event_head.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/event_corr.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_task_stack.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/kthread_event.h
@@ -63,6 +66,9 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_builders.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_commit.bpf.h
 )
 
 if(NOT HNG_ENABLE_EBPF)
