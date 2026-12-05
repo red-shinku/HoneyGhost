@@ -24,7 +24,7 @@ class SyscallProbeLoader final : public BpfProgramLoader {
    public:
     ~SyscallProbeLoader() override;
 
-    /// @brief 打开、跳过缺失 tracepoint、加载并校验采集 map
+    /// @brief 打开、跳过缺失 tracepoint/kprobe、加载并校验采集 map
     bool prepare() override;
     /// @brief 挂载全部 autoload 程序
     bool attach() override;
