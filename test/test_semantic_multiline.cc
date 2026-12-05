@@ -87,6 +87,14 @@ class CountingLine final : public hng::SemanticLine {
     std::size_t max_budget() const noexcept { return max_budget_.load(); }
     std::size_t max_taken() const noexcept { return max_taken_.load(); }
 
+    hng::SemanticLineStats stats() const override
+    {
+        hng::SemanticLineStats snapshot;
+        snapshot.line      = name_;
+        snapshot.processed = processed_.load();
+        return snapshot;
+    }
+
    private:
     const char* name_;
     std::atomic<std::size_t> pending_;
@@ -130,9 +138,8 @@ void two_syscall_lines()
     for (uint32_t i = 0; i < 5; ++i) {
         REQUIRE(raw_b.writer().push(make_syscall_raw(200 + i)));
     }
-    REQUIRE(wait_until([&out_a, &out_b] {
-        return out_a.size() == 3 && out_b.size() == 5;
-    }));
+    REQUIRE(wait_until(
+        [&out_a, &out_b] { return out_a.size() == 3 && out_b.size() == 5; }));
 
     semantic.stop();
     thread.join();
@@ -142,7 +149,11 @@ void two_syscall_lines()
     REQUIRE(raw_b.empty());
     REQUIRE(out_a.reader().closed());
     REQUIRE(out_b.reader().closed());
-    REQUIRE(semantic.stats().processed_syscall == 8);
+    const hng::SemanticStats stats = semantic.stats();
+    REQUIRE(stats.processed_syscall == 8);
+    REQUIRE(stats.lines.size() == 2);
+    REQUIRE(stats.lines[0].line == "syscall");
+    REQUIRE(stats.lines[1].line == "syscall");
 }
 
 /// @brief 每条线单轮至多 64 条；两条线都取空
@@ -150,8 +161,8 @@ void per_line_budget()
 {
     CountingLine::Order order_a;
     CountingLine::Order order_b;
-    auto owned_a = std::make_unique<CountingLine>("a", 200, order_a);
-    auto owned_b = std::make_unique<CountingLine>("b", 200, order_b);
+    auto owned_a         = std::make_unique<CountingLine>("a", 200, order_a);
+    auto owned_b         = std::make_unique<CountingLine>("b", 200, order_b);
     CountingLine* line_a = owned_a.get();
     CountingLine* line_b = owned_b.get();
 
@@ -174,6 +185,10 @@ void per_line_budget()
     REQUIRE(line_b->max_budget() == kBudget);
     REQUIRE(line_a->max_taken() <= kBudget);
     REQUIRE(line_b->max_taken() <= kBudget);
+    const hng::SemanticStats stats = semantic.stats();
+    REQUIRE(stats.lines.size() == 2);
+    REQUIRE(stats.lines[0].line == "a");
+    REQUIRE(stats.lines[1].line == "b");
 }
 
 /// @brief 一条线持续有数据时，另一条线仍能在同一轮的下一槽被消费
@@ -181,8 +196,8 @@ void no_starvation()
 {
     CountingLine::Order order_a;
     CountingLine::Order order_b;
-    auto owned_a = std::make_unique<CountingLine>("a", 100000, order_a);
-    auto owned_b = std::make_unique<CountingLine>("b", 1, order_b);
+    auto owned_a         = std::make_unique<CountingLine>("a", 100000, order_a);
+    auto owned_b         = std::make_unique<CountingLine>("b", 1, order_b);
     CountingLine* line_a = owned_a.get();
     CountingLine* line_b = owned_b.get();
 

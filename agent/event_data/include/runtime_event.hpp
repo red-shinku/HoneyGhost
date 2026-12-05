@@ -12,6 +12,7 @@
 
 #include "agent/event_data/include/event_corr.hpp"
 #include "agent/event_data/include/event_subtype.hpp"
+#include "agent/event_data/include/kthread_event.hpp"
 #include "agent/event_data/include/process.hpp"
 #include "agent/event_data/include/role.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
@@ -29,12 +30,12 @@ struct RuntimeInformation {
     /// 事件来源，取自事件记录的 type，不由采集线硬编码
     hng::EventType etype;
     /// 语义子类型，全局唯一词表，取自事件头，不由载荷 variant 索引推导
-    Subtype subtype = Subtype::UNKNOWN;
-    uint64_t tsNs = 0;                  ///< 事件时刻的单调时钟
-    uint32_t tid  = 0;                  ///< 执行线程
-    TaskKind taskKind = TaskKind::USER; ///< 执行主体类别
-    EventCorr corr;                     ///< 关联块；无关联时 id 为 0
-    uint32_t roleID;  ///< 0 表示此刻未落定
+    Subtype subtype   = Subtype::UNKNOWN;
+    uint64_t tsNs     = 0;               ///< 事件时刻的单调时钟
+    uint32_t tid      = 0;               ///< 执行线程
+    TaskKind taskKind = TaskKind::USER;  ///< 执行主体类别
+    EventCorr corr;                      ///< 关联块；无关联时 id 为 0
+    uint32_t roleID;                     ///< 0 表示此刻未落定
     /// 归属角色在包装时刻的标签快照；未落定时为空
     /// @note 与 roleID 同属角色维度，取同一个归属快照
     hng::role_label_t roleLabel;
@@ -56,10 +57,12 @@ struct RuntimeInformation {
 };
 
 /// @brief 运行时事件的语义载荷
-/// @details 每个备选与一个事件 TYPE 一一对应；读取方须按 runtimeInfo.etype
-///          选择备选，不得用 variant 下标推导 TYPE 或 SUBTYPE。
+/// @details 每个备选与一个事件 TYPE 一一对应（syscall、kthread……）；读取方
+///          须按 runtimeInfo.etype 选择备选，不得用 variant 下标推导 TYPE 或
+///          SUBTYPE。
 /// @note 本结构按值拷入分发草稿，新增备选会增大每条事件的拷贝成本。
-using SemanticPayload = std::variant<hng::syscall_semantic_data>;
+using SemanticPayload =
+    std::variant<hng::syscall_semantic_data, hng::kthread_semantic_data>;
 
 struct RuntimeEvent {
     RuntimeInformation runtimeInfo;

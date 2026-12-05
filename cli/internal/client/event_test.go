@@ -54,6 +54,16 @@ func syscallRecord(data *clisv.SyscallEventData) *clisv.Eventrecord {
 	}
 }
 
+func kthreadRecord(data *clisv.KthreadEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_KTHREAD
+	head.Subtype = clisv.Subtype_SUBTYPE_BIRTH
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_KthreadEv{KthreadEv: data},
+	}
+}
+
 func TestConvertEventHead(t *testing.T) {
 	got := convertEventHead(testHead())
 	want := model.Head{
@@ -224,6 +234,8 @@ func TestConvertEventHeadCorr(t *testing.T) {
 	orphan.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_ORPHAN
 	if got := convertEventHead(orphan); got.Corr == nil {
 		t.Error("Corr = nil, want an orphan correlation block")
+	} else if got.Corr.ID != "" {
+		t.Errorf("Corr.ID = %q, want empty when the token is absent", got.Corr.ID)
 	}
 }
 
@@ -623,6 +635,92 @@ func TestConvertSyscallPayloads(t *testing.T) {
 	}
 }
 
+func TestConvertKthreadPayloads(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   *clisv.KthreadEventData
+		kind   model.Subtype
+		fields map[string]any
+	}{
+		{
+			name: "birth",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_BirthData{
+				BirthData: &hng.KthreadBirthData{
+					TaskFlags:       0x400,
+					CreatorTid:      4242,
+					CreatorTaskKind: 0,
+					RealParentPid:   1,
+					CreatorSource:   1,
+					UmhHint:         1,
+					CreatorComm:     "systemd",
+				},
+			}},
+			kind: model.SubtypeBirth,
+			fields: map[string]any{
+				"task_flags":        uint64(0x400),
+				"creator_tid":       uint32(4242),
+				"creator_task_kind": uint32(0),
+				"real_parent_pid":   uint32(1),
+				"creator_source":    uint32(1),
+				"umh_hint":          uint32(1),
+				"creator_comm":      "systemd",
+			},
+		},
+		{
+			name: "exit",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_ExitData{
+				ExitData: &hng.KthreadExitData{
+					ExitCode:   -11,
+					ExitSignal: 9,
+					LifetimeNs: 123456789,
+					TaskFlags:  0x400,
+				},
+			}},
+			kind: model.SubtypeExit,
+			fields: map[string]any{
+				"exit_code":   int32(-11),
+				"exit_signal": uint32(9),
+				"lifetime_ns": uint64(123456789),
+				"task_flags":  uint64(0x400),
+			},
+		},
+		{
+			name: "rename",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_RenameData{
+				RenameData: &hng.KthreadRenameData{
+					OldComm:         "kworker/0:0",
+					RenamerTid:      2211,
+					RenamerTaskKind: 1,
+				},
+			}},
+			kind: model.SubtypeRename,
+			fields: map[string]any{
+				"old_comm":          "kworker/0:0",
+				"renamer_tid":       uint32(2211),
+				"renamer_task_kind": uint32(1),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(kthreadRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeKthread {
+				t.Errorf("Head.Type = %q, want %q", event.Head.Type, model.EventTypeKthread)
+			}
+			if event.Payload.Kind != tt.kind {
+				t.Errorf("Kind = %q, want %q", event.Payload.Kind, tt.kind)
+			}
+			if !reflect.DeepEqual(event.Payload.Fields, tt.fields) {
+				t.Errorf("Fields = %#v, want %#v", event.Payload.Fields, tt.fields)
+			}
+		})
+	}
+}
+
 func TestConvertStreamStats(t *testing.T) {
 	response := &clisv.ReceiveEventResponse{
 		Payload: &clisv.ReceiveEventResponse_Stats{Stats: &clisv.Streamstats{DroppedEvents: 12}},
@@ -714,6 +812,9 @@ func TestConvertUnknownPayload(t *testing.T) {
 	}
 	if _, err := convertSyscallPayload(&clisv.SyscallEventData{}); err == nil {
 		t.Error("expected an error for a missing syscall payload")
+	}
+	if _, err := convertKthreadPayload(&clisv.KthreadEventData{}); err == nil {
+		t.Error("expected an error for a missing kthread payload")
 	}
 }
 

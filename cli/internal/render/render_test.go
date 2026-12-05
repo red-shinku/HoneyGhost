@@ -1172,6 +1172,9 @@ func TestEventDetailHeadFields(t *testing.T) {
 		{"corr", model.Head{Corr: &model.Corr{
 			Kind: model.CorrKindWorkItem, ID: "0x2a"}},
 			detail + " RET=0 CORR=work_item:0x2a"},
+		{"corr without token hidden", model.Head{Corr: &model.Corr{
+			Kind: model.CorrKindKtask, MatchType: model.CorrMatchOrphan}},
+			detail + " RET=0"},
 		{"all", model.Head{Comm: "bash", Ret: -2, Exe: "/tmp/test",
 			MntNS: 4026532222, PID: 1, TID: 2,
 			TaskKind: model.TaskKindKthread,

@@ -117,8 +117,7 @@ void run_syscall_payload_kinds()
     exec_payload.set_syscall_name("execve");
 
     const hng::RuntimeEvent event = RuntimePackaging::pack(
-        std::move(src), make_subject(0, "", 4, "/bin/sh"),
-        AttributionSnapshot{});
+        std::move(src), make_subject(0, "", 4, "/bin/sh"), AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.etype == hng::EventType::SYSCALL_EVENT,
           "内层 exec 载荷不应影响事件来源");
@@ -138,8 +137,8 @@ void run_unsettled_ids()
     hng::syscall_semantic_data src = make_syscall(5, 50, 1, 10);
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(
-        src, AttributionSnapshot{}, AttributionSnapshot{});
+    const hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.roleID == 0 && event.runtimeInfo.contextID == 0,
           "未落定（0）应原样透传");
@@ -187,8 +186,7 @@ void run_etype_and_corr_from_head()
     CHECK(event.runtimeInfo.taskKind == hng::TaskKind::KTHREAD,
           "taskKind 应原样取事件头");
     CHECK(event.runtimeInfo.tid == 71, "tid 应原样取事件头");
-    CHECK(event.runtimeInfo.corr.id == 0xABCDEF,
-          "关联令牌应原样取事件头");
+    CHECK(event.runtimeInfo.corr.id == 0xABCDEF, "关联令牌应原样取事件头");
     CHECK(event.runtimeInfo.corr.kind == hng::CorrKind::KTASK,
           "关联种类应原样取事件头");
     CHECK(event.runtimeInfo.corr.matchType == hng::CorrMatchType::TASK,
@@ -206,8 +204,8 @@ void run_parent_from_head()
     hng::syscall_semantic_data src = make_syscall(1001, 555, 900, 111);
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(
-        src, AttributionSnapshot{}, AttributionSnapshot{});
+    const hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
 
     CHECK(event.runtimeInfo.parent.pid == 900, "父进程 pid 应取事件头的 ppid");
     CHECK(event.runtimeInfo.parent.pid_start_time == 111,
@@ -221,8 +219,8 @@ void run_parent_from_head()
 void check_syscall_subtype(const hng::syscall_semantic_data& src,
                            hng::Subtype expected, const char* msg)
 {
-    const hng::RuntimeEvent event = RuntimePackaging::pack(
-        src, AttributionSnapshot{}, AttributionSnapshot{});
+    const hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
     CHECK(event.runtimeInfo.subtype == expected, msg);
     CHECK(event.runtimeInfo.etype == hng::EventType::SYSCALL_EVENT,
           "内层载荷变化不应影响 etype");
@@ -274,8 +272,8 @@ void run_subtype_not_derived_from_index()
     src.head.subtype               = hng::Subtype::KERNEL;
     src.data.emplace<hng::process_semantic_data>();
 
-    const hng::RuntimeEvent event = RuntimePackaging::pack(
-        src, AttributionSnapshot{}, AttributionSnapshot{});
+    const hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
     CHECK(event.runtimeInfo.subtype == hng::Subtype::KERNEL,
           "subtype 不应由变体下标推出");
     CHECK(std::get<hng::syscall_semantic_data>(event.data).data.index() == 0,
@@ -287,14 +285,164 @@ void run_event_subtype_values()
     CHECK(static_cast<uint8_t>(hng::Subtype::UNKNOWN) == 0, "UNKNOWN 取 0");
     CHECK(static_cast<uint8_t>(hng::Subtype::PROCESS) == 1, "PROCESS 取 1");
     CHECK(static_cast<uint8_t>(hng::Subtype::EXEC) == 2, "EXEC 取 2");
-    CHECK(static_cast<uint8_t>(hng::Subtype::CREDENTIAL) == 3,
-          "CREDENTIAL 取 3");
-    CHECK(static_cast<uint8_t>(hng::Subtype::NAMESPACE) == 4,
-          "NAMESPACE 取 4");
+    CHECK(static_cast<uint8_t>(hng::Subtype::CREDENTIAL) == 3, "CREDENTIAL 取 3");
+    CHECK(static_cast<uint8_t>(hng::Subtype::NAMESPACE) == 4, "NAMESPACE 取 4");
     CHECK(static_cast<uint8_t>(hng::Subtype::FILE) == 5, "FILE 取 5");
     CHECK(static_cast<uint8_t>(hng::Subtype::MEMORY) == 6, "MEMORY 取 6");
     CHECK(static_cast<uint8_t>(hng::Subtype::NETWORK) == 7, "NETWORK 取 7");
     CHECK(static_cast<uint8_t>(hng::Subtype::KERNEL) == 8, "KERNEL 取 8");
+}
+
+// ---- 内核线程 ----
+
+hng::kthread_semantic_data make_kthread(uint32_t pid, uint64_t pid_start_time,
+                                        uint32_t ppid, uint64_t ppid_start_time)
+{
+    hng::kthread_semantic_data ev;
+    ev.head.pid             = pid;
+    ev.head.pid_start_time  = pid_start_time;
+    ev.head.ppid            = ppid;
+    ev.head.ppid_start_time = ppid_start_time;
+    ev.head.type            = hng::EventType::KTHREAD_EVENT;
+    ev.head.subtype         = hng::Subtype::BIRTH;
+    ev.head.ts_ns           = 987654321;
+    ev.head.tid             = 1234;
+    ev.head.task_kind       = hng::TaskKind::KTHREAD;
+    ev.head.comm            = "kworker/0:0";
+    return ev;
+}
+
+const hng::kthread_semantic_data& kthread_of(const hng::RuntimeEvent& event)
+{
+    return std::get<hng::kthread_semantic_data>(event.data);
+}
+
+/// @brief 内核线程：头字段、关联块、发起者归属、载荷变体与内容一并搬运
+void run_kthread_identity_and_type()
+{
+    hng::kthread_semantic_data src = make_kthread(2211, 22110, 2, 20);
+    src.head.corr.id               = 0;
+    src.head.corr.kind             = hng::CorrKind::KTASK;
+    src.head.corr.matchType        = hng::CorrMatchType::ORPHAN;
+    src.head.corr.initiator        = hng::Process{1234, 12340};
+    auto& birth = src.data.emplace<hng::kthread_birth_semantic_data>();
+    birth.set_task_flags(0x400);
+    birth.set_creator_tid(1234);
+    birth.set_creator_task_kind(0);
+    birth.set_real_parent_pid(2);
+    birth.set_creator_source(1);
+    birth.set_umh_hint(0);
+    birth.set_creator_comm("systemd");
+
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        src, AttributionSnapshot{}, make_origin(11, "origin:1", 5));
+
+    CHECK((event.runtimeInfo.process == hng::Process{2211, 22110}),
+          "内核线程主体身份应取事件头");
+    CHECK((event.runtimeInfo.parent == hng::Process{2, 20}),
+          "内核线程父进程应取事件头的 ppid");
+    CHECK(event.runtimeInfo.etype == hng::EventType::KTHREAD_EVENT,
+          "事件来源应取事件头");
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::BIRTH,
+          "语义子类型应取事件头");
+    CHECK(event.runtimeInfo.tsNs == 987654321 && event.runtimeInfo.tid == 1234,
+          "时刻与执行线程应取事件头");
+    CHECK(event.runtimeInfo.taskKind == hng::TaskKind::KTHREAD,
+          "执行主体类别应取事件头");
+    CHECK(event.runtimeInfo.corr.id == 0 &&
+              event.runtimeInfo.corr.kind == hng::CorrKind::KTASK &&
+              event.runtimeInfo.corr.matchType == hng::CorrMatchType::ORPHAN &&
+              (event.runtimeInfo.corr.initiator == hng::Process{1234, 12340}),
+          "关联块应原样取事件头");
+    CHECK(event.runtimeInfo.originRoleID == 11 &&
+              event.runtimeInfo.originRoleLabel == "origin:1" &&
+              event.runtimeInfo.originContextID == 5,
+          "发起者归属应取 origin 快照");
+    CHECK(event.runtimeInfo.roleID == 0 && event.runtimeInfo.contextID == 0 &&
+              event.runtimeInfo.roleLabel.empty() &&
+              event.runtimeInfo.exe.empty(),
+          "内核线程主体归属应为空快照");
+
+    const hng::kthread_semantic_data& packed = kthread_of(event);
+    CHECK(packed.data.index() == 0, "内层载荷应保持为诞生");
+    CHECK(packed.head.comm == "kworker/0:0", "头部应随载荷一并搬运");
+    const hng::kthread_birth_semantic_data& birth_packed =
+        std::get<hng::kthread_birth_semantic_data>(packed.data);
+    CHECK(birth_packed.task_flags() == 0x400, "任务标志应被搬运");
+    CHECK(birth_packed.creator_tid() == 1234, "创建者 tid 应被搬运");
+    CHECK(birth_packed.creator_task_kind() == 0,
+          "创建者类别是内核裸值，按 0..2 原样搬运");
+    CHECK(birth_packed.real_parent_pid() == 2 &&
+              birth_packed.creator_source() == 1 && birth_packed.umh_hint() == 0,
+          "其余数值字段应被搬运");
+    CHECK(birth_packed.creator_comm() == "systemd", "创建者进程名应被搬运");
+}
+
+/// @brief 三种载荷各落一个变体，subtype 仍取事件头
+void run_kthread_payload_kinds()
+{
+    hng::kthread_semantic_data src = make_kthread(3, 30, 2, 20);
+
+    src.head.subtype               = hng::Subtype::BIRTH;
+    src.data.emplace<hng::kthread_birth_semantic_data>();
+    CHECK(
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{})
+                .runtimeInfo.subtype == hng::Subtype::BIRTH,
+        "第 1 个载荷应为 BIRTH");
+
+    src.head.subtype   = hng::Subtype::EXIT;
+    auto& exit_payload = src.data.emplace<hng::kthread_exit_semantic_data>();
+    exit_payload.set_exit_code(-9);
+    exit_payload.set_exit_signal(9);
+    exit_payload.set_lifetime_ns(123);
+    exit_payload.set_task_flags(0x400);
+    hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::EXIT,
+          "第 2 个载荷应为 EXIT");
+    const hng::kthread_semantic_data& packed = kthread_of(event);
+    CHECK(packed.data.index() == 1, "退出载荷应保持为第 2 个变体");
+    const hng::kthread_exit_semantic_data& exit_packed =
+        std::get<hng::kthread_exit_semantic_data>(packed.data);
+    CHECK(exit_packed.exit_code() == -9 && exit_packed.exit_signal() == 9 &&
+              exit_packed.lifetime_ns() == 123 &&
+              exit_packed.task_flags() == 0x400,
+          "退出载荷内容应被搬运");
+
+    src.head.subtype     = hng::Subtype::RENAME;
+    auto& rename_payload = src.data.emplace<hng::kthread_rename_semantic_data>();
+    rename_payload.set_old_comm("kworker/0:0");
+    rename_payload.set_renamer_tid(2211);
+    rename_payload.set_renamer_task_kind(1);
+    event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::RENAME,
+          "第 3 个载荷应为 RENAME");
+    const hng::kthread_rename_semantic_data& rename_packed =
+        std::get<hng::kthread_rename_semantic_data>(kthread_of(event).data);
+    CHECK(rename_packed.old_comm() == "kworker/0:0" &&
+              rename_packed.renamer_tid() == 2211 &&
+              rename_packed.renamer_task_kind() == 1,
+          "改名载荷内容应被搬运");
+}
+
+/// @brief subtype 与变体故意错位：产物必须原样保留头里的值
+void run_kthread_subtype_not_derived_from_index()
+{
+    hng::kthread_semantic_data src = make_kthread(4, 40, 2, 20);
+    src.head.subtype               = hng::Subtype::RENAME;
+    src.data.emplace<hng::kthread_birth_semantic_data>();
+
+    const hng::RuntimeEvent event =
+        RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::RENAME,
+          "subtype 不应由变体下标推出");
+    CHECK(kthread_of(event).data.index() == 0, "载荷本身不应被改写");
+
+    // 子类型值域与内核侧一致
+    CHECK(static_cast<int>(hng::Subtype::BIRTH) == 32, "BIRTH 取 32");
+    CHECK(static_cast<int>(hng::Subtype::EXIT) == 33, "EXIT 取 33");
+    CHECK(static_cast<int>(hng::Subtype::RENAME) == 34, "RENAME 取 34");
 }
 
 }  // namespace
@@ -310,6 +458,9 @@ int main()
     run_event_subtype_values();
     run_unsettled_ids();
     run_payload_carried_by_value();
+    run_kthread_identity_and_type();
+    run_kthread_payload_kinds();
+    run_kthread_subtype_not_derived_from_index();
 
     if (g_fail) {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_fail);

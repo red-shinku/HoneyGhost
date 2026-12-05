@@ -13,6 +13,7 @@
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
+struct kthread_event;
 struct syscall_event;
 
 namespace hng {
@@ -22,6 +23,7 @@ class EventChannelReader;
 template <class T>
 class EventChannelWriter;
 
+struct kthread_semantic_data;
 struct syscall_semantic_data;
 
 class SemanticLine;  // 定义在 src/semantic_line.hpp，不对外暴露
@@ -36,7 +38,7 @@ struct SemanticOptions {
     ~SemanticOptions();
     SemanticOptions(SemanticOptions&&) noexcept;
     SemanticOptions& operator=(SemanticOptions&&) noexcept;
-    SemanticOptions(const SemanticOptions&) = delete;
+    SemanticOptions(const SemanticOptions&)            = delete;
     SemanticOptions& operator=(const SemanticOptions&) = delete;
 
     /// 各语义线；元素只能经 hng::add_syscall_line 等工厂追加
@@ -52,6 +54,16 @@ void add_syscall_line(
     SemanticOptions& options,
     hng::EventChannelReader<::syscall_event>* raw_syscall,
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall);
+
+/// @brief 向选项追加一条内核线程语义线
+/// @param options 目标选项
+/// @param raw_kthread 内核线程原始事件通道读端；未接线传 nullptr
+/// @param out_kthread 内核线程语义事件通道写端；未接线传 nullptr
+/// @note 两端须同时为空或同时非空；通道须比语义组件活得更久
+void add_kthread_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::kthread_event>* raw_kthread,
+    hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread);
 
 /**
  * @brief 语义聚合组件。

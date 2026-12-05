@@ -51,22 +51,36 @@ hng::Process mk(uint32_t pid, uint64_t start) { return hng::Process{pid, start};
 
 // ---- 控制平面替身 ----
 
-/// @brief 内核线程注册表写入口替身：只记录升格入口的调用次数
+/// @brief 内核线程注册表写入口替身：记录各写入口的入参
 class FakeKernelTaskRegistrar final : public hng::KernelTaskRegistrar {
    public:
-    std::size_t seed(
-        const std::vector<hng::KernelTaskSeedEntry>&) override
+    struct Birth {
+        hng::Process id;
+        std::string comm;
+        hng::Process creator;
+    };
+    struct Rename {
+        hng::Process id;
+        std::string comm;
+    };
+
+    std::size_t seed(const std::vector<hng::KernelTaskSeedEntry>&) override
     {
         return 0;
     }
 
-    void upsert_birth(hng::Process, std::string_view, hng::Process) override
+    void upsert_birth(hng::Process id, std::string_view comm,
+                      hng::Process creator) override
     {
+        births.push_back(Birth{id, std::string(comm), creator});
     }
 
-    void remove(hng::Process) override {}
+    void remove(hng::Process id) override { removed.push_back(id); }
 
-    void update_comm(hng::Process, std::string_view) override {}
+    void update_comm(hng::Process id, std::string_view comm) override
+    {
+        renamed.push_back(Rename{id, std::string(comm)});
+    }
 
     std::optional<hng::Process> promote_to_process(hng::Process) override
     {
@@ -74,8 +88,63 @@ class FakeKernelTaskRegistrar final : public hng::KernelTaskRegistrar {
         return creator;
     }
 
+    std::vector<Birth> births;
+    std::vector<hng::Process> removed;
+    std::vector<Rename> renamed;
     int promote_calls = 0;
     std::optional<hng::Process> creator;
+};
+
+/// @brief 内核线程注册表读入口替身：按身份给出创建者，记录查表时机
+class FakeKernelTaskLookup final : public hng::KernelTaskLookup {
+   public:
+    void set_creator(hng::Process id, hng::Process creator)
+    {
+        creators[id] = creator;
+    }
+
+    /// @brief 绑定注册表替身，用于核对回填发生在注销 / 改写之前
+    void watch(const FakeKernelTaskRegistrar* registrar)
+    {
+        registrar_ = registrar;
+    }
+
+    std::optional<hng::KernelTaskSnapshot> lookup(hng::Process id) const override
+    {
+        const auto it = creators.find(id);
+        if (it == creators.end()) {
+            return std::nullopt;
+        }
+        hng::KernelTaskSnapshot snapshot;
+        snapshot.id      = id;
+        snapshot.creator = it->second;
+        return snapshot;
+    }
+
+    std::optional<hng::Process> creator_of(hng::Process id) const override
+    {
+        ++creator_of_calls;
+        if (registrar_ != nullptr) {
+            registrar_writes_at_lookup =
+                registrar_->removed.size() + registrar_->renamed.size();
+        }
+        const auto it = creators.find(id);
+        if (it == creators.end()) {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+
+    std::vector<hng::Process> ignored_entries() const override { return {}; }
+    hng::KernelTaskStats stats() const override { return {}; }
+
+    std::unordered_map<hng::Process, hng::Process> creators;
+    /// 最近一次 creator_of 调用时，注册表已收到的注销 / 改名条数
+    mutable std::size_t registrar_writes_at_lookup = 0;
+    mutable std::size_t creator_of_calls           = 0;
+
+   private:
+    const FakeKernelTaskRegistrar* registrar_ = nullptr;
 };
 
 /// 控制平面 context 服务的极简替身：仅登记 context 根进程 → contextID
@@ -248,8 +317,9 @@ struct Env {
     hng::EventChannel<hng::syscall_semantic_data> sys_ch{16};
 
     ContextMaintainer cm;
-    RuntimePipeline pipe{&cm,        &process_join, &process_update,
-                         &process_lookup, &role_join, &role_lookup};
+    RuntimePipeline pipe{
+        &cm,        &process_join, &process_update, &process_lookup,
+        &role_join, &role_lookup};
 
     Env() { cm.set_context_service(&ctx_svc, &ctx_svc, &ctx_svc); }
 };
@@ -322,10 +392,9 @@ std::size_t take_round(
 
 /// 逐轮取事件直到出现空轮，最多取 max_events 条
 /// @note 每轮取至多一条，故多条事件需多轮才能取尽
-std::size_t drain(
-    RuntimePipeline& pipe,
-    hng::EventChannelReader<hng::syscall_semantic_data>& reader,
-    RuntimeDraft* drafts, std::size_t max_events)
+std::size_t drain(RuntimePipeline& pipe,
+                  hng::EventChannelReader<hng::syscall_semantic_data>& reader,
+                  RuntimeDraft* drafts, std::size_t max_events)
 {
     std::size_t total = 0;
     while (total < max_events) {
@@ -535,8 +604,8 @@ void run_exec_promotion()
     registrar.creator = mk(1, 10);
 
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
-                         &env.process_lookup, &env.role_join,
-                         &env.role_lookup, &registrar);
+                         &env.process_lookup, &env.role_join, &env.role_lookup,
+                         &registrar);
     hng::syscall_semantic_data ev =
         make_exec(7000, 700, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
     ev.head.task_kind = hng::TaskKind::USER;
@@ -555,8 +624,8 @@ void run_exec_kthread_not_promoted()
     FakeKernelTaskRegistrar registrar;
 
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
-                         &env.process_lookup, &env.role_join,
-                         &env.role_lookup, &registrar);
+                         &env.process_lookup, &env.role_join, &env.role_lookup,
+                         &registrar);
     hng::syscall_semantic_data ev =
         make_exec(7100, 710, 50, 500, "/usr/bin/foo", "/usr/bin/foo");
     ev.head.task_kind = hng::TaskKind::KTHREAD;
@@ -573,8 +642,8 @@ void run_exec_promotion_miss()
 {
     Env env;
     RuntimePipeline pipe(&env.cm, &env.process_join, &env.process_update,
-                         &env.process_lookup, &env.role_join,
-                         &env.role_lookup, nullptr);
+                         &env.process_lookup, &env.role_join, &env.role_lookup,
+                         nullptr);
     env.sys_ch.writer().push(
         make_exec(7200, 720, 50, 500, "/usr/bin/foo", "/usr/bin/foo"));
 
@@ -597,8 +666,7 @@ void run_plain_event()
     ContextMaintainer cm(2);
     cm.set_context_service(&env.ctx_svc, &env.ctx_svc, &env.ctx_svc);
     RuntimePipeline pipe(&cm, &env.process_join, &env.process_update,
-                         &env.process_lookup, &env.role_join,
-                         &env.role_lookup);
+                         &env.process_lookup, &env.role_join, &env.role_lookup);
 
     const hng::Process worker = mk(9100, 910);
     cm.on_birth(worker, parent);
@@ -652,16 +720,16 @@ void run_round_discipline()
 void run_origin_snapshot()
 {
     Env env;
-    const hng::Process initiator = mk(1234, 123);
+    const hng::Process initiator      = mk(1234, 123);
     env.role_lookup.role_of_pid[1234] = 5;
     env.process_lookup.set(initiator, "/usr/bin/nginx");
     env.ctx_svc.seed(initiator, 9);
 
     hng::syscall_semantic_data ev = make_credential(9100, 910, 50, 500);
-    ev.head.corr.id        = 0x2a;
-    ev.head.corr.kind      = hng::CorrKind::KTASK;
-    ev.head.corr.matchType = hng::CorrMatchType::TASK;
-    ev.head.corr.initiator = initiator;
+    ev.head.corr.id               = 0x2a;
+    ev.head.corr.kind             = hng::CorrKind::KTASK;
+    ev.head.corr.matchType        = hng::CorrMatchType::TASK;
+    ev.head.corr.initiator        = initiator;
     env.sys_ch.writer().push(std::move(ev));
 
     RuntimeDraft drafts[1]{};
@@ -760,6 +828,271 @@ void run_role_inherited_from_parent()
     }
 }
 
+// ---- 内核线程 ----
+
+hng::kthread_semantic_data make_kthread_birth(uint32_t pid, uint64_t pstart,
+                                              uint32_t creator_pid,
+                                              uint64_t creator_start,
+                                              const char* comm)
+{
+    hng::kthread_semantic_data ev;
+    ev.head.pid             = pid;
+    ev.head.pid_start_time  = pstart;
+    ev.head.ppid            = creator_pid;
+    ev.head.ppid_start_time = creator_start;
+    ev.head.comm            = comm;
+    ev.head.type            = hng::EventType::KTHREAD_EVENT;
+    ev.head.subtype         = hng::Subtype::BIRTH;
+    ev.head.task_kind       = hng::TaskKind::KTHREAD;
+    ev.head.tid             = pid;
+    ev.head.corr.kind       = hng::CorrKind::KTASK;
+    ev.head.corr.matchType  = hng::CorrMatchType::ORPHAN;
+    ev.head.corr.initiator  = mk(creator_pid, creator_start);
+    ev.data.emplace<hng::kthread_birth_semantic_data>();
+    return ev;
+}
+
+hng::kthread_semantic_data make_kthread_exit(uint32_t pid, uint64_t pstart,
+                                             int32_t exit_code)
+{
+    hng::kthread_semantic_data ev;
+    ev.head.pid            = pid;
+    ev.head.pid_start_time = pstart;
+    ev.head.type           = hng::EventType::KTHREAD_EVENT;
+    ev.head.subtype        = hng::Subtype::EXIT;
+    ev.head.task_kind      = hng::TaskKind::KTHREAD;
+    ev.head.tid            = pid;
+    auto& payload          = ev.data.emplace<hng::kthread_exit_semantic_data>();
+    payload.set_exit_code(exit_code);
+    payload.set_lifetime_ns(1000);
+    return ev;
+}
+
+hng::kthread_semantic_data make_kthread_rename(uint32_t pid, uint64_t pstart,
+                                               const char* old_comm,
+                                               const char* new_comm)
+{
+    hng::kthread_semantic_data ev;
+    ev.head.pid            = pid;
+    ev.head.pid_start_time = pstart;
+    ev.head.comm           = new_comm;
+    ev.head.type           = hng::EventType::KTHREAD_EVENT;
+    ev.head.subtype        = hng::Subtype::RENAME;
+    ev.head.task_kind      = hng::TaskKind::KTHREAD;
+    ev.head.tid            = pid;
+    auto& payload          = ev.data.emplace<hng::kthread_rename_semantic_data>();
+    payload.set_old_comm(old_comm);
+    return ev;
+}
+
+/// @brief 内核线程测试的装配：注册表替身 + 真实事件通道
+struct KthreadEnv {
+    FakeContextService ctx_svc;
+    FakeProcessJoin process_join;
+    FakeProcessUpdate process_update;
+    FakeProcessLookup process_lookup;
+    FakeRoleJoin role_join;
+    FakeRoleLookup role_lookup;
+    FakeKernelTaskRegistrar registrar;
+    FakeKernelTaskLookup lookup;
+    hng::EventChannel<hng::kthread_semantic_data> ch{16};
+
+    ContextMaintainer cm;
+    RuntimePipeline pipe{
+        &cm,        &process_join, &process_update, &process_lookup,
+        &role_join, &role_lookup,  &registrar,      &lookup};
+
+    KthreadEnv()
+    {
+        cm.set_context_service(&ctx_svc, &ctx_svc, &ctx_svc);
+        lookup.watch(&registrar);
+    }
+};
+
+/// @brief 把一个内核线程事件推进装配好的流水线并返回草稿
+bool take_kthread(KthreadEnv& env, hng::kthread_semantic_data src,
+                  RuntimeDraft& draft)
+{
+    env.ch.writer().push(std::move(src));
+    hng::kthread_semantic_data popped;
+    if (!env.ch.reader().try_pop(popped)) {
+        return false;
+    }
+    return env.pipe.take_round(std::move(popped), &draft, 1) == 1;
+}
+
+/// @brief 产物载荷是否为内核线程域且变体下标为 expected
+bool kthread_payload_index(const hng::RuntimeEvent& event, std::size_t expected)
+{
+    const auto* kthread = std::get_if<hng::kthread_semantic_data>(&event.data);
+    return kthread != nullptr && kthread->data.index() == expected;
+}
+
+/// @brief 诞生：按创建者 upsert，主体归属 0/0，发起者归属取创建者快照
+void run_kthread_birth()
+{
+    KthreadEnv env;
+    const hng::Process self    = mk(100, 1000);
+    const hng::Process creator = mk(42, 4200);
+    env.lookup.set_creator(self, creator);
+    env.role_lookup.role_of_pid[creator.pid] = 5;
+    env.ctx_svc.seed(creator, 9);
+    env.process_lookup.set(creator, "/usr/sbin/sshd");
+
+    RuntimeDraft draft{};
+    CHECK(take_kthread(
+              env, make_kthread_birth(100, 1000, 42, 4200, "kworker/0:0"), draft),
+          "诞生事件应取出一条草稿");
+
+    CHECK(env.registrar.births.size() == 1, "诞生应 upsert 一次");
+    CHECK(env.registrar.births[0].id == self, "upsert 的身份取事件头");
+    CHECK(env.registrar.births[0].comm == "kworker/0:0",
+          "upsert 的 comm 取事件头");
+    CHECK(env.registrar.births[0].creator == creator,
+          "upsert 的创建者取事件头的发起者");
+    CHECK(env.registrar.removed.empty() && env.registrar.renamed.empty(),
+          "诞生不注销、不改名");
+    CHECK(is_default_decision(draft.decision), "内核线程事件不产生派生决策");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::KTHREAD_EVENT, "etype 取事件头");
+    CHECK(info.subtype == hng::Subtype::BIRTH, "subtype 取事件头");
+    CHECK(info.process == self, "主体身份取事件头");
+    CHECK(info.roleID == 0 && info.contextID == 0, "内核线程主体归属恒为 0/0");
+    CHECK(info.roleLabel.empty() && info.exe.empty(),
+          "内核线程主体无角色标签与镜像");
+    CHECK(info.corr.id == 0, "C1 不给内核线程分配令牌");
+    CHECK(info.corr.kind == hng::CorrKind::KTASK &&
+              info.corr.matchType == hng::CorrMatchType::ORPHAN &&
+              info.corr.initiator == creator,
+          "诞生保留内核关联块");
+    CHECK(info.originRoleID == 5 && info.originRoleLabel == "role-5" &&
+              info.originContextID == 9,
+          "发起者归属取创建者快照");
+    CHECK(kthread_payload_index(draft.event, 0), "载荷应保持为诞生变体");
+}
+
+/// @brief 退出：先查创建者再注销，回填关联块，不发明令牌
+void run_kthread_exit()
+{
+    KthreadEnv env;
+    const hng::Process self    = mk(200, 2000);
+    const hng::Process creator = mk(42, 4200);
+    env.lookup.set_creator(self, creator);
+    env.role_lookup.role_of_pid[creator.pid] = 6;
+    env.ctx_svc.seed(creator, 3);
+
+    hng::kthread_semantic_data src = make_kthread_exit(200, 2000, -11);
+    // 内核只提交身份、没有链：即便上游误带了令牌也不得透出
+    src.head.corr.id               = 0x99;
+    RuntimeDraft draft{};
+    CHECK(take_kthread(env, std::move(src), draft), "退出事件应取出一条草稿");
+
+    CHECK(env.lookup.creator_of_calls == 1, "退出应查一次创建者");
+    CHECK(env.lookup.registrar_writes_at_lookup == 0, "创建者必须在注销之前查");
+    CHECK(env.registrar.removed.size() == 1 && env.registrar.removed[0] == self,
+          "退出应注销一次");
+    CHECK(env.registrar.births.empty(), "退出不 upsert");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.corr.id == 0, "退出事件不得带令牌");
+    CHECK(info.corr.kind == hng::CorrKind::KTASK &&
+              info.corr.matchType == hng::CorrMatchType::ORPHAN &&
+              info.corr.initiator == creator,
+          "退出应按注册表回填发起者");
+    CHECK(info.originRoleID == 6 && info.originContextID == 3,
+          "发起者归属取回填的创建者快照");
+    CHECK(info.roleID == 0 && info.contextID == 0 && info.exe.empty(),
+          "退出主体归属恒为 0/0 且无镜像");
+    CHECK(info.subtype == hng::Subtype::EXIT, "subtype 取事件头");
+    CHECK(kthread_payload_index(draft.event, 1), "载荷应保持为退出变体");
+}
+
+/// @brief 改名：先查创建者再改 comm，回填关联块
+void run_kthread_rename()
+{
+    KthreadEnv env;
+    const hng::Process self    = mk(300, 3000);
+    const hng::Process creator = mk(42, 4200);
+    env.lookup.set_creator(self, creator);
+    env.role_lookup.role_of_pid[creator.pid] = 8;
+    env.ctx_svc.seed(creator, 4);
+
+    RuntimeDraft draft{};
+    CHECK(take_kthread(
+              env, make_kthread_rename(300, 3000, "kworker/0:0", "kworker/u8:1"),
+              draft),
+          "改名事件应取出一条草稿");
+
+    CHECK(env.lookup.creator_of_calls == 1, "改名应查一次创建者");
+    CHECK(env.lookup.registrar_writes_at_lookup == 0, "创建者必须在改写之前查");
+    CHECK(env.registrar.renamed.size() == 1, "改名应更新一次 comm");
+    CHECK(env.registrar.renamed[0].id == self &&
+              env.registrar.renamed[0].comm == "kworker/u8:1",
+          "更新 comm 的身份取事件头、新名取事件头 comm");
+    CHECK(env.registrar.removed.empty(), "改名不注销");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.corr.id == 0, "改名事件不得带令牌");
+    CHECK(info.corr.kind == hng::CorrKind::KTASK &&
+              info.corr.matchType == hng::CorrMatchType::ORPHAN &&
+              info.corr.initiator == creator,
+          "改名应按注册表回填发起者");
+    CHECK(info.originRoleID == 8 && info.originContextID == 4,
+          "发起者归属取回填的创建者快照");
+    CHECK(kthread_payload_index(draft.event, 2), "载荷应保持为改名变体");
+}
+
+/// @brief 创建者查不到、以及注册表未接线时：照常出草稿，关联块保持原样
+void run_kthread_creator_missing()
+{
+    {
+        KthreadEnv env;
+        RuntimeDraft draft{};
+        CHECK(take_kthread(env, make_kthread_exit(400, 4000, 0), draft),
+              "创建者未知也应出草稿");
+        CHECK(env.registrar.removed.size() == 1, "创建者未知也要注销");
+        const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+        CHECK(info.corr.id == 0 && info.corr.kind == hng::CorrKind::NONE &&
+                  info.corr.initiator == mk(0, 0),
+              "创建者未知时关联块保持全零");
+        CHECK(info.originRoleID == 0 && info.originContextID == 0,
+              "创建者未知时发起者归属为空");
+    }
+    {
+        // 读写入口都未接线：不崩、草稿照出
+        ContextMaintainer cm;
+        FakeContextService ctx_svc;
+        FakeProcessJoin process_join;
+        FakeProcessUpdate process_update;
+        FakeProcessLookup process_lookup;
+        FakeRoleJoin role_join;
+        FakeRoleLookup role_lookup;
+        cm.set_context_service(&ctx_svc, &ctx_svc, &ctx_svc);
+        RuntimePipeline pipe(&cm, &process_join, &process_update, &process_lookup,
+                             &role_join, &role_lookup, nullptr, nullptr);
+
+        hng::kthread_semantic_data src =
+            make_kthread_rename(500, 5000, "old", "new");
+        RuntimeDraft draft{};
+        CHECK(pipe.take_round(std::move(src), &draft, 1) == 1,
+              "未接线时也应出草稿");
+        CHECK(draft.event.runtimeInfo.process == mk(500, 5000),
+              "未接线时仍应填齐身份");
+        CHECK(draft.event.runtimeInfo.corr.kind == hng::CorrKind::NONE,
+              "未接线时关联块保持原样");
+    }
+    {
+        // 槽位为 0 时不产出草稿
+        KthreadEnv env;
+        RuntimeDraft draft{};
+        hng::kthread_semantic_data src = make_kthread_exit(600, 6000, 0);
+        CHECK(env.pipe.take_round(std::move(src), &draft, 0) == 0,
+              "槽位为 0 时不产出草稿");
+        CHECK(env.registrar.removed.empty(), "槽位为 0 时无副作用");
+    }
+}
+
 }  // namespace
 
 int main()
@@ -781,6 +1114,10 @@ int main()
     run_origin_unknown();
     run_role_miss();
     run_role_inherited_from_parent();
+    run_kthread_birth();
+    run_kthread_exit();
+    run_kthread_rename();
+    run_kthread_creator_missing();
 
     if (g_fail) {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_fail);

@@ -1,13 +1,15 @@
 /**
  * @file test_bpf_loader.cc
- * @brief SyscallProbeLoader 的生命周期、map 校验、统计与资源释放
- *        测试。
- * @note 使用骨架与 libbpf 替身；syscall 只用于读取 map ABI，
- *       无特权。
+ * @brief syscall/kthread loader 的生命周期、map 校验、统计、kallsyms
+ *        预检与资源释放测试。
+ * @note 使用骨架与 libbpf 替身；只用于读取 map ABI，无特权。
  */
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
+#include "agent/bpf_loader/include/kthread_probe_loader.hpp"
+#include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/src/probe_attach.hpp"
 #include "test/fixtures/bpf_loader_stub.hpp"
 
 #include <linux/bpf.h>
@@ -24,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -36,7 +39,8 @@ int checks = 0;
                                      std::to_string(__LINE__));               \
     } while (false)
 
-constexpr const char* kSkeleton = "syscalls_collector";
+constexpr const char* kSkeleton        = "syscalls_collector";
+constexpr const char* kKthreadSkeleton = "kthread_collector";
 
 template <class Action>
 void require_logic_error(Action action)
@@ -116,9 +120,54 @@ struct TempTracefs {
     }
 };
 
+struct TempKallsyms {
+    std::filesystem::path root;
+    std::filesystem::path file;
+
+    TempKallsyms()
+    {
+        std::string pattern = (std::filesystem::temp_directory_path() /
+                               "hng_bpf_loader_kallsyms_XXXXXX")
+                                  .string();
+        if (::mkdtemp(pattern.data()) == nullptr) {
+            return;
+        }
+        root = pattern;
+        file = root / "kallsyms";
+        write({"wake_up_new_task", "kthread_create_on_node"});
+    }
+
+    ~TempKallsyms()
+    {
+        if (!root.empty()) {
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+        }
+    }
+
+    void write(const std::vector<std::string>& symbols)
+    {
+        if (file.empty()) {
+            return;
+        }
+        std::ofstream output(file);
+        for (const std::string& symbol : symbols) {
+            output << "0000000000000000 T " << symbol << "\n";
+        }
+    }
+};
+
 void add_syscall_programs(TempTracefs& tracefs)
 {
     for (const std::string& section : hng_test_program_sections(kSkeleton)) {
+        tracefs.add(section);
+    }
+}
+
+void add_kthread_programs(TempTracefs& tracefs)
+{
+    for (const std::string& section :
+         hng_test_program_sections(kKthreadSkeleton)) {
         tracefs.add(section);
     }
 }
@@ -136,19 +185,22 @@ bpf_program* find_program(const std::string& section)
 
 void reset_stub()
 {
-    hng_test_open_failure             = false;
-    hng_test_load_failure             = false;
-    hng_test_attach_failure           = false;
-    hng_test_ring_failure             = false;
-    hng_test_bad_cleanup_order        = false;
-    hng_test_live_skeletons           = 0;
-    hng_test_live_rings               = 0;
-    hng_test_live_links               = 0;
-    hng_test_next_fd                  = 100;
-    hng_test_last_filter_fd           = -1;
-    hng_test_last_event_fd            = -1;
-    hng_test_last_reserve_failures_fd = -1;
-    hng_test_last_pending_lost_fd     = -1;
+    hng_test_open_failure                     = false;
+    hng_test_load_failure                     = false;
+    hng_test_attach_failure                   = false;
+    hng_test_ring_failure                     = false;
+    hng_test_bad_cleanup_order                = false;
+    hng_test_live_skeletons                   = 0;
+    hng_test_live_rings                       = 0;
+    hng_test_live_links                       = 0;
+    hng_test_next_fd                          = 100;
+    hng_test_last_filter_fd                   = -1;
+    hng_test_last_event_fd                    = -1;
+    hng_test_last_reserve_failures_fd         = -1;
+    hng_test_last_pending_lost_fd             = -1;
+    hng_test_last_kthread_events_fd           = -1;
+    hng_test_last_kthread_reserve_failures_fd = -1;
+    hng_test_last_kthread_spawn_fd            = -1;
     hng_test_event_fd_override.reset();
     hng_test_filter_fd_override.reset();
     hng_test_pending_lost_fd_override.reset();
@@ -156,17 +208,22 @@ void reset_stub()
     hng_test_filter_spec_override.reset();
     hng_test_reserve_spec_override.reset();
     hng_test_pending_spec_override.reset();
+    hng_test_kthread_event_fd_override.reset();
+    hng_test_kthread_reserve_fd_override.reset();
+    hng_test_kthread_event_spec_override.reset();
+    hng_test_kthread_reserve_spec_override.reset();
     hng_test_attach_failure_sections.clear();
     hng_test_map_specs.clear();
 }
 
-void verify_lifecycle(const std::filesystem::path& tracefs_root)
+void verify_lifecycle(const hng::BpfLoaderPaths& paths)
 {
     reset_stub();
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs_root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
         const hng::BpfProgramStats empty = loader->stats();
+        REQUIRE(empty.line == "syscall");
         REQUIRE(empty.total_programs == 0 && empty.attached_programs == 0);
         REQUIRE(empty.skipped_probes == 0 && empty.attach_failed == 0);
         require_logic_error([&] { (void)loader->maps(); });
@@ -183,6 +240,7 @@ void verify_lifecycle(const std::filesystem::path& tracefs_root)
         REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
         REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
         const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "syscall");
         REQUIRE(prepared.total_programs == programs);
         REQUIRE(prepared.attached_programs == 0);
         REQUIRE(prepared.skipped_probes == 0);
@@ -231,8 +289,11 @@ void verify_skips_missing_tracepoint()
 {
     reset_stub();
     TempTracefs tracefs;
+    TempKallsyms kallsyms;
     REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
     add_syscall_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
     const auto& sections = hng_test_program_sections(kSkeleton);
     std::string missing;
     for (const std::string& section : sections) {
@@ -245,9 +306,10 @@ void verify_skips_missing_tracepoint()
     tracefs.remove(missing);
 
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(loader->prepare());
         const auto programs = static_cast<std::uint64_t>(sections.size());
+        REQUIRE(loader->stats().line == "syscall");
         REQUIRE(loader->stats().skipped_probes == 1);
         REQUIRE(loader->stats().total_programs == programs);
         bpf_program* skipped = find_program(missing);
@@ -268,13 +330,16 @@ void verify_attach_failure_accounting()
 {
     reset_stub();
     TempTracefs tracefs;
+    TempKallsyms kallsyms;
     REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
     add_syscall_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
     const auto& sections = hng_test_program_sections(kSkeleton);
     REQUIRE(sections.size() > 1);
 
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(loader->prepare());
         const int programs               = static_cast<int>(sections.size());
         hng_test_attach_failure_sections = {sections[1]};
@@ -289,7 +354,7 @@ void verify_attach_failure_accounting()
     REQUIRE(hng_test_live_links == 0);
 
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(loader->prepare());
         const int programs      = static_cast<int>(sections.size());
         hng_test_attach_failure = true;
@@ -317,11 +382,14 @@ void verify_map_validation_and_cleanup()
 {
     reset_stub();
     TempTracefs tracefs;
+    TempKallsyms kallsyms;
     REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
     add_syscall_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
 
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         hng_test_load_failure = true;
         REQUIRE(!loader->prepare());
         REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
@@ -332,7 +400,7 @@ void verify_map_validation_and_cleanup()
     {
         hng_test_event_spec_override =
             hng_test_map_spec{BPF_MAP_TYPE_HASH, 4, 8, 1};
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(!loader->prepare());
         REQUIRE(hng_test_live_skeletons == 0);
         hng_test_event_spec_override.reset();
@@ -341,7 +409,7 @@ void verify_map_validation_and_cleanup()
     {
         hng_test_reserve_spec_override =
             hng_test_map_spec{BPF_MAP_TYPE_PERCPU_ARRAY, 4, 8, 2};
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(!loader->prepare());
         REQUIRE(hng_test_live_skeletons == 0);
         hng_test_reserve_spec_override.reset();
@@ -350,7 +418,7 @@ void verify_map_validation_and_cleanup()
     {
         hng_test_pending_spec_override =
             hng_test_map_spec{BPF_MAP_TYPE_PERCPU_ARRAY, 4, 4, 1};
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(!loader->prepare());
         REQUIRE(hng_test_live_skeletons == 0);
         hng_test_pending_spec_override.reset();
@@ -359,7 +427,7 @@ void verify_map_validation_and_cleanup()
     {
         hng_test_filter_spec_override =
             hng_test_map_spec{BPF_MAP_TYPE_HASH, 8, 4, 65536};
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(!loader->prepare());
         REQUIRE(hng_test_live_skeletons == 0);
         hng_test_filter_spec_override.reset();
@@ -367,7 +435,7 @@ void verify_map_validation_and_cleanup()
 
     {
         hng_test_event_fd_override = -EBADF;
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(!loader->prepare());
         REQUIRE(hng_test_live_skeletons == 0);
         hng_test_event_fd_override.reset();
@@ -375,7 +443,7 @@ void verify_map_validation_and_cleanup()
 
     // 失败后允许重新 prepare；成功路径仍会完整构造并释放资源。
     {
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         hng_test_load_failure = true;
         REQUIRE(!loader->prepare());
         hng_test_load_failure = false;
@@ -384,6 +452,139 @@ void verify_map_validation_and_cleanup()
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_kthread_lifecycle()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_kthread_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto& sections = hng_test_program_sections(kKthreadSkeleton);
+    const auto programs  = static_cast<std::uint64_t>(sections.size());
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_kthread_probe(paths);
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(loader->stats().line == "kthread");
+        require_logic_error([&] { (void)loader->maps(); });
+
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
+        const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "kthread");
+        REQUIRE(prepared.total_programs == programs);
+        REQUIRE(prepared.attached_programs == 0);
+        REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(prepared.attach_failed == 0);
+
+        const hng::KthreadProbeMaps maps = loader->maps();
+        REQUIRE(maps.events_ringbuf().fd() == hng_test_last_kthread_events_fd);
+        REQUIRE(maps.reserve_failures_map().fd() ==
+                hng_test_last_kthread_reserve_failures_fd);
+        REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
+        REQUIRE(maps.reserve_failures_map().spec().type ==
+                BPF_MAP_TYPE_PERCPU_ARRAY);
+        REQUIRE(maps.reserve_failures_map().spec().key_size ==
+                sizeof(std::uint32_t));
+        REQUIRE(maps.reserve_failures_map().spec().value_size ==
+                sizeof(std::uint64_t));
+        REQUIRE(maps.reserve_failures_map().spec().max_entries == 1);
+
+        const int attaches_before = hng_test_attach_calls;
+        REQUIRE(loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
+        REQUIRE(hng_test_attach_calls ==
+                attaches_before + static_cast<int>(programs));
+        REQUIRE(hng_test_live_links == static_cast<int>(programs));
+        REQUIRE(loader->stats().attached_programs == programs);
+
+        loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_links == 0);
+        REQUIRE(loader->stats().attached_programs == 0);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+
+    reset_stub();
+    {
+        hng_test_kthread_event_spec_override =
+            hng_test_map_spec{BPF_MAP_TYPE_HASH, 4, 8, 1};
+        auto loader = hng::BpfLoaderFactory::create_kthread_probe(paths);
+        REQUIRE(!loader->prepare());
+        REQUIRE(hng_test_live_skeletons == 0);
+        hng_test_kthread_event_spec_override.reset();
+    }
+    {
+        hng_test_kthread_reserve_spec_override =
+            hng_test_map_spec{BPF_MAP_TYPE_PERCPU_ARRAY, 4, 8, 2};
+        auto loader = hng::BpfLoaderFactory::create_kthread_probe(paths);
+        REQUIRE(!loader->prepare());
+        REQUIRE(hng_test_live_skeletons == 0);
+        hng_test_kthread_reserve_spec_override.reset();
+    }
+    REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_kallsyms_precheck()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_kthread_programs(tracefs);
+    // kthread_create_on_node 缺失，其余探针符号存在。
+    kallsyms.write({"wake_up_new_task"});
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto& sections = hng_test_program_sections(kKthreadSkeleton);
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_kthread_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().line == "kthread");
+        REQUIRE(loader->stats().total_programs == sections.size());
+        REQUIRE(loader->stats().skipped_probes == 1);
+
+        bpf_program* present = find_program("kprobe/wake_up_new_task");
+        bpf_program* missing = find_program("kretprobe/kthread_create_on_node");
+        REQUIRE(present != nullptr && present->autoload);
+        REQUIRE(missing != nullptr && !missing->autoload);
+
+        REQUIRE(loader->attach());
+        REQUIRE(present->attached);
+        REQUIRE(!missing->attached);
+        REQUIRE(loader->stats().attached_programs == sections.size() - 1);
+        loader->detach();
+        REQUIRE(hng_test_live_links == 0);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+
+    // section 中的 +offset 后缀会被剥离；空路径保持全部启用。
+    {
+        bpf_object object;
+        object.programs.push_back(
+            bpf_program{"kprobe/wake_up_new_task+0x10", true, false});
+        object.programs.push_back(
+            bpf_program{"kretprobe/kthread_create_on_node", true, false});
+        kallsyms.write({"wake_up_new_task"});
+        REQUIRE(hng::detail::skip_missing_kprobes(&object, kallsyms.file) == 1);
+        REQUIRE(object.programs[0].autoload);
+        REQUIRE(!object.programs[1].autoload);
+    }
+    {
+        bpf_object object;
+        object.programs.push_back(
+            bpf_program{"kprobe/wake_up_new_task", true, false});
+        REQUIRE(hng::detail::skip_missing_kprobes(&object, {}) == 0);
+        REQUIRE(object.programs[0].autoload);
+    }
 }
 
 }  // namespace
@@ -426,12 +627,16 @@ int main()
 {
     try {
         TempTracefs tracefs;
+        TempKallsyms kallsyms;
         REQUIRE(!tracefs.root.empty());
+        REQUIRE(!kallsyms.file.empty());
         add_syscall_programs(tracefs);
-        verify_lifecycle(tracefs.root);
+        verify_lifecycle({tracefs.root, kallsyms.file});
         verify_skips_missing_tracepoint();
         verify_attach_failure_accounting();
         verify_map_validation_and_cleanup();
+        verify_kthread_lifecycle();
+        verify_kallsyms_precheck();
         std::printf("PASS: bpf loader, %d checks (skeleton mocks)\n", checks);
         return 0;
     }

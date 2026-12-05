@@ -2,8 +2,10 @@
  * @file test_runtime_engine_sources.cc
  * @brief 运行时引擎的多源轮转、每源预算与载荷变体，控制平面走替身。
  */
+#include "agent/runtime_engine/include/runtime_engine_component.hpp"
 #include "agent/runtime_engine/src/runtime_draft.hpp"
 #include "agent/runtime_engine/src/runtime_engine.hpp"
+#include "agent/util/include/event_channel.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -74,7 +76,9 @@ class CountingSource final : public hng::SemanticSource {
 
     CountingSource(const char* source_name, std::size_t pending,
                    std::uint32_t pid_base, Order& order)
-        : name_(source_name), pending_(pending), pid_base_(pid_base),
+        : name_(source_name),
+          pending_(pending),
+          pid_base_(pid_base),
           order_(order)
     {
     }
@@ -95,8 +99,7 @@ class CountingSource final : public hng::SemanticSource {
         max_capacity_.store(std::max(max_capacity_.load(), capacity));
         const std::size_t taken = std::min(pending_.load(), capacity);
         for (std::size_t i = 0; i < taken; ++i) {
-            out[i].event =
-                make_event(pid_base_ + static_cast<std::uint32_t>(i));
+            out[i].event = make_event(pid_base_ + static_cast<std::uint32_t>(i));
             out[i].decision = ContextDeriveDecision{};
         }
         pending_.fetch_sub(taken);
@@ -106,6 +109,10 @@ class CountingSource final : public hng::SemanticSource {
 
     std::size_t pending() const noexcept { return pending_.load(); }
     std::size_t calls() const noexcept { return calls_.load(); }
+
+    /// @brief 固定上报的丢包数，用于核对引擎按源名归集
+    void set_dropped(std::uint64_t value) noexcept { dropped_ = value; }
+    std::uint64_t dropped() const noexcept override { return dropped_; }
     std::size_t max_capacity() const noexcept { return max_capacity_.load(); }
     std::size_t max_taken() const noexcept { return max_taken_.load(); }
 
@@ -117,9 +124,10 @@ class CountingSource final : public hng::SemanticSource {
     std::atomic<std::size_t> calls_{0};
     std::atomic<std::size_t> max_capacity_{0};
     std::atomic<std::size_t> max_taken_{0};
+    std::uint64_t dropped_ = 0;
 };
 
-/// @brief 记录投递数并核对 syscall 载荷变体
+/// @brief 记录投递数并核对载荷变体
 class Sink final : public RuntimeDecisionSink {
    public:
     void on_event(const hng::RuntimeEvent& event,
@@ -132,6 +140,14 @@ class Sink final : public RuntimeDecisionSink {
                 bad_variant.fetch_add(1);
             }
         }
+        else if (std::holds_alternative<hng::kthread_semantic_data>(event.data)) {
+            const hng::kthread_semantic_data& kthread =
+                std::get<hng::kthread_semantic_data>(event.data);
+            if (kthread.head.pid != event.runtimeInfo.process.pid) {
+                bad_variant.fetch_add(1);
+            }
+            kthread_calls.fetch_add(1);
+        }
         else {
             bad_variant.fetch_add(1);
         }
@@ -140,14 +156,14 @@ class Sink final : public RuntimeDecisionSink {
 
     std::atomic<int> calls{0};
     std::atomic<int> bad_variant{0};
+    std::atomic<int> kthread_calls{0};
 };
 
 void run_two_sources()
 {
     CountingSource::Order order_a;
     CountingSource::Order order_b;
-    auto owned_a =
-        std::make_unique<CountingSource>("a", 100, 1000, order_a);
+    auto owned_a = std::make_unique<CountingSource>("a", 100, 1000, order_a);
     auto owned_b = std::make_unique<CountingSource>("b", 5, 2000, order_b);
     CountingSource* source_a = owned_a.get();
     CountingSource* source_b = owned_b.get();
@@ -177,12 +193,120 @@ void run_two_sources()
     REQUIRE(engine.stats().syscall_dropped == 0);
 }
 
+/// @brief 一条内核线程语义事件，变体下标与 32..34 对应
+hng::kthread_semantic_data make_kthread(std::uint32_t pid, hng::Subtype subtype)
+{
+    hng::kthread_semantic_data event;
+    event.head.pid            = pid;
+    event.head.pid_start_time = pid * 10ull;
+    event.head.type           = hng::EventType::KTHREAD_EVENT;
+    event.head.subtype        = subtype;
+    event.head.task_kind      = hng::TaskKind::KTHREAD;
+    event.head.tid            = pid;
+    event.head.corr.kind      = hng::CorrKind::KTASK;
+    event.head.corr.matchType = hng::CorrMatchType::ORPHAN;
+    if (subtype == hng::Subtype::BIRTH) {
+        event.data.emplace<hng::kthread_birth_semantic_data>();
+    }
+    else if (subtype == hng::Subtype::EXIT) {
+        event.data.emplace<hng::kthread_exit_semantic_data>();
+    }
+    else {
+        event.data.emplace<hng::kthread_rename_semantic_data>();
+    }
+    return event;
+}
+
+/// @brief 真实内核线程源与测试源混跑：轮转、变体与源名归集
+void run_kthread_source()
+{
+    hng::EventChannel<hng::kthread_semantic_data> channel(32);
+
+    CountingSource::Order order_other;
+    auto owned_other =
+        std::make_unique<CountingSource>("syscall", 4, 1000, order_other);
+    CountingSource* source_other = owned_other.get();
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_other));
+    // 控制平面未接线：内核线程源只做注册表与归属的空转
+    hng::add_kthread_source(options, &channel.reader(), nullptr, nullptr, nullptr,
+                            nullptr, nullptr, nullptr);
+
+    RuntimeEngine engine(std::move(options));
+    Sink sink;
+    engine.add_system_sink(&sink);
+
+    channel.writer().push(make_kthread(3001, hng::Subtype::BIRTH));
+    channel.writer().push(make_kthread(3002, hng::Subtype::EXIT));
+    channel.writer().push(make_kthread(3003, hng::Subtype::RENAME));
+
+    std::thread thread([&engine] { engine.run(); });
+
+    REQUIRE(wait_until([&sink] { return sink.calls.load() == 7; }));
+    engine.stop();
+    thread.join();
+
+    REQUIRE(sink.kthread_calls.load() == 3);
+    REQUIRE(sink.bad_variant.load() == 0);
+    REQUIRE(source_other->pending() == 0);
+
+    const hng::RuntimeEngineStats stats = engine.stats();
+    // 内核线程源没有通道丢包，但必须在逐源表里出现一次
+    std::size_t kthread_lines           = 0;
+    for (const hng::RuntimeSourceDrop& entry : stats.source_drops) {
+        if (entry.line == "kthread") {
+            ++kthread_lines;
+            REQUIRE(entry.dropped == 0);
+        }
+    }
+    REQUIRE(kthread_lines == 1);
+    REQUIRE(stats.source_drops.size() == 2);
+    REQUIRE(stats.syscall_dropped == 0);
+}
+
+/// @brief 逐源丢包表按源名归集，legacy syscall_dropped 只取 syscall 源
+void run_source_drops()
+{
+    CountingSource::Order order_syscall;
+    CountingSource::Order order_kthread;
+    CountingSource::Order order_other;
+    auto owned_syscall =
+        std::make_unique<CountingSource>("syscall", 0, 0, order_syscall);
+    auto owned_kthread =
+        std::make_unique<CountingSource>("kthread", 0, 0, order_kthread);
+    auto owned_other = std::make_unique<CountingSource>("net", 0, 0, order_other);
+    owned_syscall->set_dropped(11);
+    owned_kthread->set_dropped(7);
+    owned_other->set_dropped(3);
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_syscall));
+    options.sources.push_back(std::move(owned_kthread));
+    options.sources.push_back(std::move(owned_other));
+
+    RuntimeEngine engine(std::move(options));
+    const hng::RuntimeEngineStats stats = engine.stats();
+
+    // legacy 字段只取名为 syscall 的那一条，不求和
+    REQUIRE(stats.syscall_dropped == 11);
+    REQUIRE(stats.source_drops.size() == 3);
+    REQUIRE(stats.source_drops[0].line == "syscall");
+    REQUIRE(stats.source_drops[0].dropped == 11);
+    REQUIRE(stats.source_drops[1].line == "kthread");
+    REQUIRE(stats.source_drops[1].dropped == 7);
+    REQUIRE(stats.source_drops[2].line == "net");
+    REQUIRE(stats.source_drops[2].dropped == 3);
+}
+
 }  // namespace
 
 int main()
 {
     try {
         run_two_sources();
+        run_kthread_source();
+        run_source_drops();
         std::printf("PASS: runtime engine sources, %d checks\n", checks);
         return 0;
     }

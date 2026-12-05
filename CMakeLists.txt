@@ -37,8 +37,11 @@ find_package(Protobuf REQUIRED)
 set(PROTO_GEN_DIR ${CMAKE_BINARY_DIR}/generated/event_data)
 file(MAKE_DIRECTORY ${PROTO_GEN_DIR})
 
-# 载荷由 proto 生成；手写的事件结构 syscall_event.hpp 为 header-only，
-# 订阅过滤器 filter_expr / runtime_info_filter 有实现源文件
+# 载荷由 proto 生成；手写的事件结构 syscall_event.hpp / kthread_event.hpp 为
+# header-only，订阅过滤器 filter_expr / runtime_info_filter 有实现源文件。
+# 各 TYPE 的语义载荷分别落在 syscall_event.proto / kthread_event.proto；
+# cli_service.proto 只承载服务报文与 eventrecord 的 oneof 包装，由 CLI 模块
+# 单独生成并引用这里生成的载荷头。
 add_library(hng_event_data STATIC
     agent/event_data/src/filter_expr.cc
     agent/event_data/src/runtime_info_filter.cc
@@ -49,7 +52,7 @@ target_include_directories(hng_event_data PUBLIC
 )
 target_link_libraries(hng_event_data PUBLIC protobuf::libprotobuf)
 protobuf_generate(TARGET hng_event_data LANGUAGE cpp
-    PROTOS proto/syscall_event.proto
+    PROTOS proto/syscall_event.proto proto/kthread_event.proto
     IMPORT_DIRS ${HNG_SOURCE_DIR}/proto
     PROTOC_OUT_DIR ${PROTO_GEN_DIR}
 )
@@ -125,6 +128,7 @@ add_library(hng_semantic STATIC
     agent/semantic/src/path/token_validator.cc
     agent/semantic/src/semantic.cc
     agent/semantic/src/semantic_component.cc
+    agent/semantic/src/semantic_kthread.cc
     agent/semantic/src/semantic_syscall.cc
 )
 target_include_directories(hng_semantic PUBLIC
@@ -376,6 +380,7 @@ add_subdirectory(agent/role_filter)
 # ============================================================
 add_library(hng_runtime_engine STATIC
     agent/runtime_engine/src/attribution_service.cc
+    agent/runtime_engine/src/kthread_semantic_source.cc
     agent/runtime_engine/src/runtime_engine.cc
     agent/runtime_engine/src/runtime_engine_component.cc
     agent/runtime_engine/src/runtime_event_dispatcher.cc

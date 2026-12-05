@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,8 +126,8 @@ const hng::ProcessSeedEntry* find_entry(const hng::ProcessSnapshot& snapshot,
     return nullptr;
 }
 
-const hng::KernelTaskSeedEntry* find_kthread(
-    const hng::ProcessSnapshot& snapshot, uint32_t pid)
+const hng::KernelTaskSeedEntry* find_kthread(const hng::ProcessSnapshot& snapshot,
+                                             uint32_t pid)
 {
     for (const hng::KernelTaskSeedEntry& entry : snapshot.kthreads.entries) {
         if (entry.id.pid == pid) {
@@ -227,8 +228,7 @@ void run_skips()
     CHECK(snapshot.anomalies.zombie_skipped == 2, "Z 与 X 都应跳过");
     CHECK(snapshot.anomalies.kthread_seeded == 1,
           "PF_KTHREAD 应进入内核线程批次");
-    CHECK(snapshot.anomalies.exe_unreadable == 0,
-          "被跳过的进程不应尝试读取 exe");
+    CHECK(snapshot.anomalies.exe_unreadable == 0, "被跳过的进程不应尝试读取 exe");
     CHECK(snapshot.batch.entries.size() == 1, "用户批次只保留普通进程");
     CHECK(snapshot.kthreads.entries.size() == 1, "内核线程批次应有一条");
     const hng::ProcessSeedEntry* entry = find_entry(snapshot, 6);
@@ -357,6 +357,22 @@ void run_malformed_stat()
           "stat 缺失（扫描期间退出）应静默跳过");
 }
 
+void run_process_identity()
+{
+    FakeProc proc_root;
+    proc_root.write_stat("77", stat_line(77, "hng_agent", 'S', 1, 0, 12345));
+
+    const std::optional<hng::Process> found =
+        read_process_identity(77, proc_root.path());
+    CHECK(found.has_value() && found->pid == 77 && found->pid_start_time == 12345,
+          "read_process_identity 应返回 pid 与 starttime");
+
+    CHECK(!read_process_identity(78, proc_root.path()).has_value(),
+          "目标不存在时应为空");
+    CHECK(!read_process_identity(0, proc_root.path()).has_value(),
+          "pid 0 应视为无效");
+}
+
 void run_root_unavailable()
 {
     const std::filesystem::path missing =
@@ -382,6 +398,7 @@ int main()
     run_parent_missing();
     run_exe_unreadable();
     run_malformed_stat();
+    run_process_identity();
     run_root_unavailable();
 
     if (g_fail) {

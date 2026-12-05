@@ -123,8 +123,7 @@ bool parse_stat(const std::string& content, ParsedStat& out)
 {
     const std::size_t close = content.rfind(')');
     const std::size_t open  = content.find('(');
-    if (close == std::string::npos || open == std::string::npos ||
-        open > close) {
+    if (close == std::string::npos || open == std::string::npos || open > close) {
         return false;
     }
     out.comm.assign(content.data() + open + 1, close - open - 1);
@@ -172,6 +171,28 @@ bool parse_stat(const std::string& content, ParsedStat& out)
 }
 
 }  // namespace
+
+std::optional<hng::Process> read_process_identity(pid_t pid,
+                                                  const std::string& proc_root)
+{
+    if (pid <= 0) {
+        return std::nullopt;
+    }
+    const std::string base = proc_root + "/" + std::to_string(pid);
+    std::string content;
+    int err = 0;
+    if (!read_file(base + "/stat", content, err)) {
+        return std::nullopt;
+    }
+    ParsedStat stat;
+    if (!parse_stat(content, stat)) {
+        return std::nullopt;
+    }
+    hng::Process process;
+    process.pid            = static_cast<uint32_t>(pid);
+    process.pid_start_time = stat.start_time;
+    return process;
+}
 
 ProcessSnapshotReader::ProcessSnapshotReader(std::string proc_root)
     : proc_root_(std::move(proc_root))

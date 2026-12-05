@@ -282,11 +282,16 @@ func convertEventResponse(response *clisv.ReceiveEventResponse) ([]model.StreamI
 }
 
 func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
-	event, ok := record.GetEvent().(*clisv.Eventrecord_SyscallEv)
-	if !ok {
+	var payload model.Payload
+	var err error
+	switch data := record.GetEvent().(type) {
+	case *clisv.Eventrecord_SyscallEv:
+		payload, err = convertSyscallPayload(data.SyscallEv)
+	case *clisv.Eventrecord_KthreadEv:
+		payload, err = convertKthreadPayload(data.KthreadEv)
+	default:
 		return model.Event{}, fmt.Errorf("ReceiveEvent: unknown event payload")
 	}
-	payload, err := convertSyscallPayload(event.SyscallEv)
 	if err != nil {
 		return model.Event{}, err
 	}
@@ -296,6 +301,44 @@ func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
 	}, nil
 }
 
+// convertKthreadPayload 把内核线程载荷转成 model.Payload；Kind 取 subtype 名。
+// 载荷字段是内核事实的裸值，task_kind 类字段按 0..2 的原始取值下发。
+func convertKthreadPayload(in *clisv.KthreadEventData) (model.Payload, error) {
+	switch data := in.GetKData().(type) {
+	case *clisv.KthreadEventData_BirthData:
+		value := data.BirthData
+		return payload(model.SubtypeBirth, map[string]any{
+			"task_flags":        value.GetTaskFlags(),
+			"creator_tid":       value.GetCreatorTid(),
+			"creator_task_kind": value.GetCreatorTaskKind(),
+			"real_parent_pid":   value.GetRealParentPid(),
+			"creator_source":    value.GetCreatorSource(),
+			"umh_hint":          value.GetUmhHint(),
+			"creator_comm":      value.GetCreatorComm(),
+		}), nil
+
+	case *clisv.KthreadEventData_ExitData:
+		value := data.ExitData
+		return payload(model.SubtypeExit, map[string]any{
+			"exit_code":   value.GetExitCode(),
+			"exit_signal": value.GetExitSignal(),
+			"lifetime_ns": value.GetLifetimeNs(),
+			"task_flags":  value.GetTaskFlags(),
+		}), nil
+
+	case *clisv.KthreadEventData_RenameData:
+		value := data.RenameData
+		return payload(model.SubtypeRename, map[string]any{
+			"old_comm":          value.GetOldComm(),
+			"renamer_tid":       value.GetRenamerTid(),
+			"renamer_task_kind": value.GetRenamerTaskKind(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown kthread payload")
+	}
+}
+
 func convertEventHead(in *clisv.Eventhead) model.Head {
 	if in == nil {
 		return model.Head{}
@@ -303,9 +346,13 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 	var corr *model.Corr
 	if in.GetCorrId() != 0 ||
 		in.GetCorrMatchType() != clisv.CorrMatchType_CORR_MATCH_NONE {
+		id := ""
+		if in.GetCorrId() != 0 {
+			id = fmt.Sprintf("0x%x", in.GetCorrId())
+		}
 		corr = &model.Corr{
 			Kind:               corrKindFromProto(in.GetCorrKind()),
-			ID:                 fmt.Sprintf("0x%x", in.GetCorrId()),
+			ID:                 id,
 			MatchType:          corrMatchFromProto(in.GetCorrMatchType()),
 			InitiatorPID:       in.GetCorrInitiatorPid(),
 			InitiatorStartTime: in.GetCorrInitiatorStartTime(),

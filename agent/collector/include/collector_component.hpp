@@ -7,6 +7,7 @@
 #ifndef HNG_COLLECTOR_COMPONENT_HPP_
 #define HNG_COLLECTOR_COMPONENT_HPP_
 
+#include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
@@ -15,6 +16,7 @@
 #include <optional>
 #include <vector>
 
+struct kthread_event;
 struct syscall_event;
 
 namespace hng {
@@ -24,7 +26,7 @@ class EventChannelWriter;
 
 /**
  * @brief 采集组件的构造选项。
- * @details 原始事件通道与 syscall map 视图均由装配层提供；空写端或空
+ * @details 原始事件通道与各采集域的 map 视图均由装配层提供；空写端或空
  *          map 表示该线未接线。
  */
 struct CollectorOptions {
@@ -32,6 +34,10 @@ struct CollectorOptions {
     hng::EventChannelWriter<::syscall_event>* syscall_sink = nullptr;
     /// 系统调用 map 视图；与 syscall_sink 同时有值才构造系统调用线
     std::optional<hng::SyscallProbeMaps> syscall_maps;
+    /// 内核线程原始事件通道写端
+    hng::EventChannelWriter<::kthread_event>* kthread_sink = nullptr;
+    /// 内核线程 map 视图；与 kthread_sink 同时有值才构造内核线程线
+    std::optional<hng::KthreadProbeMaps> kthread_maps;
 };
 
 /**

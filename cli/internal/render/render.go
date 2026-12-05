@@ -407,7 +407,7 @@ func eventDetail(head model.Head, p model.Payload) string {
 	if head.TaskKind != "" && head.TaskKind != model.TaskKindUser {
 		detail += " KIND=" + string(head.TaskKind)
 	}
-	if head.Corr != nil {
+	if head.Corr != nil && head.Corr.ID != "" {
 		detail += fmt.Sprintf(" CORR=%s:%s", head.Corr.Kind, head.Corr.ID)
 	}
 	return detail

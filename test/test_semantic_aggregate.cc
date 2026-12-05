@@ -97,6 +97,9 @@ void run_single_line()
 
     const hng::SemanticStats stats = semantic.stats();
     REQUIRE(stats.processed_syscall == 201);
+    REQUIRE(stats.lines.size() == 1);
+    REQUIRE(stats.lines[0].line == "syscall");
+    REQUIRE(stats.lines[0].processed == 201);
 }
 
 void drain_on_stop()

@@ -3,6 +3,7 @@ syntax = "proto3";
 package hng.clisv;
 
 import "syscall_event.proto";
+import "kthread_event.proto";
 
 message role
 {
@@ -436,6 +437,17 @@ message syscall_event_data
     }
 }
 
+// 内核线程事件载荷；三个 SUBTYPE 互斥，载荷消息定义在 kthread_event.proto
+message kthread_event_data
+{
+    oneof k_data
+    {
+        hng.kthread_birth_data birth_data   = 1;
+        hng.kthread_exit_data exit_data     = 2;
+        hng.kthread_rename_data rename_data = 3;
+    }
+}
+
 // CLI订阅流事件的头
 message eventhead
 {
@@ -498,6 +510,7 @@ message eventrecord
     oneof event
     {
         syscall_event_data syscall_ev = 2;
+        kthread_event_data kthread_ev = 4;
     }
     reserved 3;
     reserved "file_ev";

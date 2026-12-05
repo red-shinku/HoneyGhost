@@ -584,6 +584,40 @@ void liveness()
     filter.drain();
     require(!view->contains({123, 42}), "明确退出撤销忽略项");
 }
+void persistent_ignore()
+{
+    Fixture fixture;
+    const Process self{900, 1900}, member{901, 1901};
+    fixture.lookup.set({1, "ignored.service"}, {member});
+
+    require(!fixture.filter->add_persistent_ignore({0, 0}),
+            "空身份不应写入长期忽略项");
+    require(fixture.filter->add_persistent_ignore(self), "长期忽略项应写入成功");
+    require(fixture.map->contains(self), "长期忽略项应立即进入 map");
+
+    fixture.filter->on_role_joined({1, "ignored.service"});
+    fixture.filter->drain();
+    require(fixture.map->contains(member), "角色成员仍按策略加入");
+
+    fixture.filter->on_role_left({1, "ignored.service"});
+    fixture.filter->drain();
+    require(fixture.map->contains(self), "角色退出后长期忽略项不得被撤销");
+    require(!fixture.map->contains(member), "角色成员退出后应撤销");
+
+    Lookup lookup;
+    auto backend     = std::make_unique<Map>();
+    Map* map         = backend.get();
+    map->fail_ignore = 1;
+    RoleFilterOptions options;
+    options.liveness = [](Process) { return ProcessLiveness::ALIVE; };
+    RoleFilter filter(lookup, policy(""), std::move(backend), options);
+    require(!filter.add_persistent_ignore(self), "map 写入失败应返回 false");
+    require(!map->contains(self) && filter.stats().map_errors == 1,
+            "失败应计入 map 错误");
+    filter.drain();
+    require(map->contains(self), "刷新应补写长期忽略项");
+}
+
 }  // namespace
 int main()
 {
@@ -595,6 +629,7 @@ int main()
         member_notifications();
         member_prompt();
         liveness();
+        persistent_ignore();
         std::printf("PASS: role_filter, %d checks\n", checks);
         return 0;
     }

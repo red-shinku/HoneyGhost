@@ -19,6 +19,7 @@
 #include "agent/bpf_loader/include/bpf_environment.hpp"
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
 #include "agent/bpf_loader/include/bpf_program_group.hpp"
+#include "agent/bpf_loader/include/kthread_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
 #include "agent/assembly/src/proc_snapshot.hpp"
 #include "agent/collector/include/collector_component.hpp"
@@ -30,6 +31,7 @@
 #include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_component.hpp"
 #include "agent/control_plane/include/role_component.hpp"
+#include "agent/event_data/include/kthread_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/role_discovery/include/role_discovery_component.hpp"
 #include "agent/role_discovery/include/role_discovery_factory.hpp"
@@ -51,7 +53,9 @@
 #include <exception>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
+#include <unistd.h>
 #include <utility>
 
 namespace hng {
@@ -65,7 +69,9 @@ struct Assembly::Impl final : public PipelineStatsService {
     explicit Impl(AssemblyOptions opts)
         : options(std::move(opts)),
           raw_syscall_ch(options.raw_queue_capacity),
-          semantic_syscall_ch(options.semantic_queue_capacity)
+          semantic_syscall_ch(options.semantic_queue_capacity),
+          raw_kthread_ch(options.raw_queue_capacity),
+          semantic_kthread_ch(options.semantic_queue_capacity)
     {
     }
 
@@ -117,12 +123,16 @@ struct Assembly::Impl final : public PipelineStatsService {
     AssemblyOptions options;
     hng::EventChannel<::syscall_event> raw_syscall_ch;
     hng::EventChannel<hng::syscall_semantic_data> semantic_syscall_ch;
+    hng::EventChannel<::kthread_event> raw_kthread_ch;
+    hng::EventChannel<hng::kthread_semantic_data> semantic_kthread_ch;
     ::ContextMaintainer maintainer;
     /// @brief 控制面三个组件的聚合句柄
     std::unique_ptr<hng::ControlPlane> control_plane;
 #ifdef HNG_HAVE_COLLECTOR
     /// @brief 系统调用 BPF 程序加载器；collect 为 false 时为空
     std::unique_ptr<hng::SyscallProbeLoader> syscall_loader;
+    /// @brief 内核线程 BPF 程序加载器；collect 为 false 时为空
+    std::unique_ptr<hng::KthreadProbeLoader> kthread_loader;
     /// @brief 非拥有登记 BPF 程序加载器，统一驱动生命周期
     hng::BpfProgramGroup bpf_programs;
     /// @brief 采集组件；collect 为 false 时为空
@@ -176,30 +186,47 @@ void Assembly::Impl::build_pipeline()
 #ifdef HNG_HAVE_COLLECTOR
     if (options.collect) {
         syscall_loader = BpfLoaderFactory::create_syscall_probe();
+        kthread_loader = BpfLoaderFactory::create_kthread_probe();
         bpf_programs.add(*syscall_loader);
+        bpf_programs.add(*kthread_loader);
         if (!bpf_programs.prepare_all()) {
             throw std::runtime_error("fail to prepare BPF programs");
         }
-        collector = CollectorFactory::create(
-            {&raw_syscall_ch.writer(), syscall_loader->maps()});
+        hng::CollectorOptions collector_options;
+        collector_options.syscall_sink = &raw_syscall_ch.writer();
+        collector_options.syscall_maps = syscall_loader->maps();
+        collector_options.kthread_sink = &raw_kthread_ch.writer();
+        collector_options.kthread_maps = kthread_loader->maps();
+        collector = CollectorFactory::create(std::move(collector_options));
         if (!collector->prepare()) {
             throw std::runtime_error("fail to prepare collector");
         }
         hng::SemanticOptions semantic_options;
         hng::add_syscall_line(semantic_options, &raw_syscall_ch.reader(),
                               &semantic_syscall_ch.writer());
+        hng::add_kthread_line(semantic_options, &raw_kthread_ch.reader(),
+                              &semantic_kthread_ch.writer());
         semantic = SemanticFactory::create(std::move(semantic_options));
     }
 #endif
 
     hng::RuntimeEngineOptions engine_options;
-    hng::add_syscall_source(
-        engine_options, &semantic_syscall_ch.reader(), &maintainer,
-        &control_plane->process().join_service(),
-        &control_plane->process().update_service(),
-        &control_plane->process().lookup_service(),
-        &control_plane->role().join_service(),
-        &control_plane->role().lookup_service(), &control_plane->registrar());
+    hng::add_syscall_source(engine_options, &semantic_syscall_ch.reader(),
+                            &maintainer, &control_plane->process().join_service(),
+                            &control_plane->process().update_service(),
+                            &control_plane->process().lookup_service(),
+                            &control_plane->role().join_service(),
+                            &control_plane->role().lookup_service(),
+                            &control_plane->registrar(),
+                            &control_plane->lookup());
+    hng::add_kthread_source(engine_options, &semantic_kthread_ch.reader(),
+                            &maintainer, &control_plane->process().join_service(),
+                            &control_plane->process().update_service(),
+                            &control_plane->process().lookup_service(),
+                            &control_plane->role().join_service(),
+                            &control_plane->role().lookup_service(),
+                            &control_plane->registrar(),
+                            &control_plane->lookup());
     engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
@@ -210,13 +237,14 @@ hng::PipelineStats Assembly::Impl::snapshot() const
     if (collector != nullptr) {
         stats.collector = collector->stats();
     }
-    if (syscall_loader != nullptr) {
-        const hng::BpfProgramStats program = syscall_loader->stats();
+    for (const hng::BpfProgramStats& program : bpf_programs.stats()) {
         for (hng::CollectorLineStats& line : stats.collector) {
-            if (line.line == "syscall") {
-                line.skipped_probes = program.skipped_probes;
-                line.attach_failed  = program.attach_failed;
+            if (line.line != program.line) {
+                continue;
             }
+            line.skipped_probes = program.skipped_probes;
+            line.attach_failed  = program.attach_failed;
+            break;
         }
     }
 #endif
@@ -232,11 +260,10 @@ hng::PipelineStats Assembly::Impl::snapshot() const
         target.idle_waits          = source.idle_waits;
         target.syscall_dropped     = source.syscall_dropped;
         target.origin_unattributed = source.origin_unattributed;
-        stats.engine = target;
+        stats.engine               = target;
     }
     if (control_plane != nullptr) {
-        stats.kernel_task =
-            hng::to_stage_stats(control_plane->lookup().stats());
+        stats.kernel_task = hng::to_stage_stats(control_plane->lookup().stats());
     }
     return stats;
 }
@@ -309,6 +336,21 @@ InitReport Assembly::Impl::initialize()
 #ifdef HNG_HAVE_COLLECTOR
     if (collector != nullptr) {
         io.attach_probe = [this] {
+            // 自我排除须先于挂探针写入名单；失败时不挂探针，避免采集自身。
+            const std::optional<hng::Process> self =
+                read_process_identity(::getpid());
+            if (!self.has_value()) {
+                HNG_LOG_ERROR(
+                    "cannot read agent process identity; refusing to attach");
+                return false;
+            }
+            if (role_filter != nullptr &&
+                !role_filter->add_persistent_ignore(*self)) {
+                HNG_LOG_ERROR(
+                    "cannot add agent process to ignore list; refusing to "
+                    "attach");
+                return false;
+            }
             return bpf_programs.attach_all() && collector->mark_ready();
         };
     }
@@ -383,6 +425,7 @@ void Assembly::Impl::release_components()
 #ifdef HNG_HAVE_COLLECTOR
     // collector 先释放 reader/fd 副本，再销毁 loader；group 只登记非拥有指针
     collector.reset();
+    kthread_loader.reset();
     syscall_loader.reset();
 #endif
     control_plane.reset();

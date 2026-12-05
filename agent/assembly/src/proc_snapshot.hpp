@@ -10,6 +10,7 @@
 #ifndef HNG_ASSEMBLY_PROC_SNAPSHOT_HPP_
 #define HNG_ASSEMBLY_PROC_SNAPSHOT_HPP_
 
+#include <optional>
 #include <string>
 
 #include "agent/event_data/include/process_seed.hpp"
@@ -38,5 +39,16 @@ class ProcessSnapshotReader {
    private:
     std::string proc_root_;
 };
+
+/**
+ * @brief 读取单个进程的 (tgid, 组长启动时间) 身份
+ * @param pid 目标进程 ID；0 视为无效
+ * @param proc_root /proc 的根路径；测试可注入临时目录
+ * @return 身份；目标不存在、stat 不可读或解析失败时为空
+ * @note 启动时间取 /proc/<pid>/stat 的 starttime（USER_HZ），与过滤 map 的
+ *       线程组组长口径一致。只读取 stat，不读取 exe 或父进程。
+ */
+std::optional<hng::Process> read_process_identity(
+    pid_t pid, const std::string& proc_root = "/proc");
 
 #endif  // HNG_ASSEMBLY_PROC_SNAPSHOT_HPP_

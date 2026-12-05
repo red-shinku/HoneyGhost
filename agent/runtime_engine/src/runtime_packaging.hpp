@@ -13,8 +13,8 @@
 /**
  * @brief 把语义事件组装成 RuntimeEvent
  * @details 无状态、与队列和线程无关的纯转换：进程身份取事件头的
- * (pid, pid_start_time)，事件来源恒为 SYSCALL_EVENT，语义子类型取内层载荷
- * 的 variant 索引，载荷按值搬运。
+ * (pid, pid_start_time)，父进程取 (ppid, ppid_start_time)，事件来源与语义
+ * 子类型取事件头，归属取调用方给出的快照，载荷按值搬运。
  */
 class RuntimePackaging {
    public:
@@ -24,6 +24,15 @@ class RuntimePackaging {
     /// @param origin 发起者归属快照，填入 originRoleID/originRoleLabel/
     ///               originContextID；corr 仍原样取事件头，不由它反推
     static hng::RuntimeEvent pack(hng::syscall_semantic_data src,
+                                  const AttributionSnapshot& subject,
+                                  const AttributionSnapshot& origin);
+
+    /// @brief 内核线程语义事件 → RuntimeEvent
+    /// @param src 语义事件；右值搬入产物
+    /// @param subject 主体归属快照；内核线程恒为空快照（0/0、exe 为空）
+    /// @param origin 发起者归属快照，填入 originRoleID/originRoleLabel/
+    ///               originContextID；corr 仍原样取事件头，不由它反推
+    static hng::RuntimeEvent pack(hng::kthread_semantic_data src,
                                   const AttributionSnapshot& subject,
                                   const AttributionSnapshot& origin);
 };

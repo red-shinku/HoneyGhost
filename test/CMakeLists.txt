@@ -455,7 +455,7 @@ endif()
 set(HNG_BPF_LOADER_MOCK_DIR ${CMAKE_CURRENT_BINARY_DIR}/bpf-loader-mocks)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/kernel)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/bpf)
-foreach(probe syscalls)
+foreach(probe syscalls kthread)
     configure_file(fixtures/bpf_loader_stub.hpp
         ${HNG_BPF_LOADER_MOCK_DIR}/kernel/${probe}.skel.h COPYONLY)
 endforeach()
@@ -469,7 +469,9 @@ configure_file(fixtures/libbpf_version_stub.h
 # 加载器生命周期：open/load、map ABI、跳过 tracepoint、attach/detach。
 add_executable(test_bpf_loader
     test_bpf_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc)
 target_include_directories(test_bpf_loader PRIVATE
     ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
@@ -505,6 +507,7 @@ add_executable(test_collector_syscall_line
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/collector/src/syscall_event_collector.cc)
 target_include_directories(test_collector_syscall_line PRIVATE
@@ -520,6 +523,34 @@ target_link_options(test_collector_syscall_line PRIVATE
     "LINKER:--wrap=libbpf_num_possible_cpus")
 add_test(NAME test_collector_syscall_line
     COMMAND test_collector_syscall_line)
+
+# 内核线程语义线：纯转换，无 IO / 无特权
+add_executable(test_semantic_kthread test_semantic_kthread.cc)
+target_link_libraries(test_semantic_kthread PRIVATE hng_semantic)
+add_test(NAME test_semantic_kthread COMMAND test_semantic_kthread)
+
+# 内核线程采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_kthread_line
+    test_collector_kthread_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/kthread_event_collector.cc)
+target_include_directories(test_collector_kthread_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_kthread_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_kthread_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_kthread_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_kthread_line
+    COMMAND test_collector_kthread_line)
 
 # 采集聚合：假线 + eventfd 验证 epoll 唤醒、预算与停机排空，不依赖 libbpf。
 add_executable(test_collector_aggregate

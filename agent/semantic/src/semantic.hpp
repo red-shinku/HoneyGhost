@@ -1,12 +1,14 @@
 #ifndef SEMANTIC_HPP
 #define SEMANTIC_HPP
 
+#include "agent/event_data/include/kthread_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/semantic/src/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/event_loop.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
+#include "kernel/include/kthread_event.h"
 #include "kernel/include/syscall_event.h"
 
 #include <atomic>
@@ -68,7 +70,7 @@ class SyscallSemanticLine final : public hng::SemanticLine {
     void close_sink() noexcept override;
 
     /// @brief 本线的累计计数快照；可从任意线程调用
-    hng::SemanticStats stats() const;
+    hng::SemanticLineStats stats() const override;
 
    private:
     Semantic_syscall syscall_tool_;
@@ -76,6 +78,55 @@ class SyscallSemanticLine final : public hng::SemanticLine {
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall_;
     std::atomic<std::uint64_t> processed_{0};
     std::atomic<std::uint64_t> path_unresolved_{0};
+};
+
+/**
+ * @brief 内核线程事件语义化工具。
+ * @details 按 hdr.subtype 分派到三种语义载荷；无状态、无队列。
+ * @note 同一实例可被单线程重复调用。
+ */
+class Semantic_kthread {
+   public:
+    Semantic_kthread() = default;
+
+    /**
+     * @brief 单条内核线程原始事件 → 语义事件（纯转换）。
+     * @param raw 内核线程原始事件
+     * @param[out] out 语义事件；头部按 raw 填充，载荷按 hdr.subtype 构造
+     */
+    void transform_one(const struct kthread_event& raw,
+                       hng::kthread_semantic_data& out) const;
+};
+
+/**
+ * @brief 内核线程语义线：原始内核线程事件 → 内核线程语义事件。
+ * @details 无队列；drain() 做转换与写输出。
+ * @note 未接线时 drain() 恒为 0；通道须比本对象活得更久。
+ */
+class KthreadSemanticLine final : public hng::SemanticLine {
+   public:
+    /**
+     * @brief 绑定内核线程原始事件读端与语义事件写端。
+     * @param raw_kthread 内核线程原始事件通道读端；未接线传 nullptr
+     * @param out_kthread 内核线程语义事件通道写端；未接线传 nullptr
+     */
+    KthreadSemanticLine(
+        hng::EventChannelReader<struct kthread_event>* raw_kthread,
+        hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread);
+
+    const char* name() const noexcept override;
+    int epoll_fd() const noexcept override;
+    std::size_t drain(std::size_t budget) override;
+    void close_sink() noexcept override;
+
+    /// @brief 本线的累计计数快照；可从任意线程调用
+    hng::SemanticLineStats stats() const override;
+
+   private:
+    Semantic_kthread kthread_tool_;
+    hng::EventChannelReader<struct kthread_event>* raw_kthread_;
+    hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread_;
+    std::atomic<std::uint64_t> processed_{0};
 };
 
 /**
@@ -146,8 +197,6 @@ class Semantic final : public hng::Component {
     void close_sinks() noexcept;
 
     std::vector<std::unique_ptr<hng::SemanticLine>> lines_;
-    /// @brief syscall 线视图，用于汇总 syscall 专用统计
-    std::vector<SyscallSemanticLine*> syscall_lines_;
     /// 输入等待与停机唤醒
     hng::EventLoop loop_;
     std::atomic<hng::ComponentState> lifecycle_{hng::ComponentState::READY};

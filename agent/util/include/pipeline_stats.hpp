@@ -37,7 +37,22 @@ struct CollectorLineStats {
     bool polling                   = false;  ///< 是否退回超时轮询
 };
 
+/// @brief 单条语义线的累计计数
+/// @note processed 是成功转换并尝试写入输出通道的事件数；raw_* 是输入通道
+///       的拒收计数，out_* 是输出通道的拒收计数，两者都由通道累计。
+struct SemanticLineStats {
+    std::string line;                   ///< 线名，取自语义线的 name()
+    std::uint64_t processed       = 0;  ///< 已转换的事件数
+    std::uint64_t raw_dropped     = 0;  ///< 输入通道满导致的拒收
+    std::uint64_t raw_rejected    = 0;  ///< 输入通道关闭导致的拒收
+    std::uint64_t out_dropped     = 0;  ///< 输出通道满导致的拒收
+    std::uint64_t out_rejected    = 0;  ///< 输出通道关闭导致的拒收
+    std::uint64_t path_unresolved = 0;  ///< 路径无法解析的事件数
+};
+
 /// @brief 语义聚合的累计计数
+/// @details lines 按线名逐条给出；其余字段是 syscall 线的聚合视图，保留给
+///          既有 CLI 消费方。
 struct SemanticStats {
     std::uint64_t processed_syscall    = 0;  ///< 已转换的系统调用原始事件
     std::uint64_t raw_syscall_dropped  = 0;
@@ -45,6 +60,8 @@ struct SemanticStats {
     std::uint64_t out_syscall_dropped  = 0;
     std::uint64_t out_syscall_rejected = 0;
     std::uint64_t path_unresolved = 0;  ///< 路径无法解析为绝对路径的文件事件数
+    /// 各语义线的累计计数快照
+    std::vector<SemanticLineStats> lines;
 };
 
 /// @brief 运行时引擎的累计计数，与 RuntimeEngineStats 的字段一一对应

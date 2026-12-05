@@ -8,11 +8,18 @@
 #include "agent/runtime_engine/src/runtime_engine.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
-#include "agent/runtime_engine/src/syscall_semantic_source.hpp"
 #include "agent/util/include/log.hpp"
+
+namespace {
+
+/// 系统调用源的名字；引擎按名字取它的丢包计数，不依赖源的具体类型
+constexpr std::string_view kSyscallSourceName = "syscall";
+
+}  // namespace
 
 RuntimeEngine::RuntimeEngine(hng::RuntimeEngineOptions options)
 {
@@ -50,13 +57,27 @@ std::uint64_t RuntimeEngine::syscall_dropped() const
 {
     std::uint64_t total = 0;
     for (const auto& source : sources_) {
-        const auto* syscall = dynamic_cast<const hng::SyscallSemanticSource*>(
-            source.get());
-        if (syscall != nullptr) {
-            total += syscall->dropped();
+        if (source != nullptr && kSyscallSourceName == source->name()) {
+            total += source->dropped();
         }
     }
     return total;
+}
+
+std::vector<hng::RuntimeSourceDrop> RuntimeEngine::source_drops() const
+{
+    std::vector<hng::RuntimeSourceDrop> drops;
+    drops.reserve(sources_.size());
+    for (const auto& source : sources_) {
+        if (source == nullptr) {
+            continue;
+        }
+        hng::RuntimeSourceDrop entry;
+        entry.line    = source->name();
+        entry.dropped = source->dropped();
+        drops.push_back(std::move(entry));
+    }
+    return drops;
 }
 
 void RuntimeEngine::run()
@@ -147,6 +168,7 @@ hng::RuntimeEngineStats RuntimeEngine::stats() const
     snapshot.syscall_dropped  = syscall_dropped();
     snapshot.origin_unattributed =
         origin_unattributed_.load(std::memory_order_relaxed);
+    snapshot.source_drops = source_drops();
     return snapshot;
 }
 
@@ -175,11 +197,10 @@ std::size_t RuntimeEngine::drain_events(RuntimeDraft* drafts)
         std::size_t round = 0;
         for (auto& source : sources_) {
             const std::size_t remaining = kMaxEventsPerWake - total;
-            const std::size_t want = std::min(kBudgetPerSource, remaining);
-            const std::size_t taken = source->take_round(drafts, want);
+            const std::size_t want      = std::min(kBudgetPerSource, remaining);
+            const std::size_t taken     = source->take_round(drafts, want);
             for (std::size_t i = 0; i < taken; ++i) {
-                const hng::RuntimeInformation& info =
-                    drafts[i].event.runtimeInfo;
+                const hng::RuntimeInformation& info = drafts[i].event.runtimeInfo;
                 if (info.roleID == 0 || info.contextID == 0) {
                     unsettled_events_.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -187,8 +208,7 @@ std::size_t RuntimeEngine::drain_events(RuntimeDraft* drafts)
                 if ((info.corr.initiator.pid != 0 ||
                      info.corr.initiator.pid_start_time != 0) &&
                     info.originRoleID == 0 && info.originContextID == 0) {
-                    origin_unattributed_.fetch_add(
-                        1, std::memory_order_relaxed);
+                    origin_unattributed_.fetch_add(1, std::memory_order_relaxed);
                 }
                 dispatcher_.dispatch(drafts[i].event, drafts[i].decision);
             }

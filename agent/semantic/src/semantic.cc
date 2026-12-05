@@ -36,8 +36,7 @@ std::vector<std::unique_ptr<hng::SemanticLine>> make_syscall_lines(
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
 {
     std::vector<std::unique_ptr<hng::SemanticLine>> lines;
-    lines.push_back(
-        hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+    lines.push_back(hng::make_syscall_semantic_line(raw_syscall, out_syscall));
     return lines;
 }
 
@@ -97,20 +96,19 @@ void SyscallSemanticLine::close_sink() noexcept
     }
 }
 
-hng::SemanticStats SyscallSemanticLine::stats() const
+hng::SemanticLineStats SyscallSemanticLine::stats() const
 {
-    hng::SemanticStats snapshot;
-    snapshot.processed_syscall =
-        processed_.load(std::memory_order_relaxed);
-    snapshot.path_unresolved =
-        path_unresolved_.load(std::memory_order_relaxed);
+    hng::SemanticLineStats snapshot;
+    snapshot.line            = name();
+    snapshot.processed       = processed_.load(std::memory_order_relaxed);
+    snapshot.path_unresolved = path_unresolved_.load(std::memory_order_relaxed);
     if (raw_syscall_ != nullptr) {
-        snapshot.raw_syscall_dropped  = raw_syscall_->dropped();
-        snapshot.raw_syscall_rejected = raw_syscall_->rejected();
+        snapshot.raw_dropped  = raw_syscall_->dropped();
+        snapshot.raw_rejected = raw_syscall_->rejected();
     }
     if (out_syscall_ != nullptr) {
-        snapshot.out_syscall_dropped  = out_syscall_->dropped();
-        snapshot.out_syscall_rejected = out_syscall_->rejected();
+        snapshot.out_dropped  = out_syscall_->dropped();
+        snapshot.out_rejected = out_syscall_->rejected();
     }
     return snapshot;
 }
@@ -132,9 +130,6 @@ Semantic::Semantic(std::vector<std::unique_ptr<hng::SemanticLine>> lines)
     for (auto& line : lines) {
         if (!line) {
             continue;
-        }
-        if (auto* syscall = dynamic_cast<SyscallSemanticLine*>(line.get())) {
-            syscall_lines_.push_back(syscall);
         }
         lines_.push_back(std::move(line));
     }
@@ -262,14 +257,20 @@ hng::ComponentState Semantic::state() const
 hng::SemanticStats Semantic::stats() const
 {
     hng::SemanticStats snapshot;
-    for (const SyscallSemanticLine* line : syscall_lines_) {
-        const hng::SemanticStats part = line->stats();
-        snapshot.processed_syscall += part.processed_syscall;
-        snapshot.raw_syscall_dropped += part.raw_syscall_dropped;
-        snapshot.raw_syscall_rejected += part.raw_syscall_rejected;
-        snapshot.out_syscall_dropped += part.out_syscall_dropped;
-        snapshot.out_syscall_rejected += part.out_syscall_rejected;
-        snapshot.path_unresolved += part.path_unresolved;
+    snapshot.lines.reserve(lines_.size());
+    for (const auto& line : lines_) {
+        const hng::SemanticLineStats part = line->stats();
+        // 既有 CLI 消费方只看 syscall 线；按线名把所有 syscall 行汇总成
+        // 兼容视图，多线时与旧实现一致。
+        if (part.line == "syscall") {
+            snapshot.processed_syscall    += part.processed;
+            snapshot.raw_syscall_dropped  += part.raw_dropped;
+            snapshot.raw_syscall_rejected += part.raw_rejected;
+            snapshot.out_syscall_dropped  += part.out_dropped;
+            snapshot.out_syscall_rejected += part.out_rejected;
+            snapshot.path_unresolved      += part.path_unresolved;
+        }
+        snapshot.lines.push_back(part);
     }
     return snapshot;
 }

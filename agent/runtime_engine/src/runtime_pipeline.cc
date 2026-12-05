@@ -7,6 +7,7 @@
 
 #include "agent/runtime_engine/src/runtime_pipeline.hpp"
 
+#include <optional>
 #include <utility>
 #include <variant>
 
@@ -19,6 +20,12 @@ namespace {
 /// 进程生命周期载荷中表示退出的语义名（与语义模块 syscall_name_str 一致）
 constexpr char kExitGroupName[] = "exit_group";
 
+/// 发起者身份是否已识别；{0,0} 表示未知
+bool initiator_known(const hng::Process& initiator)
+{
+    return initiator.pid != 0 || initiator.pid_start_time != 0;
+}
+
 }  // namespace
 
 RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
@@ -27,12 +34,14 @@ RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
                                  ProcessLookupService* process_lookup,
                                  RoleJoinService* role_join,
                                  RoleLookupService* role_lookup,
-                                 hng::KernelTaskRegistrar* kernel_tasks)
+                                 hng::KernelTaskRegistrar* kernel_tasks,
+                                 hng::KernelTaskLookup* kernel_task_lookup)
     : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),
       role_join_(role_join),
       kernel_tasks_(kernel_tasks),
+      kernel_task_lookup_(kernel_task_lookup),
       attribution_(process_lookup, role_lookup, ctx_maintainer)
 {
 }
@@ -100,16 +109,87 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
             exe_hint = payload.image();
         }
     }
-    const AttributionSnapshot subject =
-        attribution_.of(self, parent, exe_hint);
+    const AttributionSnapshot subject = attribution_.of(self, parent, exe_hint);
 
     // 发起者未知时保持全 0/空；区分依据是身份与启动时间是否都为 0
-    const hng::EventCorr corr = src.head.corr;
+    const hng::EventCorr corr         = src.head.corr;
     AttributionSnapshot origin;
-    if (corr.initiator.pid != 0 || corr.initiator.pid_start_time != 0) {
+    if (initiator_known(corr.initiator)) {
         origin = attribution_.of(corr.initiator, corr.initiator, {});
     }
 
     out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
     out.decision = decision;
+}
+
+std::size_t RuntimePipeline::take_round(hng::kthread_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_kthread(std::move(src), out[0]);
+    return 1;
+}
+
+void RuntimePipeline::handle_kthread(hng::kthread_semantic_data src,
+                                     RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+
+    switch (src.data.index()) {
+        case kBirthPayload: {
+            // 诞生事件的发起者即是事件头里的创建者；可为零身份
+            const hng::Process creator = src.head.corr.initiator;
+            if (kernel_tasks_ != nullptr) {
+                kernel_tasks_->upsert_birth(self, src.head.comm, creator);
+            }
+            break;
+        }
+        case kExitPayload:
+        case kRenamePayload: {
+            // 退出与改名没有自己的链起点：发起者由注册表回填，故须在
+            // 注销 / 改写之前查；回填失败时保持全 0，发起者归属未落定由
+            // 引擎的 origin_unattributed 统一计数
+            std::optional<hng::Process> creator;
+            if (kernel_task_lookup_ != nullptr) {
+                creator = kernel_task_lookup_->creator_of(self);
+            }
+            if (kernel_tasks_ != nullptr) {
+                if (src.data.index() == kExitPayload) {
+                    kernel_tasks_->remove(self);
+                }
+                else {
+                    kernel_tasks_->update_comm(self, src.head.comm);
+                }
+            }
+            if (creator.has_value() && initiator_known(*creator)) {
+                src.head.corr.id        = 0;
+                src.head.corr.kind      = hng::CorrKind::KTASK;
+                src.head.corr.matchType = hng::CorrMatchType::ORPHAN;
+                src.head.corr.initiator = *creator;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
+    // id 与发起者都为空视为无关联，整块不输出；避免把只有 ORPHAN 标记的
+    // 空块带到 wire 上。
+    if (src.head.corr.id == 0 && !initiator_known(src.head.corr.initiator)) {
+        src.head.corr = hng::EventCorr{};
+    }
+
+    // 内核线程不进进程树：主体归属恒为 0/0 且无镜像；发起者归属按创建者
+    // 快照填，创建者未知时保持全 0/空
+    const AttributionSnapshot subject;
+    AttributionSnapshot origin;
+    const hng::Process initiator = src.head.corr.initiator;
+    if (initiator_known(initiator)) {
+        origin = attribution_.of(initiator, initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
 }

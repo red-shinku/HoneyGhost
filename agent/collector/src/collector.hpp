@@ -5,11 +5,13 @@
 #ifndef COLLECTOR_HPP
 #define COLLECTOR_HPP
 
+#include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
 #include "agent/event_data/include/event_type.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
+#include "kernel/include/kthread_event.h"
 #include "kernel/include/syscall_event.h"
 
 #include <atomic>
@@ -20,6 +22,7 @@
 
 // ringbuf 与统计 map Reader 的资源归属及释放方式均为实现细节，定义只存在于 src/。
 namespace hng::detail {
+struct KthreadCollectorState;
 struct SyscallCollectorState;
 
 /**
@@ -28,11 +31,25 @@ struct SyscallCollectorState;
  * @param subtype 事件头里的语义子类型。
  * @return 记录字节数：事件头 + 该子类型的定长载荷；未知组合返回 0。
  * @note 这是内核预留与采集解析的唯一映射，两侧都取内核头的 sizeof，故不会
- * 各自漂移。当前只有 syscall 域定义载荷，其余 TYPE 一律返回 0。
+ * 各自漂移。kthread 记录长度按 SUBTYPE 取 112 + 40/24/24。
  */
-constexpr std::size_t RecordSize(hng::EventType type,
-                                 uint32_t subtype) noexcept
+constexpr std::size_t RecordSize(hng::EventType type, uint32_t subtype) noexcept
 {
+    if (type == hng::EventType::KTHREAD_EVENT) {
+        switch (subtype) {
+            case KTHREAD_BIRTH:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_birth_event);
+            case KTHREAD_EXIT:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_exit_event);
+            case KTHREAD_RENAME:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_rename_event);
+            default:
+                return 0;
+        }
+    }
     if (type != hng::EventType::SYSCALL_EVENT) {
         return 0;
     }
@@ -111,6 +128,28 @@ static_assert(offsetof(syscall_event, kernel_event) ==
               sizeof(struct syscall_event_head));
 static_assert(offsetof(syscall_event, signal_event) ==
               sizeof(struct syscall_event_head));
+
+// kthread ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct kthread_event_head) == 112,
+              "kthread_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct kthread_event_head, corr) == 80,
+              "kthread_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct kthread_event_head, subtype) == 104,
+              "kthread_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct kthread_birth_event) == 40,
+              "KTHREAD_BIRTH payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_exit_event) == 24,
+              "KTHREAD_EXIT payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_rename_event) == 24,
+              "KTHREAD_RENAME payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_event) == 152,
+              "user channel element must hold the largest kthread payload");
+static_assert(offsetof(kthread_event, birth_event) ==
+              sizeof(struct kthread_event_head));
+static_assert(offsetof(kthread_event, exit_event) ==
+              sizeof(struct kthread_event_head));
+static_assert(offsetof(kthread_event, rename_event) ==
+              sizeof(struct kthread_event_head));
 }  // namespace hng::detail
 
 /**
@@ -306,6 +345,33 @@ class SyscallEventCollector : public CollectorType {
     hng::EventChannelWriter<syscall_event>& syscall_sink;
     hng::SyscallProbeMaps maps_;
     std::unique_ptr<hng::detail::SyscallCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief 内核线程事件采集线；借用的通道写端必须比采集器活得更久。 */
+class KthreadEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与内核线程 map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit KthreadEventCollector(hng::EventChannelWriter<kthread_event>& sink,
+                                   hng::KthreadProbeMaps maps);
+    ~KthreadEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<kthread_event>& kthread_sink;
+    hng::KthreadProbeMaps maps_;
+    std::unique_ptr<hng::detail::KthreadCollectorState> state_;
     static int handle_rb_event(void* ctx, const void* data,
                                std::size_t data_sz) noexcept;
 };

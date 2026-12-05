@@ -60,6 +60,16 @@ inline hng_test_map_spec hng_test_role_filter_map_spec()
     return hng_test_map_spec{BPF_MAP_TYPE_HASH, 16, sizeof(std::uint32_t), 65536};
 }
 
+inline hng_test_map_spec hng_test_kthread_events_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_RINGBUF, 0, 0, 128 * 1024};
+}
+
+inline hng_test_map_spec hng_test_kthread_spawn_map_spec()
+{
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t), 16, 1024};
+}
+
 struct bpf_map {
     int fd;
 };
@@ -92,6 +102,13 @@ inline std::optional<hng_test_map_spec> hng_test_event_spec_override;
 inline std::optional<hng_test_map_spec> hng_test_filter_spec_override;
 inline std::optional<hng_test_map_spec> hng_test_reserve_spec_override;
 inline std::optional<hng_test_map_spec> hng_test_pending_spec_override;
+inline int hng_test_last_kthread_events_fd           = -1;
+inline int hng_test_last_kthread_reserve_failures_fd = -1;
+inline int hng_test_last_kthread_spawn_fd            = -1;
+inline std::optional<int> hng_test_kthread_event_fd_override;
+inline std::optional<int> hng_test_kthread_reserve_fd_override;
+inline std::optional<hng_test_map_spec> hng_test_kthread_event_spec_override;
+inline std::optional<hng_test_map_spec> hng_test_kthread_reserve_spec_override;
 inline int hng_test_open_calls             = 0;
 inline int hng_test_load_calls             = 0;
 inline int hng_test_attach_calls           = 0;
@@ -174,6 +191,7 @@ struct bpf_program {
 
 struct bpf_object {
     std::vector<bpf_program> programs;
+    std::map<std::string, bpf_map*> maps;
 };
 
 struct bpf_link {
@@ -184,6 +202,14 @@ struct bpf_link {
 inline bpf_object* hng_test_last_object = nullptr;
 
 inline std::vector<bpf_link*> hng_test_links;
+
+inline bpf_map* bpf_object__find_map_by_name(const bpf_object* obj,
+                                             const char* name)
+{
+    if (!obj || name == nullptr) return nullptr;
+    const auto found = obj->maps.find(name);
+    return found == obj->maps.end() ? nullptr : found->second;
+}
 
 inline bpf_program* bpf_object__next_program(const bpf_object* obj,
                                              bpf_program* prev)
@@ -398,6 +424,13 @@ inline const std::vector<std::string>& hng_test_program_sections(
         "tracepoint/syscalls/sys_exit_rt_sigqueueinfo",
     };
     if (skeleton == "syscalls_collector") return syscalls;
+    static const std::vector<std::string> kthread = {
+        "kprobe/wake_up_new_task",
+        "kretprobe/kthread_create_on_node",
+        "tracepoint/sched/sched_process_exit",
+        "tracepoint/task/task_rename",
+    };
+    if (skeleton == "kthread_collector") return kthread;
     static const std::vector<std::string> empty;
     return empty;
 }
@@ -412,96 +445,191 @@ inline std::vector<bpf_program> hng_test_make_programs(std::string_view skeleton
 }
 
 /** @brief 每个骨架使用不同的 fd，只检查它自己关联的 ringbuf 的销毁顺序。 */
-#define HNG_TEST_SKELETON(name, ring)                                             \
-    struct name {                                                                 \
-        bpf_map ring##_storage{                                                   \
-            hng_test_event_fd_override.value_or(hng_test_next_fd++)};             \
-        bpf_map filter_storage{                                                   \
-            hng_test_filter_fd_override.value_or(hng_test_next_fd++)};            \
-        bpf_map failures_storage{hng_test_next_fd++};                             \
-        bpf_map pending_lost_storage{                                             \
-            hng_test_pending_lost_fd_override.value_or(hng_test_next_fd++)};      \
-        struct {                                                                  \
-            bpf_map* ring;                                                        \
-            bpf_map* hng_role_filter;                                             \
-            bpf_map* reserve_failures;                                            \
-            bpf_map* pending_lost;                                                \
-        } maps;                                                                   \
-        bpf_object* obj = nullptr;                                                \
-        name()                                                                    \
-            : maps{&ring##_storage, &filter_storage, &failures_storage,           \
-                   &pending_lost_storage}                                         \
-        {                                                                         \
-            hng_test_last_event_fd            = ring##_storage.fd;                \
-            hng_test_last_filter_fd           = filter_storage.fd;                \
-            hng_test_last_reserve_failures_fd = failures_storage.fd;              \
-            hng_test_last_pending_lost_fd     = pending_lost_storage.fd;          \
-            hng_test_register_map(ring##_storage.fd,                              \
-                                  hng_test_event_spec_override.value_or(          \
-                                      hng_test_ringbuf_map_spec()));              \
-            hng_test_register_map(filter_storage.fd,                              \
-                                  hng_test_filter_spec_override.value_or(         \
-                                      hng_test_role_filter_map_spec()));          \
-            hng_test_register_map(failures_storage.fd,                            \
-                                  hng_test_reserve_spec_override.value_or(        \
-                                      hng_test_counter_map_spec()));              \
-            hng_test_register_map(pending_lost_storage.fd,                        \
-                                  hng_test_pending_spec_override.value_or(        \
-                                      hng_test_counter_map_spec()));              \
-            obj                  = new bpf_object{hng_test_make_programs(#name)}; \
-            hng_test_last_object = obj;                                           \
-        }                                                                         \
-    };                                                                            \
-    inline name* name##__open()                                                   \
-    {                                                                             \
-        ++hng_test_open_calls;                                                    \
-        if (hng_test_open_failure) return nullptr;                                \
-        auto* result = new name;                                                  \
-        ++hng_test_live_skeletons;                                                \
-        return result;                                                            \
-    }                                                                             \
-    inline int name##__load(name* skeleton)                                       \
-    {                                                                             \
-        ++hng_test_load_calls;                                                    \
-        if (!skeleton) return -EINVAL;                                            \
-        return hng_test_load_failure ? -EINVAL : 0;                               \
-    }                                                                             \
-    inline int name##__attach(name*)                                              \
-    {                                                                             \
-        ++hng_test_attach_calls;                                                  \
-        return hng_test_attach_failure ? -EINVAL : 0;                             \
-    }                                                                             \
-    inline void name##__detach(name* p)                                           \
-    {                                                                             \
-        if (!p) return;                                                           \
-        ++hng_test_detach_calls;                                                  \
-    }                                                                             \
-    inline void name##__destroy(name* p)                                          \
-    {                                                                             \
-        if (!p) return;                                                           \
-        for (const auto* buffer : hng_test_rings) {                               \
-            if (buffer->map_fd == p->maps.ring->fd)                               \
-                hng_test_bad_cleanup_order = true;                                \
-        }                                                                         \
-        if (hng_test_last_object == p->obj) hng_test_last_object = nullptr;       \
-        hng_test_unregister_map(p->maps.ring->fd);                                \
-        hng_test_unregister_map(p->maps.hng_role_filter->fd);                     \
-        hng_test_unregister_map(p->maps.reserve_failures->fd);                    \
-        hng_test_unregister_map(p->maps.pending_lost->fd);                        \
-        delete p->obj;                                                            \
-        --hng_test_live_skeletons;                                                \
-        delete p;                                                                 \
-    }                                                                             \
-    inline name* name##__open_and_load()                                          \
-    {                                                                             \
-        name* skeleton = name##__open();                                          \
-        if (!skeleton) return nullptr;                                            \
-        if (name##__load(skeleton) != 0) {                                        \
-            name##__destroy(skeleton);                                            \
-            return nullptr;                                                       \
-        }                                                                         \
-        return skeleton;                                                          \
+#define HNG_TEST_SKELETON(name, ring)                                        \
+    struct name {                                                            \
+        bpf_map ring##_storage{                                              \
+            hng_test_event_fd_override.value_or(hng_test_next_fd++)};        \
+        bpf_map filter_storage{                                              \
+            hng_test_filter_fd_override.value_or(hng_test_next_fd++)};       \
+        bpf_map failures_storage{hng_test_next_fd++};                        \
+        bpf_map pending_lost_storage{                                        \
+            hng_test_pending_lost_fd_override.value_or(hng_test_next_fd++)}; \
+        struct {                                                             \
+            bpf_map* ring;                                                   \
+            bpf_map* hng_role_filter;                                        \
+            bpf_map* reserve_failures;                                       \
+            bpf_map* pending_lost;                                           \
+        } maps;                                                              \
+        bpf_object* obj = nullptr;                                           \
+        name()                                                               \
+            : maps{&ring##_storage, &filter_storage, &failures_storage,      \
+                   &pending_lost_storage}                                    \
+        {                                                                    \
+            hng_test_last_event_fd            = ring##_storage.fd;           \
+            hng_test_last_filter_fd           = filter_storage.fd;           \
+            hng_test_last_reserve_failures_fd = failures_storage.fd;         \
+            hng_test_last_pending_lost_fd     = pending_lost_storage.fd;     \
+            hng_test_register_map(ring##_storage.fd,                         \
+                                  hng_test_event_spec_override.value_or(     \
+                                      hng_test_ringbuf_map_spec()));         \
+            hng_test_register_map(filter_storage.fd,                         \
+                                  hng_test_filter_spec_override.value_or(    \
+                                      hng_test_role_filter_map_spec()));     \
+            hng_test_register_map(failures_storage.fd,                       \
+                                  hng_test_reserve_spec_override.value_or(   \
+                                      hng_test_counter_map_spec()));         \
+            hng_test_register_map(pending_lost_storage.fd,                   \
+                                  hng_test_pending_spec_override.value_or(   \
+                                      hng_test_counter_map_spec()));         \
+            obj       = new bpf_object{hng_test_make_programs(#name), {}};   \
+            obj->maps = {{"syscall_events", &ring##_storage},                \
+                         {"hng_role_filter", &filter_storage},               \
+                         {"reserve_failures", &failures_storage},            \
+                         {"pending_lost", &pending_lost_storage}};           \
+            hng_test_last_object = obj;                                      \
+        }                                                                    \
+    };                                                                       \
+    inline name* name##__open()                                              \
+    {                                                                        \
+        ++hng_test_open_calls;                                               \
+        if (hng_test_open_failure) return nullptr;                           \
+        auto* result = new name;                                             \
+        ++hng_test_live_skeletons;                                           \
+        return result;                                                       \
+    }                                                                        \
+    inline int name##__load(name* skeleton)                                  \
+    {                                                                        \
+        ++hng_test_load_calls;                                               \
+        if (!skeleton) return -EINVAL;                                       \
+        return hng_test_load_failure ? -EINVAL : 0;                          \
+    }                                                                        \
+    inline int name##__attach(name*)                                         \
+    {                                                                        \
+        ++hng_test_attach_calls;                                             \
+        return hng_test_attach_failure ? -EINVAL : 0;                        \
+    }                                                                        \
+    inline void name##__detach(name* p)                                      \
+    {                                                                        \
+        if (!p) return;                                                      \
+        ++hng_test_detach_calls;                                             \
+    }                                                                        \
+    inline void name##__destroy(name* p)                                     \
+    {                                                                        \
+        if (!p) return;                                                      \
+        for (const auto* buffer : hng_test_rings) {                          \
+            if (buffer->map_fd == p->maps.ring->fd)                          \
+                hng_test_bad_cleanup_order = true;                           \
+        }                                                                    \
+        if (hng_test_last_object == p->obj) hng_test_last_object = nullptr;  \
+        hng_test_unregister_map(p->maps.ring->fd);                           \
+        hng_test_unregister_map(p->maps.hng_role_filter->fd);                \
+        hng_test_unregister_map(p->maps.reserve_failures->fd);               \
+        hng_test_unregister_map(p->maps.pending_lost->fd);                   \
+        delete p->obj;                                                       \
+        --hng_test_live_skeletons;                                           \
+        delete p;                                                            \
+    }                                                                        \
+    inline name* name##__open_and_load()                                     \
+    {                                                                        \
+        name* skeleton = name##__open();                                     \
+        if (!skeleton) return nullptr;                                       \
+        if (name##__load(skeleton) != 0) {                                   \
+            name##__destroy(skeleton);                                       \
+            return nullptr;                                                  \
+        }                                                                    \
+        return skeleton;                                                     \
     }
 HNG_TEST_SKELETON(syscalls_collector, syscall_events)
 #undef HNG_TEST_SKELETON
+
+struct kthread_collector {
+    bpf_map kthread_events_storage{
+        hng_test_kthread_event_fd_override.value_or(hng_test_next_fd++)};
+    bpf_map reserve_failures_storage{
+        hng_test_kthread_reserve_fd_override.value_or(hng_test_next_fd++)};
+    bpf_map hng_kthread_spawn_storage{hng_test_next_fd++};
+    struct {
+        bpf_map* kthread_events;
+        bpf_map* reserve_failures;
+        bpf_map* hng_kthread_spawn;
+    } maps;
+    bpf_object* obj = nullptr;
+
+    kthread_collector()
+        : maps{&kthread_events_storage, &reserve_failures_storage,
+               &hng_kthread_spawn_storage}
+    {
+        hng_test_last_kthread_events_fd           = kthread_events_storage.fd;
+        hng_test_last_kthread_reserve_failures_fd = reserve_failures_storage.fd;
+        hng_test_last_kthread_spawn_fd            = hng_kthread_spawn_storage.fd;
+        hng_test_register_map(kthread_events_storage.fd,
+                              hng_test_kthread_event_spec_override.value_or(
+                                  hng_test_kthread_events_map_spec()));
+        hng_test_register_map(reserve_failures_storage.fd,
+                              hng_test_kthread_reserve_spec_override.value_or(
+                                  hng_test_counter_map_spec()));
+        hng_test_register_map(hng_kthread_spawn_storage.fd,
+                              hng_test_kthread_spawn_map_spec());
+        obj = new bpf_object{hng_test_make_programs("kthread_collector"), {}};
+        obj->maps            = {{"kthread_events", &kthread_events_storage},
+                                {"reserve_failures", &reserve_failures_storage},
+                                {"hng_kthread_spawn", &hng_kthread_spawn_storage}};
+        hng_test_last_object = obj;
+    }
+};
+
+inline kthread_collector* kthread_collector__open()
+{
+    ++hng_test_open_calls;
+    if (hng_test_open_failure) return nullptr;
+    auto* result = new kthread_collector;
+    ++hng_test_live_skeletons;
+    return result;
+}
+
+inline int kthread_collector__load(kthread_collector* skeleton)
+{
+    ++hng_test_load_calls;
+    if (!skeleton) return -EINVAL;
+    return hng_test_load_failure ? -EINVAL : 0;
+}
+
+inline int kthread_collector__attach(kthread_collector*)
+{
+    ++hng_test_attach_calls;
+    return hng_test_attach_failure ? -EINVAL : 0;
+}
+
+inline void kthread_collector__detach(kthread_collector* skeleton)
+{
+    if (!skeleton) return;
+    ++hng_test_detach_calls;
+}
+
+inline void kthread_collector__destroy(kthread_collector* skeleton)
+{
+    if (!skeleton) return;
+    for (const auto* buffer : hng_test_rings) {
+        if (buffer->map_fd == skeleton->maps.kthread_events->fd)
+            hng_test_bad_cleanup_order = true;
+    }
+    if (hng_test_last_object == skeleton->obj) hng_test_last_object = nullptr;
+    hng_test_unregister_map(skeleton->maps.kthread_events->fd);
+    hng_test_unregister_map(skeleton->maps.reserve_failures->fd);
+    hng_test_unregister_map(skeleton->maps.hng_kthread_spawn->fd);
+    delete skeleton->obj;
+    --hng_test_live_skeletons;
+    delete skeleton;
+}
+
+inline kthread_collector* kthread_collector__open_and_load()
+{
+    kthread_collector* skeleton = kthread_collector__open();
+    if (!skeleton) return nullptr;
+    if (kthread_collector__load(skeleton) != 0) {
+        kthread_collector__destroy(skeleton);
+        return nullptr;
+    }
+    return skeleton;
+}
 #endif

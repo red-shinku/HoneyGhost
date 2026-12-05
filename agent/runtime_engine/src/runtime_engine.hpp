@@ -67,7 +67,7 @@ class RuntimeEngine final : public SubscriberRegService {
 
    private:
     /// 每条语义源在单轮内最多取的事件数
-    static constexpr std::size_t kBudgetPerSource = 64;
+    static constexpr std::size_t kBudgetPerSource   = 64;
 
     /// 一轮取事件的产物槽位数：须容纳单源单轮的全部产物
     static constexpr std::size_t kMaxDraftsPerRound = kBudgetPerSource;
@@ -109,8 +109,12 @@ class RuntimeEngine final : public SubscriberRegService {
     /// @return 本次分发的事件数；0 表示所有源已取空
     std::size_t drain_events(RuntimeDraft* drafts);
 
-    /// @brief 各 syscall 源的累计丢包数
+    /// @brief 源名为 syscall 的源的累计丢包数
+    /// @note 按源名选取，不依赖源的具体类型
     std::uint64_t syscall_dropped() const;
+
+    /// @brief 各源的累计丢包数，顺序与源的登记顺序一致
+    std::vector<hng::RuntimeSourceDrop> source_drops() const;
 
     std::vector<std::unique_ptr<hng::SemanticSource>> sources_;
 

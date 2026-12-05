@@ -37,25 +37,25 @@ int g_fail = 0;
         }                                                                        \
     } while (0)
 
-constexpr uint32_t kPid       = 1234;
-constexpr uint64_t kPidStart  = 111;
-constexpr uint32_t kPpid      = 42;
-constexpr uint64_t kPpidStart = 84;
-constexpr uint32_t kRoleID    = 7;
-constexpr uint32_t kContextID = 9;
-constexpr char kRoleLabel[]   = "nginx:1.25";
+constexpr uint32_t kPid                = 1234;
+constexpr uint64_t kPidStart           = 111;
+constexpr uint32_t kPpid               = 42;
+constexpr uint64_t kPpidStart          = 84;
+constexpr uint32_t kRoleID             = 7;
+constexpr uint32_t kContextID          = 9;
+constexpr char kRoleLabel[]            = "nginx:1.25";
 constexpr uint64_t kCorrID             = 0x2a;
 constexpr uint32_t kCorrInitiatorPID   = 4321;
 constexpr uint64_t kCorrInitiatorStart = 987654321;
 constexpr uint32_t kOriginRoleID       = 11;
 constexpr uint32_t kOriginContextID    = 5;
 constexpr char kOriginRoleLabel[]      = "redis:7";
-constexpr uint32_t kUid       = 1000;
-constexpr uint32_t kEuid      = 0;
-constexpr int64_t kRet        = 3;
-constexpr uint32_t kMntNS     = 4026532222;
-constexpr char kComm[]        = "bash";
-constexpr char kExe[]         = "/tmp/test";
+constexpr uint32_t kUid                = 1000;
+constexpr uint32_t kEuid               = 0;
+constexpr int64_t kRet                 = 3;
+constexpr uint32_t kMntNS              = 4026532222;
+constexpr char kComm[]                 = "bash";
+constexpr char kExe[]                  = "/tmp/test";
 
 hng::syscall_semantic_data& syscall_of(hng::RuntimeEvent& event)
 {
@@ -66,21 +66,21 @@ hng::syscall_semantic_data& syscall_of(hng::RuntimeEvent& event)
 hng::RuntimeEvent make_syscall()
 {
     hng::RuntimeEvent event{};
-    event.runtimeInfo.process       = hng::Process{kPid, kPidStart};
-    event.runtimeInfo.etype         = hng::EventType::SYSCALL_EVENT;
-    event.runtimeInfo.subtype       = hng::Subtype::EXEC;
-    event.runtimeInfo.roleID        = kRoleID;
-    event.runtimeInfo.roleLabel     = kRoleLabel;
-    event.runtimeInfo.contextID     = kContextID;
-    event.runtimeInfo.corr.id       = kCorrID;
-    event.runtimeInfo.corr.kind     = hng::CorrKind::WORK_ITEM;
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.etype          = hng::EventType::SYSCALL_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::EXEC;
+    event.runtimeInfo.roleID         = kRoleID;
+    event.runtimeInfo.roleLabel      = kRoleLabel;
+    event.runtimeInfo.contextID      = kContextID;
+    event.runtimeInfo.corr.id        = kCorrID;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::WORK_ITEM;
     event.runtimeInfo.corr.matchType = hng::CorrMatchType::PTR;
     event.runtimeInfo.corr.initiator =
         hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
-    event.runtimeInfo.originRoleID      = kOriginRoleID;
-    event.runtimeInfo.originRoleLabel   = kOriginRoleLabel;
-    event.runtimeInfo.originContextID   = kOriginContextID;
-    event.runtimeInfo.exe               = kExe;
+    event.runtimeInfo.originRoleID         = kOriginRoleID;
+    event.runtimeInfo.originRoleLabel      = kOriginRoleLabel;
+    event.runtimeInfo.originContextID      = kOriginContextID;
+    event.runtimeInfo.exe                  = kExe;
 
     syscall_of(event).head.pid             = kPid;
     syscall_of(event).head.pid_start_time  = kPidStart;
@@ -316,7 +316,7 @@ void run_subtype_mapping()
         {hng::Subtype::REQUEST, hng::clisv::SUBTYPE_REQUEST},
     };
     for (const Case& c : cases) {
-        hng::RuntimeEvent event = make_syscall();
+        hng::RuntimeEvent event        = make_syscall();
         event.runtimeInfo.subtype      = c.subtype;
         syscall_of(event).head.subtype = c.subtype;
 
@@ -325,6 +325,194 @@ void run_subtype_mapping()
         CHECK(msg.head().subtype() == c.expected,
               "公共 subtype 应映射到同数值的报文 Subtype");
     }
+}
+
+// ---- 内核线程 ----
+
+hng::kthread_semantic_data& kthread_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::kthread_semantic_data>(event.data);
+}
+
+/// 一条 kthread 事件；主体归属为空，关联块与发起者归属按事件头填齐
+hng::RuntimeEvent make_kthread()
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.parent         = hng::Process{kPpid, kPpidStart};
+    event.runtimeInfo.etype          = hng::EventType::KTHREAD_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::BIRTH;
+    event.runtimeInfo.taskKind       = hng::TaskKind::KTHREAD;
+    event.runtimeInfo.tsNs           = 123456789;
+    event.runtimeInfo.tid            = kPid;
+    event.runtimeInfo.roleID         = 0;
+    event.runtimeInfo.contextID      = 0;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::KTASK;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::ORPHAN;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    event.runtimeInfo.originRoleID    = kOriginRoleID;
+    event.runtimeInfo.originRoleLabel = kOriginRoleLabel;
+    event.runtimeInfo.originContextID = kOriginContextID;
+
+    hng::kthread_semantic_data& src =
+        event.data.emplace<hng::kthread_semantic_data>();
+    src.head.pid             = kPid;
+    src.head.pid_start_time  = kPidStart;
+    src.head.ppid            = kPpid;
+    src.head.ppid_start_time = kPpidStart;
+    src.head.uid             = kUid;
+    src.head.euid            = kEuid;
+    src.head.ret             = kRet;
+    src.head.comm            = kComm;
+    src.head.mnt_ns          = kMntNS;
+    src.head.type            = hng::EventType::KTHREAD_EVENT;
+    src.head.subtype         = hng::Subtype::BIRTH;
+    src.head.task_kind       = hng::TaskKind::KTHREAD;
+    src.head.ts_ns           = 123456789;
+    src.head.tid             = kPid;
+    src.head.corr.kind       = hng::CorrKind::KTASK;
+    src.head.corr.matchType  = hng::CorrMatchType::ORPHAN;
+    src.head.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    src.data.emplace<hng::kthread_birth_semantic_data>();
+    return event;
+}
+
+/// 内核线程的事件头字段与其他头字段同口径，不再只认 syscall 载荷
+void run_kthread_head_fields()
+{
+    hng::RuntimeEvent event = make_kthread();
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+
+    CHECK(msg.event_case() == hng::clisv::eventrecord::kKthreadEv,
+          "内核线程事件应走 kthread_ev");
+    CHECK(msg.head().pid() == kPid, "pid 取自 RuntimeInformation::process");
+    CHECK(msg.head().pid_start_time() == kPidStart,
+          "进程 start_time 取自 kthread 事件头");
+    CHECK(msg.head().ppid() == kPpid, "ppid 取自 kthread 事件头");
+    CHECK(msg.head().ppid_start_time() == kPpidStart,
+          "ppid 的 start_time 取自 kthread 事件头");
+    CHECK(msg.head().uid() == kUid, "uid 取自 kthread 事件头");
+    CHECK(msg.head().euid() == kEuid, "euid 取自 kthread 事件头");
+    CHECK(msg.head().ret() == kRet, "ret 取自 kthread 事件头");
+    CHECK(msg.head().comm() == kComm, "comm 取自 kthread 事件头");
+    CHECK(msg.head().mnt_ns() == kMntNS, "mnt_ns 取自 kthread 事件头");
+    CHECK(msg.head().type() == hng::clisv::EVENT_TYPE_KTHREAD,
+          "事件类型取自事件头");
+    CHECK(msg.head().subtype() == hng::clisv::SUBTYPE_BIRTH,
+          "语义子类型取自事件头");
+    CHECK(msg.head().task_kind() == hng::clisv::TASK_KIND_KTHREAD,
+          "执行主体类别取自事件头");
+    CHECK(msg.head().tid() == kPid, "执行线程取自 RuntimeInformation");
+    CHECK(msg.head().roleid() == 0 && msg.head().contextid() == 0,
+          "内核线程主体归属恒为 0");
+    CHECK(msg.head().exe().empty(), "内核线程主体镜像恒为空");
+    CHECK(msg.head().corr_kind() == hng::clisv::CORR_KIND_KTASK,
+          "关联种类取自关联块");
+    CHECK(msg.head().corr_match_type() == hng::clisv::CORR_MATCH_ORPHAN,
+          "关联依据取自关联块");
+    CHECK(msg.head().corr_initiator_pid() == kCorrInitiatorPID,
+          "发起者 TGID 取自关联块");
+    CHECK(msg.head().corr_initiator_start_time() == kCorrInitiatorStart,
+          "发起者启动时间取自关联块");
+    CHECK(msg.head().origin_role_id() == kOriginRoleID,
+          "发起者归属角色取自 RuntimeInformation");
+    CHECK(msg.head().origin_context_id() == kOriginContextID,
+          "发起者归属 context 取自 RuntimeInformation");
+}
+
+using KDataCase = hng::clisv::kthread_event_data::KDataCase;
+
+/// 一个 kthread 变体备选：怎么填、应落到 oneof 的哪个成员、怎么读回载荷
+struct KthreadCase {
+    const char* name;
+    std::function<void(hng::kthread_semantic_data&)> fill;
+    KDataCase expected;
+    std::function<std::string(const hng::clisv::kthread_event_data&)> read;
+};
+
+void run_kthread_payload_mapping()
+{
+    const std::vector<KthreadCase> table{
+        {"birth",
+         [](hng::kthread_semantic_data& s) {
+             auto& d = s.data.emplace<hng::kthread_birth_semantic_data>();
+             d.set_task_flags(0x400);
+             d.set_creator_tid(kCorrInitiatorPID);
+             d.set_creator_task_kind(0);
+             d.set_real_parent_pid(1);
+             d.set_creator_source(1);
+             d.set_umh_hint(0);
+             d.set_creator_comm("systemd");
+         },
+         hng::clisv::kthread_event_data::kBirthData,
+         [](const hng::clisv::kthread_event_data& d) {
+             return d.birth_data().creator_comm();
+         }},
+        {"exit",
+         [](hng::kthread_semantic_data& s) {
+             auto& d = s.data.emplace<hng::kthread_exit_semantic_data>();
+             d.set_exit_code(-9);
+             d.set_exit_signal(9);
+             d.set_lifetime_ns(123);
+             d.set_task_flags(0x400);
+         },
+         hng::clisv::kthread_event_data::kExitData,
+         [](const hng::clisv::kthread_event_data& d) {
+             return std::to_string(d.exit_data().exit_code());
+         }},
+        {"rename",
+         [](hng::kthread_semantic_data& s) {
+             auto& d = s.data.emplace<hng::kthread_rename_semantic_data>();
+             d.set_old_comm("kworker/0:0");
+             d.set_renamer_tid(2211);
+             d.set_renamer_task_kind(1);
+         },
+         hng::clisv::kthread_event_data::kRenameData,
+         [](const hng::clisv::kthread_event_data& d) {
+             return d.rename_data().old_comm();
+         }},
+    };
+
+    for (const KthreadCase& c : table) {
+        hng::RuntimeEvent event = make_kthread();
+        c.fill(kthread_of(event));
+
+        hng::clisv::eventrecord msg;
+        hng::cli::ToProto(event, msg);
+
+        CHECK(msg.event_case() == hng::clisv::eventrecord::kKthreadEv,
+              "内核线程事件应走 kthread_ev");
+        CHECK(msg.kthread_ev().k_data_case() == c.expected,
+              "变体备选应落到对应的 oneof 成员");
+        CHECK(!c.read(msg.kthread_ev()).empty(), "载荷字段不应丢");
+    }
+
+    // 载荷内容按变体逐字段核对
+    hng::RuntimeEvent event = make_kthread();
+    auto& birth =
+        std::get<hng::kthread_birth_semantic_data>(kthread_of(event).data);
+    birth.set_task_flags(0x400);
+    birth.set_creator_tid(kCorrInitiatorPID);
+    birth.set_creator_task_kind(0);
+    birth.set_real_parent_pid(1);
+    birth.set_creator_source(1);
+    birth.set_umh_hint(1);
+    birth.set_creator_comm("systemd");
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+    const hng::kthread_birth_data& packed = msg.kthread_ev().birth_data();
+    CHECK(packed.task_flags() == 0x400, "任务标志应被搬运");
+    CHECK(packed.creator_tid() == kCorrInitiatorPID, "创建者 tid 应被搬运");
+    CHECK(packed.creator_task_kind() == 0, "创建者类别按内核裸值搬运");
+    CHECK(packed.real_parent_pid() == 1, "real_parent 应被搬运");
+    CHECK(packed.creator_source() == 1, "创建者来源应被搬运");
+    CHECK(packed.umh_hint() == 1, "umh 提示应被搬运");
+    CHECK(packed.creator_comm() == "systemd", "创建者进程名应被搬运");
 }
 
 void run_event_type_round_trip()
@@ -351,6 +539,8 @@ int main()
     run_head_fields();
     run_utf8_convergence();
     run_subtype_mapping();
+    run_kthread_head_fields();
+    run_kthread_payload_mapping();
     run_event_type_round_trip();
 
     if (g_fail) {

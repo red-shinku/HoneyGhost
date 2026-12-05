@@ -15,14 +15,13 @@
 
 namespace hng {
 
-SemanticOptions::SemanticOptions() = default;
+SemanticOptions::SemanticOptions()                                      = default;
 
-SemanticOptions::~SemanticOptions() = default;
+SemanticOptions::~SemanticOptions()                                     = default;
 
-SemanticOptions::SemanticOptions(SemanticOptions&&) noexcept = default;
+SemanticOptions::SemanticOptions(SemanticOptions&&) noexcept            = default;
 
-SemanticOptions& SemanticOptions::operator=(
-    SemanticOptions&&) noexcept = default;
+SemanticOptions& SemanticOptions::operator=(SemanticOptions&&) noexcept = default;
 
 void add_syscall_line(
     SemanticOptions& options,
@@ -31,6 +30,15 @@ void add_syscall_line(
 {
     options.lines.push_back(
         hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+}
+
+void add_kthread_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::kthread_event>* raw_kthread,
+    hng::EventChannelWriter<hng::kthread_semantic_data>* out_kthread)
+{
+    options.lines.push_back(
+        hng::make_kthread_semantic_line(raw_kthread, out_kthread));
 }
 
 struct SemanticComponent::Impl {
@@ -42,8 +50,7 @@ struct SemanticComponent::Impl {
      * @throws std::system_error 事件循环 fd 创建失败
      */
     Impl(std::atomic<bool>& taken, SemanticOptions options)
-        : guard(taken, "SemanticComponent"),
-          aggregate(std::move(options.lines))
+        : guard(taken, "SemanticComponent"), aggregate(std::move(options.lines))
     {
     }
 
@@ -76,8 +83,8 @@ std::unique_ptr<SemanticComponent> SemanticFactory::create(
     SemanticOptions options)
 {
     static std::atomic<bool> taken{false};
-    auto impl = std::make_unique<SemanticComponent::Impl>(taken,
-                                                          std::move(options));
+    auto impl =
+        std::make_unique<SemanticComponent::Impl>(taken, std::move(options));
     return std::unique_ptr<SemanticComponent>(
         new SemanticComponent(std::move(impl)));
 }

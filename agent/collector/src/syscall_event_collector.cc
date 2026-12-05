@@ -3,15 +3,14 @@
  * @brief 系统调用事件采集线：ringbuf 消费与按 type/subtype 解析记录。
  */
 #include "agent/collector/src/collector.hpp"
+#include "agent/collector/src/record_reader.hpp"
 
 #include "agent/bpf_loader/include/bpf_map_reader.hpp"
 #include "agent/bpf_loader/include/bpf_ringbuf_reader.hpp"
 
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <memory>
-#include <type_traits>
 #include <utility>
 
 namespace hng::detail {
@@ -46,32 +45,16 @@ SyscallEventCollector::~SyscallEventCollector() = default;
 int SyscallEventCollector::handle_rb_event(void* ctx, const void* data,
                                            std::size_t data_sz) noexcept
 {
-    static_assert(std::is_trivially_copyable_v<syscall_event>);
     if (!ctx || !data) {
         return -EINVAL;
     }
     auto* self = static_cast<SyscallEventCollector*>(ctx);
-    if (data_sz < sizeof(struct syscall_event_head)) {
-        self->mark_malformed();
-        return 0;
-    }
-    struct syscall_event_head head;
-    std::memcpy(&head, data, sizeof(head));
-    if (head.head.type != HNG_EVENT_SYSCALL) {
-        self->mark_malformed();
-        return 0;
-    }
-    const std::size_t record_size = hng::detail::RecordSize(
-        hng::EventType::SYSCALL_EVENT, head.subtype);
-    if (record_size == 0 || data_sz != record_size) {
-        self->mark_malformed();
-        return 0;
-    }
-    const std::size_t payload_size = record_size - sizeof(head);
     syscall_event event{};
-    std::memcpy(&event.hdr, data, sizeof(event.hdr));
-    std::memcpy(reinterpret_cast<char*>(&event) + sizeof(event.hdr),
-                static_cast<const char*>(data) + sizeof(event.hdr), payload_size);
+    if (!hng::detail::CopyRecord(data, data_sz, hng::EventType::SYSCALL_EVENT,
+                                 event)) {
+        self->mark_malformed();
+        return 0;
+    }
     self->syscall_sink.push(event);
     self->mark_consumed();
     return 0;

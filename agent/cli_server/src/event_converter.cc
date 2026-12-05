@@ -64,6 +64,28 @@ void MoveSyscallPayload(hng::syscall_semantic_data& src,
     }
 }
 
+/// @brief 把 kthread 载荷的 variant 挪进报文的 oneof
+/// @note 变体索引与 oneof 成员按各自的定义顺序一一对应；本函数依赖该对应，
+///       任一侧增删成员都会在此处暴露（switch 覆盖不全时告警）
+void MoveKthreadPayload(hng::kthread_semantic_data& src,
+                        hng::clisv::kthread_event_data& out)
+{
+    switch (src.data.index()) {
+        case 0:
+            out.set_allocated_birth_data(new hng::kthread_birth_semantic_data(
+                std::move(std::get<0>(src.data))));
+            break;
+        case 1:
+            out.set_allocated_exit_data(new hng::kthread_exit_semantic_data(
+                std::move(std::get<1>(src.data))));
+            break;
+        case 2:
+            out.set_allocated_rename_data(new hng::kthread_rename_semantic_data(
+                std::move(std::get<2>(src.data))));
+            break;
+    }
+}
+
 /// @brief 语义子类型：公共枚举 → 报文
 /// @note 两侧数值一致，由下方 static_assert 在编译期锁定
 hng::clisv::Subtype ToProtoSubtype(hng::Subtype subtype)
@@ -412,21 +434,35 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     head->set_origin_role_label(hng::sanitize_utf8(info.originRoleLabel));
     head->set_origin_context_id(info.originContextID);
 
-    // syscall 载荷才有的头字段与 oneof；其他 TYPE 的载荷暂不填
-    if (!std::holds_alternative<hng::syscall_semantic_data>(event.data)) {
+    // 余下的头字段来自载荷域的事件头，取当前载荷里的那一个
+    const hng::event_head* src_head = nullptr;
+    if (const auto* syscall =
+            std::get_if<hng::syscall_semantic_data>(&event.data)) {
+        src_head = &syscall->head;
+    }
+    else if (const auto* kthread =
+                 std::get_if<hng::kthread_semantic_data>(&event.data)) {
+        src_head = &kthread->head;
+    }
+    if (src_head != nullptr) {
+        head->set_pid_start_time(src_head->pid_start_time);
+        head->set_ppid(src_head->ppid);
+        head->set_ppid_start_time(src_head->ppid_start_time);
+        head->set_uid(src_head->uid);
+        head->set_euid(src_head->euid);
+        head->set_ret(src_head->ret);
+        head->set_comm(src_head->comm);
+        head->set_mnt_ns(src_head->mnt_ns);
+    }
+
+    // 载荷 oneof 与 head.type 一一对应，二者由打包层保证一致
+    if (auto* syscall = std::get_if<hng::syscall_semantic_data>(&event.data)) {
+        MoveSyscallPayload(*syscall, *out.mutable_syscall_ev());
         return;
     }
-    hng::syscall_semantic_data& syscall =
-        std::get<hng::syscall_semantic_data>(event.data);
-    head->set_pid_start_time(syscall.head.pid_start_time);
-    head->set_ppid(syscall.head.ppid);
-    head->set_ppid_start_time(syscall.head.ppid_start_time);
-    head->set_uid(syscall.head.uid);
-    head->set_euid(syscall.head.euid);
-    head->set_ret(syscall.head.ret);
-    head->set_comm(syscall.head.comm);
-    head->set_mnt_ns(syscall.head.mnt_ns);
-    MoveSyscallPayload(syscall, *out.mutable_syscall_ev());
+    if (auto* kthread = std::get_if<hng::kthread_semantic_data>(&event.data)) {
+        MoveKthreadPayload(*kthread, *out.mutable_kthread_ev());
+    }
 }
 
 }  // namespace hng::cli

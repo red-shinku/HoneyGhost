@@ -15,7 +15,7 @@
 
 namespace hng {
 
-RuntimeEngineOptions::RuntimeEngineOptions() = default;
+RuntimeEngineOptions::RuntimeEngineOptions()  = default;
 
 RuntimeEngineOptions::~RuntimeEngineOptions() = default;
 
@@ -29,13 +29,28 @@ void add_syscall_source(
     RuntimeEngineOptions& options,
     hng::EventChannelReader<hng::syscall_semantic_data>* input,
     ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
-    ProcessUpdateService* process_update,
-    ProcessLookupService* process_lookup, RoleJoinService* role_join,
-    RoleLookupService* role_lookup, hng::KernelTaskRegistrar* kernel_tasks)
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
 {
     options.sources.push_back(hng::make_syscall_semantic_source(
         input, ctx_maintainer, process_join, process_update, process_lookup,
-        role_join, role_lookup, kernel_tasks));
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_kthread_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::kthread_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_kthread_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
 }
 
 struct RuntimeEngineComponent::Impl {
@@ -47,8 +62,7 @@ struct RuntimeEngineComponent::Impl {
      * @throws std::system_error 事件循环或命令唤醒 fd 创建失败
      */
     Impl(std::atomic<bool>& taken, RuntimeEngineOptions options)
-        : guard(taken, "RuntimeEngineComponent"),
-          engine(std::move(options))
+        : guard(taken, "RuntimeEngineComponent"), engine(std::move(options))
     {
     }
 
@@ -107,8 +121,8 @@ std::unique_ptr<RuntimeEngineComponent> RuntimeEngineFactory::create(
     RuntimeEngineOptions options)
 {
     static std::atomic<bool> taken{false};
-    auto impl = std::make_unique<RuntimeEngineComponent::Impl>(
-        taken, std::move(options));
+    auto impl =
+        std::make_unique<RuntimeEngineComponent::Impl>(taken, std::move(options));
     return std::unique_ptr<RuntimeEngineComponent>(
         new RuntimeEngineComponent(std::move(impl)));
 }

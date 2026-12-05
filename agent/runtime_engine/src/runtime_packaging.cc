@@ -44,6 +44,33 @@ static_assert(std::is_same_v<std::variant_alternative_t<8, SemanticPayload>,
                              hng::signal_semantic_data>,
               "variant #9 must be signal (SIGNAL_EVENT = 9)");
 
+/// @brief 按事件头与两份归属快照填运行时信息
+/// @param head 语义事件头；进程身份、时刻与关联块都取自它
+/// @param subject 主体归属快照
+/// @param origin 发起者归属快照
+/// @return 除 subtype 与载荷外的运行时信息；subtype 由调用方按载荷域补齐
+hng::RuntimeInformation make_runtime_info(const hng::event_head& head,
+                                          const AttributionSnapshot& subject,
+                                          const AttributionSnapshot& origin)
+{
+    hng::RuntimeInformation info{};
+    info.process         = hng::Process{head.pid, head.pid_start_time};
+    info.parent          = hng::Process{head.ppid, head.ppid_start_time};
+    info.roleID          = subject.roleID;
+    info.roleLabel       = subject.roleLabel;
+    info.contextID       = subject.contextID;
+    info.originRoleID    = origin.roleID;
+    info.originRoleLabel = origin.roleLabel;
+    info.originContextID = origin.contextID;
+    info.etype           = head.type;
+    info.tsNs            = head.ts_ns;
+    info.tid             = head.tid;
+    info.taskKind        = head.task_kind;
+    info.corr            = head.corr;
+    info.exe             = subject.exe;
+    return info;
+}
+
 }  // namespace
 
 hng::RuntimeEvent RuntimePackaging::pack(hng::syscall_semantic_data src,
@@ -51,28 +78,31 @@ hng::RuntimeEvent RuntimePackaging::pack(hng::syscall_semantic_data src,
                                          const AttributionSnapshot& origin)
 {
     hng::RuntimeEvent event{};
-    event.runtimeInfo.process =
-        hng::Process{src.head.pid, src.head.pid_start_time};
-    event.runtimeInfo.parent =
-        hng::Process{src.head.ppid, src.head.ppid_start_time};
-    event.runtimeInfo.roleID          = subject.roleID;
-    event.runtimeInfo.roleLabel       = subject.roleLabel;
-    event.runtimeInfo.contextID       = subject.contextID;
-    event.runtimeInfo.originRoleID    = origin.roleID;
-    event.runtimeInfo.originRoleLabel = origin.roleLabel;
-    event.runtimeInfo.originContextID = origin.contextID;
-    event.runtimeInfo.etype           = src.head.type;
-    event.runtimeInfo.tsNs            = src.head.ts_ns;
-    event.runtimeInfo.tid             = src.head.tid;
-    event.runtimeInfo.taskKind        = src.head.task_kind;
-    event.runtimeInfo.corr            = src.head.corr;
-    event.runtimeInfo.exe             = subject.exe;
+    event.runtimeInfo = make_runtime_info(src.head, subject, origin);
 
     static_assert(
         std::variant_size_v<std::decay_t<decltype(src.data)>> == 9,
         "The payload quantity of syscall semantic events must correspond to "
         "1..9 of hng::Subtype");
     // 载荷 variant 的备选顺序与 syscall 域 1..9 一一对应；subtype 由内核
+    // 事件头给出，不在此处由变体下标推导。
+    event.runtimeInfo.subtype = src.head.subtype;
+    event.data                = std::move(src);
+    return event;
+}
+
+hng::RuntimeEvent RuntimePackaging::pack(hng::kthread_semantic_data src,
+                                         const AttributionSnapshot& subject,
+                                         const AttributionSnapshot& origin)
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo = make_runtime_info(src.head, subject, origin);
+
+    static_assert(
+        std::variant_size_v<std::decay_t<decltype(src.data)>> == 3,
+        "The payload quantity of kthread semantic events must correspond to "
+        "32..34 of hng::Subtype");
+    // 载荷 variant 的备选顺序与内核线程域 32..34 一一对应；subtype 由内核
     // 事件头给出，不在此处由变体下标推导。
     event.runtimeInfo.subtype = src.head.subtype;
     event.data                = std::move(src);
