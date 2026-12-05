@@ -81,6 +81,15 @@ class RoleFilterComponent final : public hng::Component {
     /// @note 须在 RoleManager::run() 前注册
     ::RoleLifecycleSink& lifecycle_sink() noexcept;
 
+    /**
+     * @brief 登记一条长期忽略身份并立即写入 map
+     * @param[in] process agent 自身等不随角色变化的进程身份
+     * @return 写入成功为 true；失败时保留重试记录并计数
+     * @pre 须在 run() 之前调用；map 后端已由采集器 prepare() 创建
+     * @note 该身份不会随角色退出或成员变化被撤销。
+     */
+    bool add_persistent_ignore(Process process);
+
     /// @brief 用 RoleManager 当前角色全集播种第一份名单，并置 READY
     /// @pre RoleManager 已完成初始角色 drain
     /// @pre 尚未 run()，map 后端已由采集器 prepare() 后的空 map fd 创建

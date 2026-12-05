@@ -47,6 +47,11 @@ RoleFilterComponent::~RoleFilterComponent() = default;
     return static_cast<::RoleLifecycleSink&>(impl_->filter);
 }
 
+bool RoleFilterComponent::add_persistent_ignore(Process process)
+{
+    return impl_->filter.add_persistent_ignore(process);
+}
+
 void RoleFilterComponent::seed_initial_roles()
 {
     impl_->filter.seed_initial_roles();
