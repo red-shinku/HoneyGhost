@@ -26,7 +26,7 @@ endif()
 
 option(HNG_ENABLE_EBPF "构建 eBPF 探针与骨架（需 clang 与 bpftool）" ON)
 
-set(HNG_EBPF_PROBES syscalls)
+set(HNG_EBPF_PROBES syscalls kthread)
 
 set(HNG_EBPF_OBJ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build)
 set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/include/vmlinux.h)
@@ -57,6 +57,12 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/exec_helpers.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_path_helpers.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kernel_helpers.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/syscall_pairs.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/lifecycle.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/kobject.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_commit.bpf.h
 )
 
 if(NOT HNG_ENABLE_EBPF)
