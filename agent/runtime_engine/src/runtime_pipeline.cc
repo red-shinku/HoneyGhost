@@ -122,6 +122,16 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
     out.decision = decision;
 }
 
+std::size_t RuntimePipeline::take_round(hng::io_uring_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_io_uring(std::move(src), out[0]);
+    return 1;
+}
+
 std::size_t RuntimePipeline::take_round(hng::workqueue_semantic_data src,
                                         RuntimeDraft* out, std::size_t capacity)
 {
@@ -139,6 +149,26 @@ std::size_t RuntimePipeline::take_round(hng::kthread_semantic_data src,
         return 0;
     }
     handle_kthread(std::move(src), out[0]);
+    return 1;
+}
+
+std::size_t RuntimePipeline::take_round(hng::net_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_net(std::move(src), out[0]);
+    return 1;
+}
+
+std::size_t RuntimePipeline::take_round(hng::umh_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_umh(std::move(src), out[0]);
     return 1;
 }
 
@@ -198,6 +228,71 @@ void RuntimePipeline::handle_kthread(hng::kthread_semantic_data src,
     const hng::Process initiator = src.head.corr.initiator;
     if (initiator_known(initiator)) {
         origin = attribution_.of(initiator, initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_io_uring(hng::io_uring_semantic_data src,
+                                      RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // io_uring 只读归属：执行者可能是 io-wq worker 或 SQPOLL 内核线程，
+    // 主体归属按事件头身份快照查；发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_net(hng::net_semantic_data src, RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // 网络线只读归属：执行者可能是 kworker/软中断，主体归属按事件头快照
+    // 查；发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_umh(hng::umh_semantic_data src, RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // UMH_EXEC 是本 TYPE 唯一有写副作用的入口：辅助程序子进程诞生时被
+    // wake_up_new_task 当作内核线程丢弃，这里补一次进程登记。挂虚拟根
+    // （ppid=0），不做角色继承，也不触发 context 派生；PM 侧登记幂等。
+    if (src.head.subtype == hng::Subtype::LAND && process_join_ != nullptr) {
+        hng::event_head registration = src.head;
+        registration.ppid            = 0;
+        registration.ppid_start_time = 0;
+        process_join_->register_pid(registration);
+    }
+
+    // UMH_REQUEST 的主体是发起者；UMH_EXEC 的主体是新用户进程。两者都按
+    // 事件头身份查归属快照，发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
     }
 
     out.event    = RuntimePackaging::pack(std::move(src), subject, origin);

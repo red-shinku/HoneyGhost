@@ -287,10 +287,16 @@ func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
 	switch data := record.GetEvent().(type) {
 	case *clisv.Eventrecord_SyscallEv:
 		payload, err = convertSyscallPayload(data.SyscallEv)
+	case *clisv.Eventrecord_IoUringEv:
+		payload, err = convertIoUringPayload(data.IoUringEv)
 	case *clisv.Eventrecord_KthreadEv:
 		payload, err = convertKthreadPayload(data.KthreadEv)
 	case *clisv.Eventrecord_WorkqueueEv:
 		payload, err = convertWorkqueuePayload(data.WorkqueueEv)
+	case *clisv.Eventrecord_NetEv:
+		payload, err = convertNetPayload(data.NetEv)
+	case *clisv.Eventrecord_UmhEv:
+		payload, err = convertUmhPayload(data.UmhEv)
 	default:
 		return model.Event{}, fmt.Errorf("ReceiveEvent: unknown event payload")
 	}
@@ -301,6 +307,70 @@ func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
 		Head:    convertEventHead(record.GetHead()),
 		Payload: payload,
 	}, nil
+}
+
+// convertIoUringPayload 把 io_uring 载荷转成 model.Payload；Kind 取 subtype 名。
+func convertIoUringPayload(in *clisv.IoUringEventData) (model.Payload, error) {
+	switch data := in.GetIouData().(type) {
+	case *clisv.IoUringEventData_RingCreateData:
+		value := data.RingCreateData
+		return payload(model.SubtypeRingCreate, map[string]any{
+			"ring_fd":        value.GetRingFd(),
+			"sq_entries":     value.GetSqEntries(),
+			"cq_entries":     value.GetCqEntries(),
+			"flags":          value.GetFlags(),
+			"sq_thread_idle": value.GetSqThreadIdle(),
+			"sq_thread_pid":  value.GetSqThreadPid(),
+			"submitter_pid":  value.GetSubmitterPid(),
+		}), nil
+
+	case *clisv.IoUringEventData_RegisterData:
+		value := data.RegisterData
+		return payload(model.SubtypeRegister, map[string]any{
+			"opcode":      value.GetOpcode(),
+			"nr_files":    value.GetNrFiles(),
+			"nr_bufs":     value.GetNrBufs(),
+			"watch_flags": value.GetWatchFlags(),
+			"ret":         value.GetRet(),
+		}), nil
+
+	case *clisv.IoUringEventData_SubmitData:
+		value := data.SubmitData
+		return payload(model.SubtypeSubmit, map[string]any{
+			"user_data":     value.GetUserData(),
+			"req_flags":     value.GetReqFlags(),
+			"req_token":     value.GetReqToken(),
+			"opcode":        value.GetOpcode(),
+			"ring_flags":    value.GetRingFlags(),
+			"submitter_pid": value.GetSubmitterPid(),
+			"sq_thread":     value.GetSqThread(),
+		}), nil
+
+	case *clisv.IoUringEventData_AsyncStartData:
+		value := data.AsyncStartData
+		return payload(model.SubtypeAsyncStart, map[string]any{
+			"req_token":   value.GetReqToken(),
+			"issue_ts_ns": value.GetIssueTsNs(),
+			"user_data":   value.GetUserData(),
+			"opcode":      value.GetOpcode(),
+			"work_flags":  value.GetWorkFlags(),
+			"worker_tid":  value.GetWorkerTid(),
+			"rw":          value.GetRw(),
+		}), nil
+
+	case *clisv.IoUringEventData_CompleteData:
+		value := data.CompleteData
+		return payload(model.SubtypeComplete, map[string]any{
+			"req_token":  value.GetReqToken(),
+			"latency_ns": value.GetLatencyNs(),
+			"result":     value.GetResult(),
+			"cflags":     value.GetCflags(),
+			"opcode":     value.GetOpcode(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown io_uring payload")
+	}
 }
 
 // convertKthreadPayload 把内核线程载荷转成 model.Payload；Kind 取 subtype 名。
@@ -377,6 +447,105 @@ func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error
 
 	default:
 		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown workqueue payload")
+	}
+}
+
+// convertNetPayload 把网络载荷转成 model.Payload；Kind 取 subtype 名。
+func convertNetPayload(in *clisv.NetEventData) (model.Payload, error) {
+	switch data := in.GetNetData().(type) {
+	case *clisv.NetEventData_SocketCreateData:
+		value := data.SocketCreateData
+		return payload(model.SubtypeSockCreate, map[string]any{
+			"creator_start_time": value.GetCreatorStartTime(),
+			"sk_uid":             value.GetSkUid(),
+			"fd":                 value.GetFd(),
+			"family":             value.GetFamily(),
+			"type":               value.GetType(),
+			"protocol":           value.GetProtocol(),
+			"flags":              value.GetFlags(),
+		}), nil
+
+	case *clisv.NetEventData_KernelSendData:
+		value := data.KernelSendData
+		saddr := value.GetSaddr()
+		if saddr == nil {
+			saddr = []uint32{}
+		}
+		daddr := value.GetDaddr()
+		if daddr == nil {
+			daddr = []uint32{}
+		}
+		return payload(model.SubtypeSend, map[string]any{
+			"saddr":      saddr,
+			"daddr":      daddr,
+			"count":      value.GetCount(),
+			"sport":      value.GetSport(),
+			"dport":      value.GetDport(),
+			"protocol":   value.GetProtocol(),
+			"state":      value.GetState(),
+			"sk_uid":     value.GetSkUid(),
+			"family":     value.GetFamily(),
+			"addr_known": value.GetAddrKnown(),
+		}), nil
+
+	case *clisv.NetEventData_CtrlChangeData:
+		value := data.CtrlChangeData
+		return payload(model.SubtypeControl, map[string]any{
+			"payload_hash":  value.GetPayloadHash(),
+			"source":        value.GetSource(),
+			"socket_family": value.GetSocketFamily(),
+			"socket_type":   value.GetSocketType(),
+			"protocol":      value.GetProtocol(),
+			"nlmsg_type":    value.GetNlmsgType(),
+			"nlmsg_flags":   value.GetNlmsgFlags(),
+			"nlmsg_len":     value.GetNlmsgLen(),
+			"nlmsg_seq":     value.GetNlmsgSeq(),
+			"nlmsg_pid":     value.GetNlmsgPid(),
+			"nlmsg_count":   value.GetNlmsgCount(),
+			"nfgen_family":  value.GetNfgenFamily(),
+			"nfgen_version": value.GetNfgenVersion(),
+			"nfnl_subsys":   value.GetNfnlSubsys(),
+			"fd":            value.GetFd(),
+			"level":         value.GetLevel(),
+			"optname":       value.GetOptname(),
+			"optlen":        value.GetOptlen(),
+			"payload_len":   value.GetPayloadLen(),
+			"flags":         value.GetFlags(),
+			"sk_uid":        value.GetSkUid(),
+			"sk_state":      value.GetSkState(),
+			"sport":         value.GetSport(),
+			"dport":         value.GetDport(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown net payload")
+	}
+}
+
+// convertUmhPayload 把用户态辅助程序载荷转成 model.Payload；Kind 取 subtype 名。
+func convertUmhPayload(in *clisv.UmhEventData) (model.Payload, error) {
+	switch data := in.GetUmhData().(type) {
+	case *clisv.UmhEventData_RequestData:
+		value := data.RequestData
+		return payload(model.SubtypeRequest, map[string]any{
+			"wait_mode": value.GetWaitMode(),
+			"flags":     value.GetFlags(),
+			"path_hash": value.GetPathHash(),
+			"argv0":     value.GetArgv0(),
+			"argv1":     value.GetArgv1(),
+		}), nil
+
+	case *clisv.UmhEventData_ExecData:
+		value := data.ExecData
+		return payload(model.SubtypeLand, map[string]any{
+			"exec_pid":   value.GetExecPid(),
+			"old_pid":    value.GetOldPid(),
+			"path_hash":  value.GetPathHash(),
+			"latency_ns": value.GetLatencyNs(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown umh payload")
 	}
 }
 

@@ -148,6 +148,15 @@ class Sink final : public RuntimeDecisionSink {
             }
             kthread_calls.fetch_add(1);
         }
+        else if (std::holds_alternative<hng::io_uring_semantic_data>(
+                     event.data)) {
+            const hng::io_uring_semantic_data& io_uring =
+                std::get<hng::io_uring_semantic_data>(event.data);
+            if (io_uring.head.pid != event.runtimeInfo.process.pid) {
+                bad_variant.fetch_add(1);
+            }
+            io_uring_calls.fetch_add(1);
+        }
         else if (std::holds_alternative<hng::workqueue_semantic_data>(
                      event.data)) {
             const hng::workqueue_semantic_data& workqueue =
@@ -156,6 +165,22 @@ class Sink final : public RuntimeDecisionSink {
                 bad_variant.fetch_add(1);
             }
             workqueue_calls.fetch_add(1);
+        }
+        else if (std::holds_alternative<hng::net_semantic_data>(event.data)) {
+            const hng::net_semantic_data& net =
+                std::get<hng::net_semantic_data>(event.data);
+            if (net.head.pid != event.runtimeInfo.process.pid) {
+                bad_variant.fetch_add(1);
+            }
+            net_calls.fetch_add(1);
+        }
+        else if (std::holds_alternative<hng::umh_semantic_data>(event.data)) {
+            const hng::umh_semantic_data& umh =
+                std::get<hng::umh_semantic_data>(event.data);
+            if (umh.head.pid != event.runtimeInfo.process.pid) {
+                bad_variant.fetch_add(1);
+            }
+            umh_calls.fetch_add(1);
         }
         else {
             bad_variant.fetch_add(1);
@@ -166,7 +191,10 @@ class Sink final : public RuntimeDecisionSink {
     std::atomic<int> calls{0};
     std::atomic<int> bad_variant{0};
     std::atomic<int> kthread_calls{0};
+    std::atomic<int> io_uring_calls{0};
     std::atomic<int> workqueue_calls{0};
+    std::atomic<int> net_calls{0};
+    std::atomic<int> umh_calls{0};
 };
 
 void run_two_sources()
@@ -275,6 +303,55 @@ void run_kthread_source()
     REQUIRE(stats.syscall_dropped == 0);
 }
 
+hng::io_uring_semantic_data make_io_uring(std::uint32_t pid)
+{
+    hng::io_uring_semantic_data event;
+    event.head.pid            = pid;
+    event.head.pid_start_time = pid * 10ull;
+    event.head.type           = hng::EventType::IO_URING_EVENT;
+    event.head.subtype        = hng::Subtype::SUBMIT;
+    event.head.task_kind      = hng::TaskKind::USER;
+    event.head.tid            = pid;
+    event.head.corr.id        = 0x5678;
+    event.head.corr.kind      = hng::CorrKind::IO_URING_REQ;
+    event.head.corr.matchType = hng::CorrMatchType::PTR;
+    event.data.emplace<hng::io_uring_submit_semantic_data>();
+    return event;
+}
+
+/// @brief 真实 io_uring 源与测试源混跑：轮转、载荷变体与源名归集
+void run_io_uring_source()
+{
+    hng::EventChannel<hng::io_uring_semantic_data> channel(32);
+
+    CountingSource::Order order_other;
+    auto owned_other =
+        std::make_unique<CountingSource>("syscall", 2, 1000, order_other);
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_other));
+    hng::add_io_uring_source(options, &channel.reader(), nullptr, nullptr,
+                             nullptr, nullptr, nullptr, nullptr);
+
+    RuntimeEngine engine(std::move(options));
+    Sink sink;
+    engine.add_system_sink(&sink);
+
+    channel.writer().push(make_io_uring(5001));
+    channel.writer().push(make_io_uring(5002));
+
+    std::thread thread([&engine] { engine.run(); });
+    REQUIRE(wait_until([&sink] { return sink.calls.load() == 4; }));
+    engine.stop();
+    thread.join();
+
+    REQUIRE(sink.io_uring_calls.load() == 2);
+    REQUIRE(sink.bad_variant.load() == 0);
+    REQUIRE(engine.stats().source_drops.size() == 2);
+    REQUIRE(engine.stats().source_drops[1].line == "io_uring");
+    REQUIRE(engine.stats().source_drops[1].dropped == 0);
+}
+
 hng::workqueue_semantic_data make_workqueue(std::uint32_t pid)
 {
     hng::workqueue_semantic_data event;
@@ -324,6 +401,104 @@ void run_workqueue_source()
     REQUIRE(engine.stats().source_drops[1].dropped == 0);
 }
 
+hng::net_semantic_data make_net(std::uint32_t pid)
+{
+    hng::net_semantic_data event;
+    event.head.pid            = pid;
+    event.head.pid_start_time = pid * 10ull;
+    event.head.type           = hng::EventType::NET_EVENT;
+    event.head.subtype        = hng::Subtype::SOCK_CREATE;
+    event.head.task_kind      = hng::TaskKind::KTHREAD;
+    event.head.tid            = pid;
+    event.head.corr.id        = 0x9abc;
+    event.head.corr.kind      = hng::CorrKind::SOCKET;
+    event.head.corr.matchType = hng::CorrMatchType::OBJECT;
+    event.data.emplace<hng::net_socket_create_semantic_data>();
+    return event;
+}
+
+/// @brief 真实网络源与测试源混跑：轮转、载荷变体与源名归集
+void run_net_source()
+{
+    hng::EventChannel<hng::net_semantic_data> channel(32);
+
+    CountingSource::Order order_other;
+    auto owned_other =
+        std::make_unique<CountingSource>("syscall", 2, 1000, order_other);
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_other));
+    hng::add_net_source(options, &channel.reader(), nullptr, nullptr, nullptr,
+                        nullptr, nullptr, nullptr);
+
+    RuntimeEngine engine(std::move(options));
+    Sink sink;
+    engine.add_system_sink(&sink);
+
+    channel.writer().push(make_net(6001));
+    channel.writer().push(make_net(6002));
+
+    std::thread thread([&engine] { engine.run(); });
+    REQUIRE(wait_until([&sink] { return sink.calls.load() == 4; }));
+    engine.stop();
+    thread.join();
+
+    REQUIRE(sink.net_calls.load() == 2);
+    REQUIRE(sink.bad_variant.load() == 0);
+    REQUIRE(engine.stats().source_drops.size() == 2);
+    REQUIRE(engine.stats().source_drops[1].line == "net");
+    REQUIRE(engine.stats().source_drops[1].dropped == 0);
+}
+
+hng::umh_semantic_data make_umh(std::uint32_t pid)
+{
+    hng::umh_semantic_data event;
+    event.head.pid            = pid;
+    event.head.pid_start_time = pid * 10ull;
+    event.head.type           = hng::EventType::UMH_EVENT;
+    event.head.subtype        = hng::Subtype::REQUEST;
+    event.head.task_kind      = hng::TaskKind::KTHREAD;
+    event.head.tid            = pid;
+    event.head.corr.id        = 0x5a5a;
+    event.head.corr.kind      = hng::CorrKind::UMH;
+    event.head.corr.matchType = hng::CorrMatchType::GENERATION;
+    event.data.emplace<hng::umh_request_semantic_data>();
+    return event;
+}
+
+/// @brief 真实 UMH 源与测试源混跑：轮转、载荷变体与源名归集
+void run_umh_source()
+{
+    hng::EventChannel<hng::umh_semantic_data> channel(32);
+
+    CountingSource::Order order_other;
+    auto owned_other =
+        std::make_unique<CountingSource>("syscall", 2, 1000, order_other);
+
+    hng::RuntimeEngineOptions options;
+    options.sources.push_back(std::move(owned_other));
+    hng::add_umh_source(options, &channel.reader(), nullptr, nullptr, nullptr,
+                        nullptr, nullptr, nullptr);
+
+    RuntimeEngine engine(std::move(options));
+    Sink sink;
+    engine.add_system_sink(&sink);
+
+    channel.writer().push(make_umh(7001));
+    channel.writer().push(make_umh(7002));
+
+    std::thread thread([&engine] { engine.run(); });
+    REQUIRE(wait_until([&sink] { return sink.calls.load() == 4; }));
+    engine.stop();
+    thread.join();
+
+    REQUIRE(sink.umh_calls.load() == 2);
+    REQUIRE(sink.bad_variant.load() == 0);
+    REQUIRE(engine.stats().source_drops.size() == 2);
+    REQUIRE(engine.stats().source_drops[1].line == "umh");
+    REQUIRE(engine.stats().source_drops[1].dropped == 0);
+}
+
 /// @brief 逐源丢包表按源名归集，legacy syscall_dropped 只取 syscall 源
 void run_source_drops()
 {
@@ -365,7 +540,10 @@ int main()
     try {
         run_two_sources();
         run_kthread_source();
+        run_io_uring_source();
         run_workqueue_source();
+        run_net_source();
+        run_umh_source();
         run_source_drops();
         std::printf("PASS: runtime engine sources, %d checks\n", checks);
         return 0;

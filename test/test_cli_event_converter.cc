@@ -311,6 +311,10 @@ void run_subtype_mapping()
         {hng::Subtype::SIGNAL, hng::clisv::SUBTYPE_SIGNAL},
         {hng::Subtype::BIRTH, hng::clisv::SUBTYPE_BIRTH},
         {hng::Subtype::RING_CREATE, hng::clisv::SUBTYPE_RING_CREATE},
+        {hng::Subtype::REGISTER, hng::clisv::SUBTYPE_REGISTER},
+        {hng::Subtype::SUBMIT, hng::clisv::SUBTYPE_SUBMIT},
+        {hng::Subtype::ASYNC_START, hng::clisv::SUBTYPE_ASYNC_START},
+        {hng::Subtype::COMPLETE, hng::clisv::SUBTYPE_COMPLETE},
         {hng::Subtype::ENQUEUE, hng::clisv::SUBTYPE_ENQUEUE},
         {hng::Subtype::SOCK_CREATE, hng::clisv::SUBTYPE_SOCK_CREATE},
         {hng::Subtype::REQUEST, hng::clisv::SUBTYPE_REQUEST},
@@ -630,13 +634,409 @@ void run_workqueue_payload_mapping()
     CHECK(packed.flags() == 6, "来源标志应被搬运");
 }
 
+hng::io_uring_semantic_data& io_uring_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::io_uring_semantic_data>(event.data);
+}
+
+hng::RuntimeEvent make_io_uring()
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.etype          = hng::EventType::IO_URING_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::SUBMIT;
+    event.runtimeInfo.taskKind       = hng::TaskKind::IO_WORKER;
+    event.runtimeInfo.tid            = 3312;
+    event.runtimeInfo.tsNs           = 999;
+    event.runtimeInfo.corr.id        = kCorrID;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::IO_URING_REQ;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::PTR;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    event.runtimeInfo.originRoleID    = kOriginRoleID;
+    event.runtimeInfo.originContextID = kOriginContextID;
+
+    hng::io_uring_semantic_data& src =
+        event.data.emplace<hng::io_uring_semantic_data>();
+    src.head.pid             = kPid;
+    src.head.pid_start_time  = kPidStart;
+    src.head.ppid            = kPpid;
+    src.head.ppid_start_time = kPpidStart;
+    src.head.type            = hng::EventType::IO_URING_EVENT;
+    src.head.subtype         = hng::Subtype::SUBMIT;
+    src.head.task_kind       = hng::TaskKind::IO_WORKER;
+    src.head.tid             = 3312;
+    src.head.uid             = kUid;
+    src.head.euid            = kEuid;
+    src.head.ret             = 0;
+    src.head.comm            = "iou-wrk-1234";
+    src.head.mnt_ns          = kMntNS;
+    return event;
+}
+
+using IouDataCase = hng::clisv::io_uring_event_data::IouDataCase;
+
+void run_io_uring_payload_mapping()
+{
+    struct Case {
+        hng::Subtype subtype;
+        std::function<void(hng::io_uring_semantic_data&)> fill;
+        IouDataCase expected;
+        std::function<std::uint64_t(const hng::clisv::io_uring_event_data&)> read;
+    };
+    const std::vector<Case> table{
+        {hng::Subtype::RING_CREATE,
+         [](hng::io_uring_semantic_data& s) {
+             auto& d = s.data.emplace<hng::io_uring_ring_create_semantic_data>();
+             d.set_ring_fd(8);
+             d.set_sq_entries(64);
+         },
+         hng::clisv::io_uring_event_data::kRingCreateData,
+         [](const hng::clisv::io_uring_event_data& d) {
+             return static_cast<std::uint64_t>(d.ring_create_data().ring_fd());
+         }},
+        {hng::Subtype::REGISTER,
+         [](hng::io_uring_semantic_data& s) {
+             auto& d = s.data.emplace<hng::io_uring_register_semantic_data>();
+             d.set_opcode(9);
+             d.set_watch_flags(2);
+         },
+         hng::clisv::io_uring_event_data::kRegisterData,
+         [](const hng::clisv::io_uring_event_data& d) {
+             return d.register_data().opcode();
+         }},
+        {hng::Subtype::SUBMIT,
+         [](hng::io_uring_semantic_data& s) {
+             auto& d = s.data.emplace<hng::io_uring_submit_semantic_data>();
+             d.set_req_token(0x5678);
+             d.set_opcode(22);
+         },
+         hng::clisv::io_uring_event_data::kSubmitData,
+         [](const hng::clisv::io_uring_event_data& d) {
+             return d.submit_data().req_token();
+         }},
+        {hng::Subtype::ASYNC_START,
+         [](hng::io_uring_semantic_data& s) {
+             auto& d = s.data.emplace<hng::io_uring_async_start_semantic_data>();
+             d.set_req_token(0x5678);
+             d.set_worker_tid(3312);
+         },
+         hng::clisv::io_uring_event_data::kAsyncStartData,
+         [](const hng::clisv::io_uring_event_data& d) {
+             return d.async_start_data().req_token();
+         }},
+        {hng::Subtype::COMPLETE,
+         [](hng::io_uring_semantic_data& s) {
+             auto& d = s.data.emplace<hng::io_uring_complete_semantic_data>();
+             d.set_req_token(0x5678);
+             d.set_latency_ns(4321);
+         },
+         hng::clisv::io_uring_event_data::kCompleteData,
+         [](const hng::clisv::io_uring_event_data& d) {
+             return d.complete_data().latency_ns();
+         }},
+    };
+
+    for (const Case& c : table) {
+        hng::RuntimeEvent event         = make_io_uring();
+        io_uring_of(event).head.subtype = c.subtype;
+        event.runtimeInfo.subtype       = c.subtype;
+        c.fill(io_uring_of(event));
+
+        hng::clisv::eventrecord msg;
+        hng::cli::ToProto(event, msg);
+        CHECK(msg.event_case() == hng::clisv::eventrecord::kIoUringEv,
+              "io_uring 事件应走 io_uring_ev");
+        CHECK(msg.io_uring_ev().iou_data_case() == c.expected,
+              "变体备选应落到对应的 io_uring oneof 成员");
+        CHECK(c.read(msg.io_uring_ev()) != 0, "io_uring 载荷字段不应丢");
+    }
+
+    hng::RuntimeEvent event = make_io_uring();
+    auto& data =
+        io_uring_of(event).data.emplace<hng::io_uring_submit_semantic_data>();
+    data.set_user_data(0xdeadbeef);
+    data.set_req_flags(0x10);
+    data.set_req_token(0x5678);
+    data.set_opcode(22);
+    data.set_ring_flags(2);
+    data.set_submitter_pid(kPid);
+    data.set_sq_thread(1);
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+    const hng::io_uring_submit_data& packed = msg.io_uring_ev().submit_data();
+    CHECK(msg.head().type() == hng::clisv::EVENT_TYPE_IO_URING,
+          "io_uring 事件类型应进报文头");
+    CHECK(msg.head().subtype() == hng::clisv::SUBTYPE_SUBMIT,
+          "io_uring 子类型应进报文头");
+    CHECK(msg.head().task_kind() == hng::clisv::TASK_KIND_IO_WORKER,
+          "io_uring iowq 类别应进报文头");
+    CHECK(packed.user_data() == 0xdeadbeef, "user_data 应被搬运");
+    CHECK(packed.req_flags() == 0x10, "req_flags 应被搬运");
+    CHECK(packed.req_token() == 0x5678, "req_token 应被搬运");
+    CHECK(packed.opcode() == 22, "opcode 应被搬运");
+    CHECK(packed.ring_flags() == 2, "ring_flags 应被搬运");
+    CHECK(packed.submitter_pid() == kPid, "submitter_pid 应被搬运");
+    CHECK(packed.sq_thread() == 1, "sq_thread 应被搬运");
+}
+
+hng::net_semantic_data& net_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::net_semantic_data>(event.data);
+}
+
+hng::RuntimeEvent make_net()
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.etype          = hng::EventType::NET_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::SEND;
+    event.runtimeInfo.taskKind       = hng::TaskKind::KTHREAD;
+    event.runtimeInfo.tid            = 3312;
+    event.runtimeInfo.tsNs           = 999;
+    event.runtimeInfo.corr.id        = kCorrID;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::SOCKET;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::OBJECT;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+    event.runtimeInfo.originRoleID    = kOriginRoleID;
+    event.runtimeInfo.originContextID = kOriginContextID;
+
+    hng::net_semantic_data& src = event.data.emplace<hng::net_semantic_data>();
+    src.head.pid                = kPid;
+    src.head.pid_start_time     = kPidStart;
+    src.head.ppid               = kPpid;
+    src.head.ppid_start_time    = kPpidStart;
+    src.head.type               = hng::EventType::NET_EVENT;
+    src.head.subtype            = hng::Subtype::SEND;
+    src.head.task_kind          = hng::TaskKind::KTHREAD;
+    src.head.tid                = 3312;
+    src.head.uid                = kUid;
+    src.head.euid               = kEuid;
+    src.head.ret                = 0;
+    src.head.comm               = "rpciod";
+    src.head.mnt_ns             = kMntNS;
+    return event;
+}
+
+using NetDataCase = hng::clisv::net_event_data::NetDataCase;
+
+void run_net_payload_mapping()
+{
+    struct Case {
+        hng::Subtype subtype;
+        std::function<void(hng::net_semantic_data&)> fill;
+        NetDataCase expected;
+        std::function<std::uint64_t(const hng::clisv::net_event_data&)> read;
+    };
+    const std::vector<Case> table{
+        {hng::Subtype::SOCK_CREATE,
+         [](hng::net_semantic_data& s) {
+             auto& d = s.data.emplace<hng::net_socket_create_semantic_data>();
+             d.set_family(2);
+             d.set_protocol(6);
+         },
+         hng::clisv::net_event_data::kSocketCreateData,
+         [](const hng::clisv::net_event_data& d) {
+             return d.socket_create_data().protocol();
+         }},
+        {hng::Subtype::SEND,
+         [](hng::net_semantic_data& s) {
+             auto& d = s.data.emplace<hng::net_kernel_send_semantic_data>();
+             d.set_count(4096);
+             d.set_family(2);
+         },
+         hng::clisv::net_event_data::kKernelSendData,
+         [](const hng::clisv::net_event_data& d) {
+             return d.kernel_send_data().count();
+         }},
+        {hng::Subtype::CONTROL,
+         [](hng::net_semantic_data& s) {
+             auto& d = s.data.emplace<hng::net_ctrl_change_semantic_data>();
+             d.set_source(1);
+             d.set_nlmsg_type(0x0a06);
+         },
+         hng::clisv::net_event_data::kCtrlChangeData,
+         [](const hng::clisv::net_event_data& d) {
+             return d.ctrl_change_data().nlmsg_type();
+         }},
+    };
+
+    for (const Case& c : table) {
+        hng::RuntimeEvent event    = make_net();
+        net_of(event).head.subtype = c.subtype;
+        event.runtimeInfo.subtype  = c.subtype;
+        c.fill(net_of(event));
+
+        hng::clisv::eventrecord msg;
+        hng::cli::ToProto(event, msg);
+        CHECK(msg.event_case() == hng::clisv::eventrecord::kNetEv,
+              "net 事件应走 net_ev");
+        CHECK(msg.net_ev().net_data_case() == c.expected,
+              "变体备选应落到对应的 net oneof 成员");
+        CHECK(c.read(msg.net_ev()) != 0, "net 载荷字段不应丢");
+    }
+
+    hng::RuntimeEvent event = make_net();
+    auto& data = net_of(event).data.emplace<hng::net_kernel_send_semantic_data>();
+    data.add_saddr(0x0100007f);
+    data.add_daddr(0x04030201);
+    data.set_count(4096);
+    data.set_sport(2049);
+    data.set_dport(1234);
+    data.set_protocol(6);
+    data.set_state(1);
+    data.set_sk_uid(0);
+    data.set_family(2);
+    data.set_addr_known(1);
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+    const hng::net_kernel_send_data& packed = msg.net_ev().kernel_send_data();
+    CHECK(msg.head().type() == hng::clisv::EVENT_TYPE_NET,
+          "net 事件类型应进报文头");
+    CHECK(msg.head().subtype() == hng::clisv::SUBTYPE_SEND,
+          "net 子类型应进报文头");
+    CHECK(msg.head().corr_kind() == hng::clisv::CORR_KIND_SOCKET,
+          "net 关联种类应进报文头");
+    CHECK(packed.saddr_size() == 1 && packed.saddr(0) == 0x0100007f,
+          "saddr 应被搬运");
+    CHECK(packed.daddr_size() == 1 && packed.daddr(0) == 0x04030201,
+          "daddr 应被搬运");
+    CHECK(packed.count() == 4096, "count 应被搬运");
+    CHECK(packed.sport() == 2049 && packed.dport() == 1234, "端口应被搬运");
+    CHECK(packed.protocol() == 6 && packed.state() == 1, "协议与状态应被搬运");
+    CHECK(packed.family() == 2 && packed.addr_known() == 1,
+          "地址族与 addr_known 应被搬运");
+}
+
+hng::umh_semantic_data& umh_of(hng::RuntimeEvent& event)
+{
+    return std::get<hng::umh_semantic_data>(event.data);
+}
+
+hng::RuntimeEvent make_umh()
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo.process        = hng::Process{kPid, kPidStart};
+    event.runtimeInfo.etype          = hng::EventType::UMH_EVENT;
+    event.runtimeInfo.subtype        = hng::Subtype::REQUEST;
+    event.runtimeInfo.taskKind       = hng::TaskKind::KTHREAD;
+    event.runtimeInfo.tid            = kPid;
+    event.runtimeInfo.tsNs           = 888;
+    event.runtimeInfo.corr.id        = kCorrID;
+    event.runtimeInfo.corr.kind      = hng::CorrKind::UMH;
+    event.runtimeInfo.corr.matchType = hng::CorrMatchType::GENERATION;
+    event.runtimeInfo.corr.initiator =
+        hng::Process{kCorrInitiatorPID, kCorrInitiatorStart};
+
+    hng::umh_semantic_data& src = event.data.emplace<hng::umh_semantic_data>();
+    src.head.pid                = kPid;
+    src.head.pid_start_time     = kPidStart;
+    src.head.ppid               = kPpid;
+    src.head.ppid_start_time    = kPpidStart;
+    src.head.type               = hng::EventType::UMH_EVENT;
+    src.head.subtype            = hng::Subtype::REQUEST;
+    src.head.task_kind          = hng::TaskKind::KTHREAD;
+    src.head.tid                = kPid;
+    src.head.uid                = kUid;
+    src.head.euid               = kEuid;
+    src.head.ret                = 0;
+    src.head.comm               = "kworker/u8:1";
+    src.head.mnt_ns             = kMntNS;
+    return event;
+}
+
+using UmhDataCase = hng::clisv::umh_event_data::UmhDataCase;
+
+void run_umh_payload_mapping()
+{
+    struct Case {
+        hng::Subtype subtype;
+        std::function<void(hng::umh_semantic_data&)> fill;
+        UmhDataCase expected;
+        std::function<std::uint64_t(const hng::clisv::umh_event_data&)> read;
+    };
+    const std::vector<Case> table{
+        {hng::Subtype::REQUEST,
+         [](hng::umh_semantic_data& s) {
+             auto& d = s.data.emplace<hng::umh_request_semantic_data>();
+             d.set_wait_mode(2);
+             d.set_flags(2);
+             d.set_path_hash(0x99);
+             d.set_argv0("modprobe");
+         },
+         hng::clisv::umh_event_data::kRequestData,
+         [](const hng::clisv::umh_event_data& d) {
+             return d.request_data().path_hash();
+         }},
+        {hng::Subtype::LAND,
+         [](hng::umh_semantic_data& s) {
+             auto& d = s.data.emplace<hng::umh_exec_semantic_data>();
+             d.set_exec_pid(4411);
+             d.set_old_pid(4400);
+             d.set_latency_ns(1234);
+         },
+         hng::clisv::umh_event_data::kExecData,
+         [](const hng::clisv::umh_event_data& d) {
+             return d.exec_data().latency_ns();
+         }},
+    };
+
+    for (const Case& c : table) {
+        hng::RuntimeEvent event    = make_umh();
+        umh_of(event).head.subtype = c.subtype;
+        event.runtimeInfo.subtype  = c.subtype;
+        c.fill(umh_of(event));
+
+        hng::clisv::eventrecord msg;
+        hng::cli::ToProto(event, msg);
+        CHECK(msg.event_case() == hng::clisv::eventrecord::kUmhEv,
+              "umh 事件应走 umh_ev");
+        CHECK(msg.umh_ev().umh_data_case() == c.expected,
+              "变体备选应落到对应的 umh oneof 成员");
+        CHECK(c.read(msg.umh_ev()) != 0, "umh 载荷字段不应丢");
+    }
+
+    hng::RuntimeEvent event = make_umh();
+    auto& data = umh_of(event).data.emplace<hng::umh_request_semantic_data>();
+    data.set_wait_mode(2);
+    data.set_flags(2);
+    data.set_path_hash(0x99);
+    data.set_argv0("modprobe");
+    data.set_argv1("nf_conntrack");
+
+    hng::clisv::eventrecord msg;
+    hng::cli::ToProto(event, msg);
+    const hng::umh_request_data& packed = msg.umh_ev().request_data();
+    CHECK(msg.head().type() == hng::clisv::EVENT_TYPE_UMH,
+          "umh 事件类型应进报文头");
+    CHECK(msg.head().subtype() == hng::clisv::SUBTYPE_REQUEST,
+          "umh 子类型应进报文头");
+    CHECK(msg.head().corr_kind() == hng::clisv::CORR_KIND_UMH,
+          "umh 关联种类应进报文头");
+    CHECK(packed.wait_mode() == 2 && packed.flags() == 2,
+          "wait_mode 与 flags 应被搬运");
+    CHECK(packed.path_hash() == 0x99, "path_hash 应被搬运");
+    CHECK(packed.argv0() == "modprobe" && packed.argv1() == "nf_conntrack",
+          "argv 应被搬运");
+    CHECK(msg.head().comm() == "kworker/u8:1", "comm 应取自 umh 事件头");
+}
+
 void run_event_type_round_trip()
 {
-    const hng::EventType type = hng::EventType::SYSCALL_EVENT;
-    const std::optional<hng::EventType> round_trip =
-        hng::cli::FromProtoEventType(hng::cli::ToProtoEventType(type));
-    CHECK(round_trip.has_value() && *round_trip == type,
-          "事件来源的双边映射应可往返");
+    const hng::EventType types[] = {
+        hng::EventType::SYSCALL_EVENT,  hng::EventType::KTHREAD_EVENT,
+        hng::EventType::IO_URING_EVENT, hng::EventType::WORKQUEUE_EVENT,
+        hng::EventType::NET_EVENT,      hng::EventType::UMH_EVENT,
+    };
+    for (const hng::EventType type : types) {
+        const std::optional<hng::EventType> round_trip =
+            hng::cli::FromProtoEventType(hng::cli::ToProtoEventType(type));
+        CHECK(round_trip.has_value() && *round_trip == type,
+              "事件来源的双边映射应可往返");
+    }
 
     CHECK(!hng::cli::FromProtoEventType(static_cast<hng::clisv::EventType>(1))
                .has_value(),
@@ -657,6 +1057,9 @@ int main()
     run_kthread_head_fields();
     run_kthread_payload_mapping();
     run_workqueue_payload_mapping();
+    run_io_uring_payload_mapping();
+    run_net_payload_mapping();
+    run_umh_payload_mapping();
     run_event_type_round_trip();
 
     if (g_fail) {

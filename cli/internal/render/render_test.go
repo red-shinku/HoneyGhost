@@ -1114,6 +1114,68 @@ func TestEventDetail(t *testing.T) {
 			want: "accept4 sockfd=6",
 		},
 		{
+			name: "net_sock_create",
+			payload: model.Payload{Kind: model.SubtypeSockCreate, Fields: map[string]any{
+				"creator_start_time": uint64(1), "sk_uid": uint32(0),
+				"fd": int32(-1), "family": uint32(2), "type": uint32(1),
+				"protocol": uint32(6), "flags": uint32(1),
+			}},
+			want: "sock_create family=2 type=1 protocol=6 fd=-1 sk_uid=0 flags=0x1",
+		},
+		{
+			name: "net_send",
+			payload: model.Payload{Kind: model.SubtypeSend, Fields: map[string]any{
+				"saddr": []uint32{0x0100007f}, "daddr": []uint32{0x0a01a8c0},
+				"count": uint64(4096), "sport": uint32(2049),
+				"dport": uint32(53), "protocol": uint32(6), "state": uint32(1),
+				"sk_uid": uint32(0), "family": uint32(2), "addr_known": uint32(1),
+			}},
+			want: "send count=4096 sport=2049 dport=53 protocol=6 state=1 dst=192.168.1.10:53",
+		},
+		{
+			name: "net_send_addr_unknown",
+			payload: model.Payload{Kind: model.SubtypeSend, Fields: map[string]any{
+				"daddr": []uint32{}, "count": uint64(0), "sport": uint32(0),
+				"dport": uint32(0), "protocol": uint32(6), "state": uint32(7),
+				"family": uint32(2), "addr_known": uint32(0),
+			}},
+			want: "send count=0 sport=0 dport=0 protocol=6 state=7 addr_unknown",
+		},
+		{
+			name: "net_control_netlink",
+			payload: model.Payload{Kind: model.SubtypeControl, Fields: map[string]any{
+				"source": uint32(1), "nlmsg_type": uint32(0x0a06),
+				"nlmsg_count": uint32(3), "nlmsg_len": uint32(64),
+				"flags": uint32(1),
+			}},
+			want: "control netlink type=0xa06 count=3 len=64 flags=0x1",
+		},
+		{
+			name: "net_control_setsockopt",
+			payload: model.Payload{Kind: model.SubtypeControl, Fields: map[string]any{
+				"source": uint32(2), "level": uint32(0), "optname": uint32(64),
+				"optlen": uint32(1024),
+			}},
+			want: "control setsockopt level=0 optname=64 optlen=1024",
+		},
+		{
+			name: "umh_request",
+			payload: model.Payload{Kind: model.SubtypeRequest, Fields: map[string]any{
+				"wait_mode": uint32(2), "flags": uint32(10),
+				"path_hash": uint64(0xa1b2c3d4e5f6), "argv0": "modprobe",
+				"argv1": "nf_conntrack",
+			}},
+			want: "request argv0=modprobe argv1=nf_conntrack wait_mode=2 flags=0xa",
+		},
+		{
+			name: "umh_land",
+			payload: model.Payload{Kind: model.SubtypeLand, Fields: map[string]any{
+				"exec_pid": uint32(4411), "old_pid": uint32(4400),
+				"path_hash": uint64(0xa1b2c3d4e5f6), "latency_ns": uint64(3456789),
+			}},
+			want: "land exec_pid=4411 old_pid=4400 latency_ns=3456789",
+		},
+		{
 			name: "kernel_ptrace",
 			payload: model.Payload{Kind: model.SubtypeKernel, Fields: map[string]any{
 				"syscall_name": "ptrace", "command": uint32(7),
@@ -1267,4 +1329,74 @@ func TestGoldenContextList(t *testing.T) {
 		func(r Renderer, b *bytes.Buffer) error { return r.ContextList(b, refs) }))
 	checkGolden(t, "context_list_json_empty", render(t, FormatJSON, Options{},
 		func(r Renderer, b *bytes.Buffer) error { return r.ContextList(b, nil) }))
+}
+
+func TestIoUringEventDetail(t *testing.T) {
+	head := model.Head{
+		PID:      1234,
+		TID:      3312,
+		TaskKind: model.TaskKindIowq,
+	}
+	tests := []struct {
+		name    string
+		payload model.Payload
+		want    string
+	}{
+		{
+			name: "ring_create",
+			payload: model.Payload{Kind: model.SubtypeRingCreate, Fields: map[string]any{
+				"ring_fd": int32(8), "sq_entries": uint32(64),
+				"cq_entries": uint32(128), "flags": uint32(2),
+				"sq_thread_pid": uint32(3311),
+			}},
+			want: "ring_create fd=8 sq=64 cq=128 flags=0x2 sq_thread_pid=3311 RET=0 TID=3312 KIND=iowq",
+		},
+		{
+			name: "register_negative_ret",
+			payload: model.Payload{Kind: model.SubtypeRegister, Fields: map[string]any{
+				"opcode": uint32(9), "nr_files": uint32(2),
+				"nr_bufs": uint32(3), "watch_flags": uint32(2), "ret": int64(-22),
+			}},
+			want: "register op=9 files=2 bufs=3 watch=0x2 ret=-22 RET=0 TID=3312 KIND=iowq",
+		},
+		{
+			name: "register_positive_ret",
+			payload: model.Payload{Kind: model.SubtypeRegister, Fields: map[string]any{
+				"opcode": uint32(2), "nr_files": uint32(1),
+				"nr_bufs": uint32(0), "watch_flags": uint32(4), "ret": int64(17),
+			}},
+			want: "register op=2 files=1 bufs=0 watch=0x4 ret=17 RET=0 TID=3312 KIND=iowq",
+		},
+		{
+			name: "submit",
+			payload: model.Payload{Kind: model.SubtypeSubmit, Fields: map[string]any{
+				"opcode": uint32(22), "user_data": uint64(0xdeadbeef),
+				"req_flags": uint64(0x10), "sq_thread": uint32(1),
+			}},
+			want: "submit op=22 user_data=0xdeadbeef flags=0x10 sq_thread=1 RET=0 TID=3312 KIND=iowq",
+		},
+		{
+			name: "async_start",
+			payload: model.Payload{Kind: model.SubtypeAsyncStart, Fields: map[string]any{
+				"opcode": uint32(22), "worker_tid": uint32(3312),
+				"work_flags": uint32(4), "issue_ts_ns": uint64(999),
+			}},
+			want: "async_start op=22 worker_tid=3312 work_flags=0x4 issue_ts_ns=999 RET=0 TID=3312 KIND=iowq",
+		},
+		{
+			name: "complete",
+			payload: model.Payload{Kind: model.SubtypeComplete, Fields: map[string]any{
+				"opcode": uint32(22), "result": int32(-5),
+				"cflags": uint32(2), "latency_ns": uint64(4321),
+			}},
+			want: "complete op=22 res=-5 cflags=0x2 latency_ns=4321 RET=0 TID=3312 KIND=iowq",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := eventDetail(head, tt.payload); got != tt.want {
+				t.Errorf("eventDetail = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

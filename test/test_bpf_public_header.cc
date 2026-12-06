@@ -10,8 +10,12 @@
 #include "agent/bpf_loader/include/bpf_program_group.hpp"
 #include "agent/bpf_loader/include/bpf_program_loader.hpp"
 #include "agent/bpf_loader/include/bpf_ringbuf_reader.hpp"
+#include "agent/bpf_loader/include/net_probe_loader.hpp"
+#include "agent/bpf_loader/include/net_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/umh_probe_loader.hpp"
+#include "agent/bpf_loader/include/umh_probe_maps.hpp"
 
 #ifdef __LINUX_BPF_H__
 #error "bpf public headers must not include linux/bpf.h"
@@ -48,6 +52,16 @@ static_assert(std::is_final_v<hng::SyscallProbeLoader>);
 static_assert(!std::is_copy_constructible_v<hng::SyscallProbeLoader>);
 static_assert(std::is_copy_constructible_v<hng::SyscallProbeMaps>);
 static_assert(std::is_copy_assignable_v<hng::SyscallProbeMaps>);
+
+static_assert(std::is_final_v<hng::NetProbeLoader>);
+static_assert(!std::is_copy_constructible_v<hng::NetProbeLoader>);
+static_assert(std::is_copy_constructible_v<hng::NetProbeMaps>);
+static_assert(std::is_copy_assignable_v<hng::NetProbeMaps>);
+
+static_assert(std::is_final_v<hng::UmhProbeLoader>);
+static_assert(!std::is_copy_constructible_v<hng::UmhProbeLoader>);
+static_assert(std::is_copy_constructible_v<hng::UmhProbeMaps>);
+static_assert(std::is_copy_assignable_v<hng::UmhProbeMaps>);
 
 static_assert(!std::is_copy_constructible_v<hng::BpfProgramGroup>);
 static_assert(!std::is_copy_assignable_v<hng::BpfProgramGroup>);

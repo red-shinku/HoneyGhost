@@ -6,8 +6,11 @@
 #ifndef HNG_BPF_LOADER_INCLUDE_BPF_LOADER_FACTORY_HPP_
 #define HNG_BPF_LOADER_INCLUDE_BPF_LOADER_FACTORY_HPP_
 
+#include "agent/bpf_loader/include/io_uring_probe_loader.hpp"
 #include "agent/bpf_loader/include/kthread_probe_loader.hpp"
+#include "agent/bpf_loader/include/net_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
+#include "agent/bpf_loader/include/umh_probe_loader.hpp"
 #include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 
 #include <filesystem>
@@ -62,11 +65,36 @@ class BpfLoaderFactory {
         BpfLoaderPaths paths = {});
 
     /**
+     * @brief 构造 io_uring 采集骨架的加载器
+     * @param paths tracefs 与 kallsyms 路径
+     * @return 尚未准备的 loader
+     */
+    static std::unique_ptr<IoUringProbeLoader> create_io_uring_probe(
+        BpfLoaderPaths paths = {});
+
+    /**
      * @brief 构造 workqueue 采集骨架的加载器
      * @param paths tracefs 与 kallsyms 路径
      * @return 尚未准备的 loader
      */
     static std::unique_ptr<WorkqueueProbeLoader> create_workqueue_probe(
+        BpfLoaderPaths paths = {});
+
+    /**
+     * @brief 构造 net 采集骨架的加载器
+     * @param paths tracefs 与 kallsyms 路径
+     * @return 尚未准备的 loader
+     */
+    static std::unique_ptr<NetProbeLoader> create_net_probe(
+        BpfLoaderPaths paths = {});
+
+    /**
+     * @brief 构造 umh 采集骨架的加载器
+     * @param paths tracefs 与 kallsyms 路径
+     * @return 尚未准备的 loader
+     * @note kprobe 符号缺失时由 kallsyms 预检关闭对应程序
+     */
+    static std::unique_ptr<UmhProbeLoader> create_umh_probe(
         BpfLoaderPaths paths = {});
 
     BpfLoaderFactory() = delete;

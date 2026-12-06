@@ -53,6 +53,20 @@ void add_kthread_source(
         role_join, role_lookup, kernel_tasks, kernel_task_lookup));
 }
 
+void add_io_uring_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::io_uring_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_io_uring_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
 void add_workqueue_source(
     RuntimeEngineOptions& options,
     hng::EventChannelReader<hng::workqueue_semantic_data>* input,
@@ -63,6 +77,36 @@ void add_workqueue_source(
     hng::KernelTaskLookup* kernel_task_lookup)
 {
     options.sources.push_back(hng::make_workqueue_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_net_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::net_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks,
+                    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_net_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_umh_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::umh_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks,
+                    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_umh_semantic_source(
         input, ctx_maintainer, process_join, process_update, process_lookup,
         role_join, role_lookup, kernel_tasks, kernel_task_lookup));
 }

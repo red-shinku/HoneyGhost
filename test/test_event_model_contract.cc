@@ -9,6 +9,9 @@
 #include "agent/event_data/include/event_subtype.hpp"
 #include "agent/event_data/include/event_type.hpp"
 #include "agent/event_data/include/task_kind.hpp"
+#include "kernel/include/io_uring_event.h"
+#include "kernel/include/net_event.h"
+#include "kernel/include/umh_event.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -52,8 +55,7 @@ static_assert(static_cast<int>(hng::TaskKind::IO_WORKER) == TASK_IO_WORKER,
 
 static_assert(static_cast<int>(hng::CorrKind::NONE) == CORR_KIND_NONE,
               "CorrKind::NONE must equal CORR_KIND_NONE");
-static_assert(static_cast<int>(hng::CorrKind::WORK_ITEM) ==
-                  CORR_KIND_WORK_ITEM,
+static_assert(static_cast<int>(hng::CorrKind::WORK_ITEM) == CORR_KIND_WORK_ITEM,
               "CorrKind::WORK_ITEM must equal CORR_KIND_WORK_ITEM");
 static_assert(static_cast<int>(hng::CorrKind::IO_URING_REQ) ==
                   CORR_KIND_IO_URING_REQ,
@@ -70,8 +72,7 @@ static_assert(static_cast<int>(hng::CorrKind::UMH) == CORR_KIND_UMH,
 
 static_assert(static_cast<int>(hng::CorrMatchType::NONE) == CORR_MATCH_NONE,
               "CorrMatchType::NONE must equal CORR_MATCH_NONE");
-static_assert(static_cast<int>(hng::CorrMatchType::OBJECT) ==
-                  CORR_MATCH_OBJECT,
+static_assert(static_cast<int>(hng::CorrMatchType::OBJECT) == CORR_MATCH_OBJECT,
               "CorrMatchType::OBJECT must equal CORR_MATCH_OBJECT");
 static_assert(static_cast<int>(hng::CorrMatchType::PTR) == CORR_MATCH_PTR,
               "CorrMatchType::PTR must equal CORR_MATCH_PTR");
@@ -162,35 +163,22 @@ void check_to_subtype()
         hng::Subtype expected;
     };
     const Known known[] = {
-        {1, hng::Subtype::PROCESS},
-        {2, hng::Subtype::EXEC},
-        {3, hng::Subtype::CREDENTIAL},
-        {4, hng::Subtype::NAMESPACE},
-        {5, hng::Subtype::FILE},
-        {6, hng::Subtype::MEMORY},
-        {7, hng::Subtype::NETWORK},
-        {8, hng::Subtype::KERNEL},
-        {9, hng::Subtype::SIGNAL},
-        {32, hng::Subtype::BIRTH},
-        {33, hng::Subtype::EXIT},
-        {34, hng::Subtype::RENAME},
-        {64, hng::Subtype::RING_CREATE},
-        {65, hng::Subtype::REGISTER},
-        {66, hng::Subtype::SUBMIT},
-        {67, hng::Subtype::ASYNC_START},
-        {68, hng::Subtype::COMPLETE},
-        {96, hng::Subtype::ENQUEUE},
-        {97, hng::Subtype::EXEC_START},
-        {98, hng::Subtype::EXEC_END},
-        {128, hng::Subtype::SOCK_CREATE},
-        {129, hng::Subtype::SEND},
-        {130, hng::Subtype::CONTROL},
-        {192, hng::Subtype::REQUEST},
+        {1, hng::Subtype::PROCESS},       {2, hng::Subtype::EXEC},
+        {3, hng::Subtype::CREDENTIAL},    {4, hng::Subtype::NAMESPACE},
+        {5, hng::Subtype::FILE},          {6, hng::Subtype::MEMORY},
+        {7, hng::Subtype::NETWORK},       {8, hng::Subtype::KERNEL},
+        {9, hng::Subtype::SIGNAL},        {32, hng::Subtype::BIRTH},
+        {33, hng::Subtype::EXIT},         {34, hng::Subtype::RENAME},
+        {64, hng::Subtype::RING_CREATE},  {65, hng::Subtype::REGISTER},
+        {66, hng::Subtype::SUBMIT},       {67, hng::Subtype::ASYNC_START},
+        {68, hng::Subtype::COMPLETE},     {96, hng::Subtype::ENQUEUE},
+        {97, hng::Subtype::EXEC_START},   {98, hng::Subtype::EXEC_END},
+        {128, hng::Subtype::SOCK_CREATE}, {129, hng::Subtype::SEND},
+        {130, hng::Subtype::CONTROL},     {192, hng::Subtype::REQUEST},
         {193, hng::Subtype::LAND},
     };
     for (const Known& k : known) {
-        CHECK(hng::ToSubtype(k.value) ==
-                  std::optional<hng::Subtype>(k.expected),
+        CHECK(hng::ToSubtype(k.value) == std::optional<hng::Subtype>(k.expected),
               "allocated subtype should map to its enum");
     }
     for (uint32_t value = 1; value <= 9; ++value) {
@@ -225,6 +213,118 @@ void check_to_corr()
           "out-of-range match type falls back to NONE");
 }
 
+void check_io_uring_abi()
+{
+    CHECK(sizeof(struct io_uring_event_head) == 112,
+          "io_uring_event_head must stay 112 bytes");
+    CHECK(__builtin_offsetof(struct io_uring_event_head, corr) == 80,
+          "io_uring_event_head.corr must stay at offset 80");
+    CHECK(__builtin_offsetof(struct io_uring_event_head, subtype) == 104,
+          "io_uring_event_head.subtype must stay at offset 104");
+    CHECK(sizeof(struct io_uring_ring_create_event) == 32,
+          "RING_CREATE payload must stay 32 bytes");
+    CHECK(sizeof(struct io_uring_register_event) == 24,
+          "REGISTER payload must stay 24 bytes");
+    CHECK(sizeof(struct io_uring_submit_event) == 40,
+          "SUBMIT payload must stay 40 bytes");
+    CHECK(sizeof(struct io_uring_async_start_event) == 40,
+          "ASYNC_START payload must stay 40 bytes");
+    CHECK(sizeof(struct io_uring_complete_event) == 32,
+          "COMPLETE payload must stay 32 bytes");
+    CHECK(sizeof(struct io_uring_event) == 152,
+          "io_uring_event must hold the largest 40 B payload");
+    CHECK(static_cast<int>(IO_URING_RING_CREATE) == 64,
+          "RING_CREATE subtype must stay 64");
+    CHECK(static_cast<int>(IO_URING_REGISTER) == 65,
+          "REGISTER subtype must stay 65");
+    CHECK(static_cast<int>(IO_URING_SUBMIT) == 66, "SUBMIT subtype must stay 66");
+    CHECK(static_cast<int>(IO_URING_ASYNC_START) == 67,
+          "ASYNC_START subtype must stay 67");
+    CHECK(static_cast<int>(IO_URING_COMPLETE) == 68,
+          "COMPLETE subtype must stay 68");
+}
+
+void check_net_abi()
+{
+    CHECK(sizeof(struct net_event_head) == 112,
+          "net_event_head must stay 112 bytes");
+    CHECK(__builtin_offsetof(struct net_event_head, corr) == 80,
+          "net_event_head.corr must stay at offset 80");
+    CHECK(__builtin_offsetof(struct net_event_head, subtype) == 104,
+          "net_event_head.subtype must stay at offset 104");
+    CHECK(sizeof(struct net_socket_create_event) == 32,
+          "SOCKET_CREATE payload must stay 32 bytes");
+    CHECK(sizeof(struct net_kernel_send_event) == 64,
+          "KERNEL_SEND payload must stay 64 bytes");
+    CHECK(sizeof(struct net_ctrl_change_event) == 104,
+          "CTRL_CHANGE payload must stay 104 bytes");
+    CHECK(sizeof(struct net_event) == 216,
+          "net_event must hold the largest 104 B payload");
+    CHECK(
+        sizeof(struct net_event_head) + sizeof(struct net_socket_create_event) ==
+            144,
+        "SOCKET_CREATE record must stay 144 bytes");
+    CHECK(sizeof(struct net_event_head) + sizeof(struct net_kernel_send_event) ==
+              176,
+          "KERNEL_SEND record must stay 176 bytes");
+    CHECK(sizeof(struct net_event_head) + sizeof(struct net_ctrl_change_event) ==
+              216,
+          "CTRL_CHANGE record must stay 216 bytes");
+    CHECK(__builtin_offsetof(struct net_event, socket_create_event) == 112,
+          "net socket_create payload must stay at offset 112");
+    CHECK(__builtin_offsetof(struct net_event, kernel_send_event) == 112,
+          "net kernel_send payload must stay at offset 112");
+    CHECK(__builtin_offsetof(struct net_event, ctrl_change_event) == 112,
+          "net ctrl_change payload must stay at offset 112");
+    CHECK(static_cast<int>(NET_SOCKET_CREATE) == 128,
+          "SOCKET_CREATE subtype must stay 128");
+    CHECK(static_cast<int>(NET_KERNEL_SEND) == 129,
+          "KERNEL_SEND subtype must stay 129");
+    CHECK(static_cast<int>(NET_CTRL_CHANGE) == 130,
+          "CTRL_CHANGE subtype must stay 130");
+    CHECK(HNG_NET_F_KERN_SOCK == 1 && HNG_NET_F_SKC_COOKIE == 2 &&
+              HNG_NET_F_OWNER_PID == 4,
+          "net flags must stay 1/2/4");
+    CHECK(HNG_NET_SOCK_VALUE_SIZE == 96, "net socket value must stay 96 bytes");
+    CHECK(HNG_NET_CREATE_VALUE_SIZE == 32, "net create value must stay 32 bytes");
+}
+
+void check_umh_abi()
+{
+    CHECK(sizeof(struct umh_event_head) == 112,
+          "umh_event_head must stay 112 bytes");
+    CHECK(__builtin_offsetof(struct umh_event_head, corr) == 80,
+          "umh_event_head.corr must stay at offset 80");
+    CHECK(__builtin_offsetof(struct umh_event_head, subtype) == 104,
+          "umh_event_head.subtype must stay at offset 104");
+    CHECK(sizeof(struct umh_request_event) == 64,
+          "UMH_REQUEST payload must stay 64 bytes");
+    CHECK(sizeof(struct umh_exec_event) == 24,
+          "UMH_EXEC payload must stay 24 bytes");
+    CHECK(sizeof(struct umh_event) == 176,
+          "umh_event must hold the largest 64 B payload");
+    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_request_event) == 176,
+          "UMH_REQUEST record must stay 176 bytes");
+    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_exec_event) == 136,
+          "UMH_EXEC record must stay 136 bytes");
+    CHECK(__builtin_offsetof(struct umh_event, request_event) == 112,
+          "umh request payload must stay at offset 112");
+    CHECK(__builtin_offsetof(struct umh_event, exec_event) == 112,
+          "umh exec payload must stay at offset 112");
+    CHECK(static_cast<int>(UMH_REQUEST) == 192,
+          "UMH_REQUEST subtype must stay 192");
+    CHECK(static_cast<int>(UMH_EXEC) == 193, "UMH_EXEC subtype must stay 193");
+    CHECK(HNG_UMH_F_WAIT_EXEC == 1 && HNG_UMH_F_WAIT_PROC == 2 &&
+              HNG_UMH_F_NO_WAIT == 4 && HNG_UMH_F_MODPROBE == 8 &&
+              HNG_UMH_F_ARGV_TRUNCATED == 16,
+          "umh flags must stay 1/2/4/8/16");
+    CHECK(HNG_UMH_REQ_VALUE_SIZE == 112, "umh request value must stay 112 bytes");
+    CHECK(HNG_UMH_CHILD_VALUE_SIZE == 72, "umh child value must stay 72 bytes");
+    CHECK(HNG_UMH_ARGV_LEN == 24, "umh argv element must stay 24 bytes");
+    CHECK(HNG_UMH_PATH_HASH_LEN == 128,
+          "umh path hash limit must stay 128 bytes");
+}
+
 void check_event_corr_defaults()
 {
     const hng::EventCorr corr{};
@@ -245,6 +345,9 @@ int main()
     check_to_subtype();
     check_to_task_kind();
     check_to_corr();
+    check_io_uring_abi();
+    check_net_abi();
+    check_umh_abi();
     check_event_corr_defaults();
 
     if (g_fail) {

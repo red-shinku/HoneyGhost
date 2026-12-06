@@ -445,6 +445,158 @@ void run_kthread_subtype_not_derived_from_index()
     CHECK(static_cast<int>(hng::Subtype::RENAME) == 34, "RENAME 取 34");
 }
 
+/// @brief io_uring 五种载荷按头 subtype 搬运，关联块与归属快照原样填齐
+void run_io_uring_packaging()
+{
+    hng::io_uring_semantic_data src;
+    src.head.pid            = 1234;
+    src.head.pid_start_time = 12340;
+    src.head.tid            = 3312;
+    src.head.type           = hng::EventType::IO_URING_EVENT;
+    src.head.subtype        = hng::Subtype::SUBMIT;
+    src.head.task_kind      = hng::TaskKind::IO_WORKER;
+    src.head.ts_ns          = 777;
+    src.head.corr.id        = 0x5678;
+    src.head.corr.kind      = hng::CorrKind::IO_URING_REQ;
+    src.head.corr.matchType = hng::CorrMatchType::PTR;
+    src.head.corr.initiator = hng::Process{1234, 12340};
+    auto& payload = src.data.emplace<hng::io_uring_submit_semantic_data>();
+    payload.set_user_data(0xdeadbeef);
+    payload.set_opcode(22);
+    payload.set_req_token(0x5678);
+
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        std::move(src), make_subject(7, "nginx:1.25", 33, "/usr/sbin/nginx"),
+        make_origin(11, "origin:1", 5));
+
+    CHECK(event.runtimeInfo.etype == hng::EventType::IO_URING_EVENT,
+          "io_uring etype 应取事件头");
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::SUBMIT,
+          "io_uring subtype 应取事件头");
+    CHECK(event.runtimeInfo.tid == 3312 &&
+              event.runtimeInfo.taskKind == hng::TaskKind::IO_WORKER,
+          "io_uring 执行线程与 iowq 类别应取事件头");
+    CHECK(event.runtimeInfo.corr.id == 0x5678 &&
+              event.runtimeInfo.corr.kind == hng::CorrKind::IO_URING_REQ &&
+              event.runtimeInfo.corr.matchType == hng::CorrMatchType::PTR,
+          "io_uring 关联块应原样取事件头");
+    CHECK(event.runtimeInfo.originRoleID == 11 &&
+              event.runtimeInfo.originContextID == 5,
+          "io_uring 发起者归属应取 origin 快照");
+
+    const auto* packed = std::get_if<hng::io_uring_semantic_data>(&event.data);
+    CHECK(packed != nullptr && packed->data.index() == 2,
+          "io_uring 提交载荷应保持为第 3 个变体");
+    const auto& submit =
+        std::get<hng::io_uring_submit_semantic_data>(packed->data);
+    CHECK(submit.user_data() == 0xdeadbeef && submit.opcode() == 22 &&
+              submit.req_token() == 0x5678,
+          "io_uring 载荷内容应被搬运");
+}
+
+void run_net_packaging()
+{
+    hng::net_semantic_data src;
+    src.head.pid             = 3311;
+    src.head.pid_start_time  = 33110;
+    src.head.ppid            = 2;
+    src.head.ppid_start_time = 200;
+    src.head.tid             = 3312;
+    src.head.type            = hng::EventType::NET_EVENT;
+    src.head.subtype         = hng::Subtype::SEND;
+    src.head.task_kind       = hng::TaskKind::KTHREAD;
+    src.head.ts_ns           = 888;
+    src.head.corr.id         = 0xab12;
+    src.head.corr.kind       = hng::CorrKind::SOCKET;
+    src.head.corr.matchType  = hng::CorrMatchType::OBJECT;
+    src.head.corr.initiator  = hng::Process{1234, 12340};
+    auto& payload = src.data.emplace<hng::net_kernel_send_semantic_data>();
+    payload.add_saddr(0x0100007f);
+    payload.add_daddr(0x04030201);
+    payload.set_count(4096);
+    payload.set_protocol(6);
+    payload.set_family(2);
+    payload.set_addr_known(1);
+
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        std::move(src), AttributionSnapshot{}, make_origin(11, "origin:1", 5));
+
+    CHECK(event.runtimeInfo.etype == hng::EventType::NET_EVENT,
+          "net etype 应取事件头");
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::SEND,
+          "net subtype 应取事件头");
+    CHECK(event.runtimeInfo.tid == 3312 &&
+              event.runtimeInfo.taskKind == hng::TaskKind::KTHREAD,
+          "net 执行线程与内核线程类别应取事件头");
+    CHECK(event.runtimeInfo.corr.id == 0xab12 &&
+              event.runtimeInfo.corr.kind == hng::CorrKind::SOCKET &&
+              event.runtimeInfo.corr.matchType == hng::CorrMatchType::OBJECT,
+          "net 关联块应原样取事件头");
+    CHECK(event.runtimeInfo.originRoleID == 11 &&
+              event.runtimeInfo.originContextID == 5,
+          "net 发起者归属应取 origin 快照");
+
+    const auto* packed = std::get_if<hng::net_semantic_data>(&event.data);
+    CHECK(packed != nullptr && packed->data.index() == 1,
+          "net 发送载荷应保持为第 2 个变体");
+    const auto& send = std::get<hng::net_kernel_send_semantic_data>(packed->data);
+    CHECK(send.count() == 4096 && send.family() == 2 && send.addr_known() == 1,
+          "net 载荷内容应被搬运");
+}
+
+void run_umh_packaging()
+{
+    hng::umh_semantic_data src;
+    src.head.pid             = 4411;
+    src.head.pid_start_time  = 44110;
+    src.head.ppid            = 2;
+    src.head.ppid_start_time = 200;
+    src.head.tid             = 4411;
+    src.head.type            = hng::EventType::UMH_EVENT;
+    src.head.subtype         = hng::Subtype::LAND;
+    src.head.task_kind       = hng::TaskKind::USER;
+    src.head.ts_ns           = 999;
+    src.head.corr.id         = 0xcd34;
+    src.head.corr.kind       = hng::CorrKind::UMH;
+    src.head.corr.matchType  = hng::CorrMatchType::GENERATION;
+    src.head.corr.initiator  = hng::Process{1234, 12340};
+    auto& payload            = src.data.emplace<hng::umh_exec_semantic_data>();
+    payload.set_exec_pid(4411);
+    payload.set_old_pid(4411);
+    payload.set_path_hash(0x99ULL);
+    payload.set_latency_ns(1234);
+
+    const hng::RuntimeEvent event = RuntimePackaging::pack(
+        std::move(src), make_subject(9, "svc:1", 77, "/sbin/modprobe"),
+        make_origin(11, "origin:1", 5));
+
+    CHECK(event.runtimeInfo.etype == hng::EventType::UMH_EVENT,
+          "umh etype 应取事件头");
+    CHECK(event.runtimeInfo.subtype == hng::Subtype::LAND,
+          "umh subtype 应取事件头");
+    CHECK(event.runtimeInfo.process.pid == 4411 &&
+              event.runtimeInfo.process.pid_start_time == 44110,
+          "umh 主体应是新用户进程");
+    CHECK(event.runtimeInfo.corr.id == 0xcd34 &&
+              event.runtimeInfo.corr.kind == hng::CorrKind::UMH &&
+              event.runtimeInfo.corr.matchType == hng::CorrMatchType::GENERATION,
+          "umh 关联块应原样取事件头");
+    CHECK(event.runtimeInfo.roleID == 9 && event.runtimeInfo.contextID == 77,
+          "umh 主体归属应取 subject 快照");
+    CHECK(event.runtimeInfo.originRoleID == 11 &&
+              event.runtimeInfo.originContextID == 5,
+          "umh 发起者归属应取 origin 快照");
+    CHECK(event.runtimeInfo.exe == "/sbin/modprobe",
+          "umh 进程镜像应取 subject 快照");
+
+    const auto* packed = std::get_if<hng::umh_semantic_data>(&event.data);
+    CHECK(packed != nullptr && packed->data.index() == 1,
+          "umh 落地载荷应保持为第 2 个变体");
+    const auto& exec = std::get<hng::umh_exec_semantic_data>(packed->data);
+    CHECK(exec.exec_pid() == 4411 && exec.latency_ns() == 1234,
+          "umh 载荷内容应被搬运");
+}
+
 }  // namespace
 
 int main()
@@ -461,6 +613,9 @@ int main()
     run_kthread_identity_and_type();
     run_kthread_payload_kinds();
     run_kthread_subtype_not_derived_from_index();
+    run_io_uring_packaging();
+    run_net_packaging();
+    run_umh_packaging();
 
     if (g_fail) {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_fail);

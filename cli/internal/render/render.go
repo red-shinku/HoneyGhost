@@ -459,6 +459,37 @@ func payloadDetail(p model.Payload) string {
 			detail += " preload=" + preload
 		}
 		return detail
+	case model.SubtypeRingCreate:
+		return fmt.Sprintf(
+			"ring_create fd=%d sq=%d cq=%d flags=0x%x sq_thread_pid=%d",
+			int32(uintField(fields, "ring_fd")), uintField(fields, "sq_entries"),
+			uintField(fields, "cq_entries"), uintField(fields, "flags"),
+			uintField(fields, "sq_thread_pid"))
+	case model.SubtypeRegister:
+		ret, ok := signedField(fields, "ret")
+		if !ok {
+			ret = int64(uintField(fields, "ret"))
+		}
+		return fmt.Sprintf(
+			"register op=%d files=%d bufs=%d watch=0x%x ret=%d",
+			uintField(fields, "opcode"), uintField(fields, "nr_files"),
+			uintField(fields, "nr_bufs"), uintField(fields, "watch_flags"),
+			ret)
+	case model.SubtypeSubmit:
+		return fmt.Sprintf(
+			"submit op=%d user_data=0x%x flags=0x%x sq_thread=%d",
+			uintField(fields, "opcode"), uintField(fields, "user_data"),
+			uintField(fields, "req_flags"), uintField(fields, "sq_thread"))
+	case model.SubtypeAsyncStart:
+		return fmt.Sprintf(
+			"async_start op=%d worker_tid=%d work_flags=0x%x issue_ts_ns=%d",
+			uintField(fields, "opcode"), uintField(fields, "worker_tid"),
+			uintField(fields, "work_flags"), uintField(fields, "issue_ts_ns"))
+	case model.SubtypeComplete:
+		result, _ := signedField(fields, "result")
+		return fmt.Sprintf("complete op=%d res=%d cflags=0x%x latency_ns=%d",
+			uintField(fields, "opcode"), result, uintField(fields, "cflags"),
+			uintField(fields, "latency_ns"))
 	case model.SubtypeEnqueue:
 		return fmt.Sprintf("enqueue wq=%s func=%s req_cpu=%d cpu=%d flags=0x%x",
 			stringField(fields, "wq_name"), funcField(fields),
@@ -472,6 +503,46 @@ func payloadDetail(p model.Payload) string {
 		return fmt.Sprintf("exec_end func=%s duration_ns=%d flags=0x%x",
 			funcField(fields), uintField(fields, "duration_ns"),
 			uintField(fields, "flags"))
+	case model.SubtypeSockCreate:
+		return fmt.Sprintf(
+			"sock_create family=%d type=%d protocol=%d fd=%d sk_uid=%d flags=0x%x",
+			uintField(fields, "family"), uintField(fields, "type"),
+			uintField(fields, "protocol"), int32(uintField(fields, "fd")),
+			uintField(fields, "sk_uid"), uintField(fields, "flags"))
+	case model.SubtypeSend:
+		detail := fmt.Sprintf("send count=%d sport=%d dport=%d protocol=%d state=%d",
+			uintField(fields, "count"), uintField(fields, "sport"),
+			uintField(fields, "dport"), uintField(fields, "protocol"),
+			uintField(fields, "state"))
+		family := uint32(uintField(fields, "family"))
+		daddr, _ := fields["daddr"].([]uint32)
+		if dst := formatIP(family, daddr); dst != "" {
+			detail += fmt.Sprintf(" dst=%s:%d", dst,
+				uintField(fields, "dport"))
+		}
+		if uintField(fields, "addr_known") == 0 {
+			detail += " addr_unknown"
+		}
+		return detail
+	case model.SubtypeControl:
+		source := uintField(fields, "source")
+		if source == 1 {
+			return fmt.Sprintf(
+				"control netlink type=0x%x count=%d len=%d flags=0x%x",
+				uintField(fields, "nlmsg_type"), uintField(fields, "nlmsg_count"),
+				uintField(fields, "nlmsg_len"), uintField(fields, "flags"))
+		}
+		return fmt.Sprintf("control setsockopt level=%d optname=%d optlen=%d",
+			uintField(fields, "level"), uintField(fields, "optname"),
+			uintField(fields, "optlen"))
+	case model.SubtypeRequest:
+		return fmt.Sprintf("request argv0=%s argv1=%s wait_mode=%d flags=0x%x",
+			stringField(fields, "argv0"), stringField(fields, "argv1"),
+			uintField(fields, "wait_mode"), uintField(fields, "flags"))
+	case model.SubtypeLand:
+		return fmt.Sprintf("land exec_pid=%d old_pid=%d latency_ns=%d",
+			uintField(fields, "exec_pid"), uintField(fields, "old_pid"),
+			uintField(fields, "latency_ns"))
 	case model.SubtypeCredential:
 		return credentialDetail(name, fields)
 	case model.SubtypeNamespace:

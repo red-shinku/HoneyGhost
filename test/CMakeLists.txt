@@ -455,7 +455,7 @@ endif()
 set(HNG_BPF_LOADER_MOCK_DIR ${CMAKE_CURRENT_BINARY_DIR}/bpf-loader-mocks)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/kernel)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/bpf)
-foreach(probe syscalls kthread workqueue)
+foreach(probe syscalls kthread io_uring workqueue net umh)
     configure_file(fixtures/bpf_loader_stub.hpp
         ${HNG_BPF_LOADER_MOCK_DIR}/kernel/${probe}.skel.h COPYONLY)
 endforeach()
@@ -469,10 +469,13 @@ configure_file(fixtures/libbpf_version_stub.h
 # 加载器生命周期：open/load、map ABI、跳过 tracepoint、attach/detach。
 add_executable(test_bpf_loader
     test_bpf_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/umh_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/workqueue_probe_loader.cc)
 target_include_directories(test_bpf_loader PRIVATE
     ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
@@ -534,6 +537,18 @@ add_executable(test_semantic_workqueue test_semantic_workqueue.cc)
 target_link_libraries(test_semantic_workqueue PRIVATE hng_semantic)
 add_test(NAME test_semantic_workqueue COMMAND test_semantic_workqueue)
 
+add_executable(test_semantic_io_uring test_semantic_io_uring.cc)
+target_link_libraries(test_semantic_io_uring PRIVATE hng_semantic)
+add_test(NAME test_semantic_io_uring COMMAND test_semantic_io_uring)
+
+add_executable(test_semantic_net test_semantic_net.cc)
+target_link_libraries(test_semantic_net PRIVATE hng_semantic)
+add_test(NAME test_semantic_net COMMAND test_semantic_net)
+
+add_executable(test_semantic_umh test_semantic_umh.cc)
+target_link_libraries(test_semantic_umh PRIVATE hng_semantic)
+add_test(NAME test_semantic_umh COMMAND test_semantic_umh)
+
 add_executable(test_function_symbolizer test_function_symbolizer.cc)
 target_link_libraries(test_function_symbolizer PRIVATE hng_semantic)
 add_test(NAME test_function_symbolizer COMMAND test_function_symbolizer)
@@ -548,6 +563,7 @@ add_executable(test_collector_kthread_line
     test_collector_kthread_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -589,6 +605,73 @@ target_link_options(test_collector_workqueue_line PRIVATE
     "LINKER:--wrap=libbpf_num_possible_cpus")
 add_test(NAME test_collector_workqueue_line
     COMMAND test_collector_workqueue_line)
+# io_uring 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_io_uring_line
+    test_collector_io_uring_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/io_uring_event_collector.cc)
+target_include_directories(test_collector_io_uring_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_io_uring_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_io_uring_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_io_uring_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_io_uring_line
+    COMMAND test_collector_io_uring_line)
+# net 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_net_line
+    test_collector_net_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/net_event_collector.cc)
+target_include_directories(test_collector_net_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_net_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_net_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_net_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_net_line
+    COMMAND test_collector_net_line)
+
+# umh 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_umh_line
+    test_collector_umh_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/umh_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/umh_event_collector.cc)
+target_include_directories(test_collector_umh_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_umh_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_umh_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_umh_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_umh_line COMMAND test_collector_umh_line)
+
 # 采集聚合：假线 + eventfd 验证 epoll 唤醒、预算与停机排空，不依赖 libbpf。
 add_executable(test_collector_aggregate
     test_collector_aggregate.cc

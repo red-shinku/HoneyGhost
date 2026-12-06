@@ -27,6 +27,14 @@ class RuntimePackaging {
                                   const AttributionSnapshot& subject,
                                   const AttributionSnapshot& origin);
 
+    /// @brief io_uring 语义事件 → RuntimeEvent
+    /// @param src 语义事件；右值搬入产物
+    /// @param subject 主体归属快照
+    /// @param origin 发起者归属快照
+    static hng::RuntimeEvent pack(hng::io_uring_semantic_data src,
+                                  const AttributionSnapshot& subject,
+                                  const AttributionSnapshot& origin);
+
     /// @brief workqueue 语义事件 → RuntimeEvent
     /// @param src 语义事件；右值搬入产物
     /// @param subject 主体归属快照
@@ -41,6 +49,22 @@ class RuntimePackaging {
     /// @param origin 发起者归属快照，填入 originRoleID/originRoleLabel/
     ///               originContextID；corr 仍原样取事件头，不由它反推
     static hng::RuntimeEvent pack(hng::kthread_semantic_data src,
+                                  const AttributionSnapshot& subject,
+                                  const AttributionSnapshot& origin);
+
+    /// @brief 网络语义事件 → RuntimeEvent
+    /// @param src 语义事件；右值搬入产物
+    /// @param subject 主体归属快照
+    /// @param origin 发起者归属快照
+    static hng::RuntimeEvent pack(hng::net_semantic_data src,
+                                  const AttributionSnapshot& subject,
+                                  const AttributionSnapshot& origin);
+
+    /// @brief 用户态辅助程序语义事件 → RuntimeEvent
+    /// @param src 语义事件；右值搬入产物
+    /// @param subject 主体归属快照
+    /// @param origin 发起者归属快照
+    static hng::RuntimeEvent pack(hng::umh_semantic_data src,
                                   const AttributionSnapshot& subject,
                                   const AttributionSnapshot& origin);
 };

@@ -86,6 +86,39 @@ void MoveKthreadPayload(hng::kthread_semantic_data& src,
     }
 }
 
+/// @brief 把 io_uring 载荷的 variant 挪进报文的 oneof
+/// @note 变体索引与 oneof 成员按各自定义顺序一一对应。
+void MoveIoUringPayload(hng::io_uring_semantic_data& src,
+                        hng::clisv::io_uring_event_data& out)
+{
+    switch (src.data.index()) {
+        case 0:
+            out.set_allocated_ring_create_data(
+                new hng::io_uring_ring_create_semantic_data(
+                    std::move(std::get<0>(src.data))));
+            break;
+        case 1:
+            out.set_allocated_register_data(
+                new hng::io_uring_register_semantic_data(
+                    std::move(std::get<1>(src.data))));
+            break;
+        case 2:
+            out.set_allocated_submit_data(new hng::io_uring_submit_semantic_data(
+                std::move(std::get<2>(src.data))));
+            break;
+        case 3:
+            out.set_allocated_async_start_data(
+                new hng::io_uring_async_start_semantic_data(
+                    std::move(std::get<3>(src.data))));
+            break;
+        case 4:
+            out.set_allocated_complete_data(
+                new hng::io_uring_complete_semantic_data(
+                    std::move(std::get<4>(src.data))));
+            break;
+    }
+}
+
 /// @brief 把 workqueue 载荷的 variant 挪进报文的 oneof
 /// @note 变体索引与 oneof 成员按各自的定义顺序一一对应。
 void MoveWorkqueuePayload(hng::workqueue_semantic_data& src,
@@ -106,6 +139,45 @@ void MoveWorkqueuePayload(hng::workqueue_semantic_data& src,
             out.set_allocated_exec_end_data(
                 new hng::workqueue_exec_end_semantic_data(
                     std::move(std::get<2>(src.data))));
+            break;
+    }
+}
+
+/// @brief 把 net 载荷的 variant 挪进报文的 oneof
+/// @note 变体索引与 oneof 成员按各自的定义顺序一一对应。
+void MoveNetPayload(hng::net_semantic_data& src, hng::clisv::net_event_data& out)
+{
+    switch (src.data.index()) {
+        case 0:
+            out.set_allocated_socket_create_data(
+                new hng::net_socket_create_semantic_data(
+                    std::move(std::get<0>(src.data))));
+            break;
+        case 1:
+            out.set_allocated_kernel_send_data(
+                new hng::net_kernel_send_semantic_data(
+                    std::move(std::get<1>(src.data))));
+            break;
+        case 2:
+            out.set_allocated_ctrl_change_data(
+                new hng::net_ctrl_change_semantic_data(
+                    std::move(std::get<2>(src.data))));
+            break;
+    }
+}
+
+/// @brief 把 umh 载荷的 variant 挪进报文的 oneof
+/// @note 变体索引与 oneof 成员按各自定义顺序一一对应。
+void MoveUmhPayload(hng::umh_semantic_data& src, hng::clisv::umh_event_data& out)
+{
+    switch (src.data.index()) {
+        case 0:
+            out.set_allocated_request_data(new hng::umh_request_semantic_data(
+                std::move(std::get<0>(src.data))));
+            break;
+        case 1:
+            out.set_allocated_exec_data(new hng::umh_exec_semantic_data(
+                std::move(std::get<1>(src.data))));
             break;
     }
 }
@@ -468,9 +540,19 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
                  std::get_if<hng::kthread_semantic_data>(&event.data)) {
         src_head = &kthread->head;
     }
+    else if (const auto* io_uring =
+                 std::get_if<hng::io_uring_semantic_data>(&event.data)) {
+        src_head = &io_uring->head;
+    }
     else if (const auto* workqueue =
                  std::get_if<hng::workqueue_semantic_data>(&event.data)) {
         src_head = &workqueue->head;
+    }
+    else if (const auto* net = std::get_if<hng::net_semantic_data>(&event.data)) {
+        src_head = &net->head;
+    }
+    else if (const auto* umh = std::get_if<hng::umh_semantic_data>(&event.data)) {
+        src_head = &umh->head;
     }
     if (src_head != nullptr) {
         head->set_pid_start_time(src_head->pid_start_time);
@@ -492,9 +574,21 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
         MoveKthreadPayload(*kthread, *out.mutable_kthread_ev());
         return;
     }
+    if (auto* io_uring = std::get_if<hng::io_uring_semantic_data>(&event.data)) {
+        MoveIoUringPayload(*io_uring, *out.mutable_io_uring_ev());
+        return;
+    }
     if (auto* workqueue =
             std::get_if<hng::workqueue_semantic_data>(&event.data)) {
         MoveWorkqueuePayload(*workqueue, *out.mutable_workqueue_ev());
+        return;
+    }
+    if (auto* net = std::get_if<hng::net_semantic_data>(&event.data)) {
+        MoveNetPayload(*net, *out.mutable_net_ev());
+        return;
+    }
+    if (auto* umh = std::get_if<hng::umh_semantic_data>(&event.data)) {
+        MoveUmhPayload(*umh, *out.mutable_umh_ev());
     }
 }
 

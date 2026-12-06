@@ -12,11 +12,14 @@
 
 #include "agent/event_data/include/event_corr.hpp"
 #include "agent/event_data/include/event_subtype.hpp"
+#include "agent/event_data/include/io_uring_event.hpp"
 #include "agent/event_data/include/kthread_event.hpp"
+#include "agent/event_data/include/net_event.hpp"
 #include "agent/event_data/include/process.hpp"
 #include "agent/event_data/include/role.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/event_data/include/task_kind.hpp"
+#include "agent/event_data/include/umh_event.hpp"
 #include "agent/event_data/include/workqueue_event.hpp"
 
 namespace hng {
@@ -64,7 +67,8 @@ struct RuntimeInformation {
 /// @note 本结构按值拷入分发草稿，新增备选会增大每条事件的拷贝成本。
 using SemanticPayload =
     std::variant<hng::syscall_semantic_data, hng::kthread_semantic_data,
-                 hng::workqueue_semantic_data>;
+                 hng::io_uring_semantic_data, hng::workqueue_semantic_data,
+                 hng::net_semantic_data, hng::umh_semantic_data>;
 
 struct RuntimeEvent {
     RuntimeInformation runtimeInfo;

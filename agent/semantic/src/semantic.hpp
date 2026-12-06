@@ -1,8 +1,11 @@
 #ifndef SEMANTIC_HPP
 #define SEMANTIC_HPP
 
+#include "agent/event_data/include/io_uring_event.hpp"
 #include "agent/event_data/include/kthread_event.hpp"
+#include "agent/event_data/include/net_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
+#include "agent/event_data/include/umh_event.hpp"
 #include "agent/event_data/include/workqueue_event.hpp"
 #include "agent/semantic/src/function_symbolizer.hpp"
 #include "agent/semantic/src/semantic_line.hpp"
@@ -10,8 +13,11 @@
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/event_loop.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
+#include "kernel/include/io_uring_event.h"
 #include "kernel/include/kthread_event.h"
+#include "kernel/include/net_event.h"
 #include "kernel/include/syscall_event.h"
+#include "kernel/include/umh_event.h"
 #include "kernel/include/workqueue_event.h"
 
 #include <atomic>
@@ -133,6 +139,101 @@ class KthreadSemanticLine final : public hng::SemanticLine {
 };
 
 /**
+ * @brief io_uring 事件语义化工具。
+ * @details 按 hdr.subtype 分派到五种语义载荷；无状态、无队列。
+ */
+class Semantic_io_uring {
+   public:
+    Semantic_io_uring() = default;
+
+    /**
+     * @brief 单条 io_uring 原始事件 → 语义事件（纯转换）。
+     * @param raw io_uring 原始事件
+     * @param[out] out 语义事件；头部按 raw 填充，载荷按 hdr.subtype 构造
+     */
+    void transform_one(const struct io_uring_event& raw,
+                       hng::io_uring_semantic_data& out) const;
+};
+
+/**
+ * @brief io_uring 语义线：原始 io_uring 事件 → io_uring 语义事件。
+ * @details 无队列；drain() 做转换与写输出。
+ * @note 未接线时 drain() 恒为 0；通道须比本对象活得更久。
+ */
+class IoUringSemanticLine final : public hng::SemanticLine {
+   public:
+    /**
+     * @brief 绑定 io_uring 原始事件读端与语义事件写端。
+     * @param raw_io_uring io_uring 原始事件通道读端；未接线传 nullptr
+     * @param out_io_uring io_uring 语义事件通道写端；未接线传 nullptr
+     */
+    IoUringSemanticLine(
+        hng::EventChannelReader<struct io_uring_event>* raw_io_uring,
+        hng::EventChannelWriter<hng::io_uring_semantic_data>* out_io_uring);
+
+    const char* name() const noexcept override;
+    int epoll_fd() const noexcept override;
+    std::size_t drain(std::size_t budget) override;
+    void close_sink() noexcept override;
+
+    /// @brief 本线的累计计数快照；可从任意线程调用
+    hng::SemanticLineStats stats() const override;
+
+   private:
+    Semantic_io_uring io_uring_tool_;
+    hng::EventChannelReader<struct io_uring_event>* raw_io_uring_;
+    hng::EventChannelWriter<hng::io_uring_semantic_data>* out_io_uring_;
+    std::atomic<std::uint64_t> processed_{0};
+};
+
+/**
+ * @brief 网络事件语义化工具。
+ * @details 按 hdr.subtype 分派到三种语义载荷；无状态、无队列。
+ */
+class Semantic_net {
+   public:
+    Semantic_net() = default;
+
+    /**
+     * @brief 单条网络原始事件 → 语义事件（纯转换）。
+     * @param raw 网络原始事件
+     * @param[out] out 语义事件；头部按 raw 填充，载荷按 hdr.subtype 构造
+     */
+    void transform_one(const struct net_event& raw,
+                       hng::net_semantic_data& out) const;
+};
+
+/**
+ * @brief 网络语义线：原始网络事件 → 网络语义事件。
+ * @details 无队列；drain() 做转换与写输出。
+ * @note 未接线时 drain() 恒为 0；通道须比本对象活得更久。
+ */
+class NetSemanticLine final : public hng::SemanticLine {
+   public:
+    /**
+     * @brief 绑定网络原始事件读端与语义事件写端。
+     * @param raw_net 网络原始事件通道读端；未接线传 nullptr
+     * @param out_net 网络语义事件通道写端；未接线传 nullptr
+     */
+    NetSemanticLine(hng::EventChannelReader<struct net_event>* raw_net,
+                    hng::EventChannelWriter<hng::net_semantic_data>* out_net);
+
+    const char* name() const noexcept override;
+    int epoll_fd() const noexcept override;
+    std::size_t drain(std::size_t budget) override;
+    void close_sink() noexcept override;
+
+    /// @brief 本线的累计计数快照；可从任意线程调用
+    hng::SemanticLineStats stats() const override;
+
+   private:
+    Semantic_net net_tool_;
+    hng::EventChannelReader<struct net_event>* raw_net_;
+    hng::EventChannelWriter<hng::net_semantic_data>* out_net_;
+    std::atomic<std::uint64_t> processed_{0};
+};
+
+/**
  * @brief workqueue 事件语义化工具。
  * @details 按 hdr.subtype 分派到三种语义载荷；无状态、无队列。
  */
@@ -181,6 +282,53 @@ class WorkqueueSemanticLine final : public hng::SemanticLine {
     Semantic_workqueue workqueue_tool_;
     hng::EventChannelReader<struct workqueue_event>* raw_workqueue_;
     hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue_;
+    std::atomic<std::uint64_t> processed_{0};
+};
+
+/**
+ * @brief 用户态辅助程序事件语义化工具。
+ * @details 按 hdr.subtype 分派到两种语义载荷；无状态、无队列。
+ */
+class Semantic_umh {
+   public:
+    Semantic_umh() = default;
+
+    /**
+     * @brief 单条 UMH 原始事件 → 语义事件（纯转换）。
+     * @param raw UMH 原始事件
+     * @param[out] out 语义事件；头部按 raw 填充，载荷按 hdr.subtype 构造
+     */
+    void transform_one(const struct umh_event& raw,
+                       hng::umh_semantic_data& out) const;
+};
+
+/**
+ * @brief UMH 语义线：原始 UMH 事件 → UMH 语义事件。
+ * @details 无队列；drain() 做转换与写输出。
+ * @note 未接线时 drain() 恒为 0；通道须比本对象活得更久。
+ */
+class UmhSemanticLine final : public hng::SemanticLine {
+   public:
+    /**
+     * @brief 绑定 UMH 原始事件读端与语义事件写端。
+     * @param raw_umh UMH 原始事件通道读端；未接线传 nullptr
+     * @param out_umh UMH 语义事件通道写端；未接线传 nullptr
+     */
+    UmhSemanticLine(hng::EventChannelReader<struct umh_event>* raw_umh,
+                    hng::EventChannelWriter<hng::umh_semantic_data>* out_umh);
+
+    const char* name() const noexcept override;
+    int epoll_fd() const noexcept override;
+    std::size_t drain(std::size_t budget) override;
+    void close_sink() noexcept override;
+
+    /// @brief 本线的累计计数快照；可从任意线程调用
+    hng::SemanticLineStats stats() const override;
+
+   private:
+    Semantic_umh umh_tool_;
+    hng::EventChannelReader<struct umh_event>* raw_umh_;
+    hng::EventChannelWriter<hng::umh_semantic_data>* out_umh_;
     std::atomic<std::uint64_t> processed_{0};
 };
 

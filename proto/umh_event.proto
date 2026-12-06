@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package hng;
+
+// ============================================================
+// 用户态辅助程序语义事件载荷
+//
+// 两条消息与 kernel/include/umh_event.h 的两种载荷一一对应；字段是内核
+// 探针给出的原始事实，不在用户态补造。
+// ============================================================
+
+// 请求用户态辅助程序
+message umh_request_data
+{
+    uint32 wait_mode = 1;  // call_usermodehelper_exec 的 wait 原值
+    uint32 flags     = 2;  // HNG_UMH_F_* 来源标志
+    uint64 path_hash = 3;  // 路径串的混合值；读不到时为 0
+    string argv0     = 4;  // argv[0]，定长 24 B 内截断
+    string argv1     = 5;  // argv[1]，定长 24 B 内截断
+}
+
+// 辅助程序落地
+message umh_exec_data
+{
+    uint32 exec_pid   = 1;  // exec 后的任务 tid/tgid
+    uint32 old_pid    = 2;  // exec 前的 tid；非线程组 exec 时等于 exec_pid
+    uint64 path_hash  = 3;  // filename 的混合值；读不到时为 0
+    uint64 latency_ns = 4;  // 请求到落地的单调时钟差
+}

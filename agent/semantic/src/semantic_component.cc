@@ -41,6 +41,15 @@ void add_kthread_line(
         hng::make_kthread_semantic_line(raw_kthread, out_kthread));
 }
 
+void add_io_uring_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::io_uring_event>* raw_io_uring,
+    hng::EventChannelWriter<hng::io_uring_semantic_data>* out_io_uring)
+{
+    options.lines.push_back(
+        hng::make_io_uring_semantic_line(raw_io_uring, out_io_uring));
+}
+
 void add_workqueue_line(
     SemanticOptions& options,
     hng::EventChannelReader<::workqueue_event>* raw_workqueue,
@@ -48,6 +57,20 @@ void add_workqueue_line(
 {
     options.lines.push_back(
         hng::make_workqueue_semantic_line(raw_workqueue, out_workqueue));
+}
+
+void add_net_line(SemanticOptions& options,
+                  hng::EventChannelReader<::net_event>* raw_net,
+                  hng::EventChannelWriter<hng::net_semantic_data>* out_net)
+{
+    options.lines.push_back(hng::make_net_semantic_line(raw_net, out_net));
+}
+
+void add_umh_line(SemanticOptions& options,
+                  hng::EventChannelReader<::umh_event>* raw_umh,
+                  hng::EventChannelWriter<hng::umh_semantic_data>* out_umh)
+{
+    options.lines.push_back(hng::make_umh_semantic_line(raw_umh, out_umh));
 }
 
 struct SemanticComponent::Impl {

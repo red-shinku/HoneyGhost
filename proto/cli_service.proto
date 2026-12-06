@@ -3,8 +3,11 @@ syntax = "proto3";
 package hng.clisv;
 
 import "syscall_event.proto";
+import "io_uring_event.proto";
 import "kthread_event.proto";
 import "workqueue_event.proto";
+import "net_event.proto";
+import "umh_event.proto";
 
 message role
 {
@@ -449,6 +452,19 @@ message kthread_event_data
     }
 }
 
+// io_uring 事件载荷；五个 SUBTYPE 互斥，消息定义在 io_uring_event.proto
+message io_uring_event_data
+{
+    oneof iou_data
+    {
+        hng.io_uring_ring_create_data ring_create_data = 1;
+        hng.io_uring_register_data register_data       = 2;
+        hng.io_uring_submit_data submit_data           = 3;
+        hng.io_uring_async_start_data async_start_data = 4;
+        hng.io_uring_complete_data complete_data       = 5;
+    }
+}
+
 // workqueue 事件载荷；三个 SUBTYPE 互斥，消息定义在 workqueue_event.proto
 message workqueue_event_data
 {
@@ -457,6 +473,27 @@ message workqueue_event_data
         hng.workqueue_enqueue_data enqueue_data       = 1;
         hng.workqueue_exec_start_data exec_start_data = 2;
         hng.workqueue_exec_end_data exec_end_data     = 3;
+    }
+}
+
+// 网络事件载荷；三个 SUBTYPE 互斥，消息定义在 net_event.proto
+message net_event_data
+{
+    oneof net_data
+    {
+        hng.net_socket_create_data socket_create_data = 1;
+        hng.net_kernel_send_data kernel_send_data     = 2;
+        hng.net_ctrl_change_data ctrl_change_data     = 3;
+    }
+}
+
+// 用户态辅助程序事件载荷；两个 SUBTYPE 互斥，消息定义在 umh_event.proto
+message umh_event_data
+{
+    oneof umh_data
+    {
+        hng.umh_request_data request_data = 1;
+        hng.umh_exec_data exec_data       = 2;
     }
 }
 
@@ -524,6 +561,9 @@ message eventrecord
         syscall_event_data syscall_ev = 2;
         kthread_event_data kthread_ev = 4;
         workqueue_event_data workqueue_ev = 5;
+        io_uring_event_data io_uring_ev = 6;
+        net_event_data net_ev = 7;
+        umh_event_data umh_ev = 8;
     }
     reserved 3;
     reserved "file_ev";

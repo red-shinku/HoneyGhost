@@ -109,6 +109,54 @@ hng::RuntimeEvent RuntimePackaging::pack(hng::kthread_semantic_data src,
     return event;
 }
 
+hng::RuntimeEvent RuntimePackaging::pack(hng::io_uring_semantic_data src,
+                                         const AttributionSnapshot& subject,
+                                         const AttributionSnapshot& origin)
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo = make_runtime_info(src.head, subject, origin);
+
+    static_assert(
+        std::variant_size_v<std::decay_t<decltype(src.data)>> == 5,
+        "The payload quantity of io_uring semantic events must correspond "
+        "to 64..68 of hng::Subtype");
+    event.runtimeInfo.subtype = src.head.subtype;
+    event.data                = std::move(src);
+    return event;
+}
+
+hng::RuntimeEvent RuntimePackaging::pack(hng::net_semantic_data src,
+                                         const AttributionSnapshot& subject,
+                                         const AttributionSnapshot& origin)
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo = make_runtime_info(src.head, subject, origin);
+
+    static_assert(
+        std::variant_size_v<std::decay_t<decltype(src.data)>> == 3,
+        "The payload quantity of net semantic events must correspond to "
+        "128..130 of hng::Subtype");
+    event.runtimeInfo.subtype = src.head.subtype;
+    event.data                = std::move(src);
+    return event;
+}
+
+hng::RuntimeEvent RuntimePackaging::pack(hng::umh_semantic_data src,
+                                         const AttributionSnapshot& subject,
+                                         const AttributionSnapshot& origin)
+{
+    hng::RuntimeEvent event{};
+    event.runtimeInfo = make_runtime_info(src.head, subject, origin);
+
+    static_assert(
+        std::variant_size_v<std::decay_t<decltype(src.data)>> == 2,
+        "The payload quantity of umh semantic events must correspond to "
+        "192..193 of hng::Subtype");
+    event.runtimeInfo.subtype = src.head.subtype;
+    event.data                = std::move(src);
+    return event;
+}
+
 hng::RuntimeEvent RuntimePackaging::pack(hng::workqueue_semantic_data src,
                                          const AttributionSnapshot& subject,
                                          const AttributionSnapshot& origin)

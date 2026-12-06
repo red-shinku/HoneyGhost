@@ -16,7 +16,10 @@ get_target_property(HNG_BPF_LOADER_CAN_GENERATE hng_ebpf
 if(NOT HNG_BPF_LOADER_CAN_GENERATE AND
    (NOT EXISTS "${HNG_SOURCE_DIR}/kernel/syscalls.skel.h" OR
     NOT EXISTS "${HNG_SOURCE_DIR}/kernel/kthread.skel.h" OR
-    NOT EXISTS "${HNG_SOURCE_DIR}/kernel/workqueue.skel.h"))
+    NOT EXISTS "${HNG_SOURCE_DIR}/kernel/io_uring.skel.h" OR
+    NOT EXISTS "${HNG_SOURCE_DIR}/kernel/workqueue.skel.h" OR
+    NOT EXISTS "${HNG_SOURCE_DIR}/kernel/net.skel.h" OR
+    NOT EXISTS "${HNG_SOURCE_DIR}/kernel/umh.skel.h"))
     message(STATUS "eBPF 骨架不可用，跳过 hng_bpf_loader")
     return()
 endif()
@@ -34,11 +37,14 @@ add_library(hng_bpf_loader STATIC
     src/bpf_environment.cc
     src/correlation_epoch.cc
     src/bpf_program_group.cc
+    src/io_uring_probe_loader.cc
     src/kthread_probe_loader.cc
+    src/net_probe_loader.cc
     src/probe_attach.cc
     src/ringbuf_reader.cc
     src/skeleton_program_loader.cc
     src/syscall_probe_loader.cc
+    src/umh_probe_loader.cc
     src/workqueue_probe_loader.cc
 )
 target_include_directories(hng_bpf_loader

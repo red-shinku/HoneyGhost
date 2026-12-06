@@ -12,8 +12,11 @@ endif()
 add_library(hng_collector STATIC
     src/collector.cc
     src/collector_component.cc
+    src/io_uring_event_collector.cc
     src/kthread_event_collector.cc
+    src/net_event_collector.cc
     src/syscall_event_collector.cc
+    src/umh_event_collector.cc
     src/workqueue_event_collector.cc)
 target_include_directories(hng_collector
     PUBLIC ${HNG_SOURCE_DIR})

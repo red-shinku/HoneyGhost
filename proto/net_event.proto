@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package hng;
+
+// ============================================================
+// 网络语义事件载荷
+//
+// 三条消息与 kernel/include/net_event.h 的三种载荷一一对应；
+// 字段是内核探针给出的原始事实，不在用户态补造。
+// ============================================================
+
+// 套接字创建
+message net_socket_create_data
+{
+    uint64 creator_start_time = 1;  // 创建者组长启动时间（USER_HZ）
+    uint32 sk_uid             = 2;  // sk->sk_uid
+    int32 fd                  = 3;  // 套接字 fd；内核创建为 -1
+    uint32 family             = 4;  // 地址族
+    uint32 type               = 5;  // SOCK_* 类型
+    uint32 protocol           = 6;  // 协议号
+    uint32 flags              = 7;  // HNG_NET_F_* 来源标志
+}
+
+// 内核发送与连接状态跃迁
+message net_kernel_send_data
+{
+    repeated uint32 saddr  = 1;  // 源地址，网络字节序；IPv4 只用第 0 项
+    repeated uint32 daddr  = 2;  // 目的地址，网络字节序；IPv4 只用第 0 项
+    uint64 count           = 3;  // 本次发送字节数；状态跃迁为 0
+    uint32 sport           = 4;  // 源端口
+    uint32 dport           = 5;  // 目的端口
+    uint32 protocol        = 6;  // IPPROTO_*
+    uint32 state           = 7;  // skc_state 或 tracepoint 的 newstate
+    uint32 sk_uid          = 8;  // sk->sk_uid
+    uint32 family          = 9;  // 地址族
+    uint32 addr_known      = 10; // 地址是否有效
+}
+
+// 控制面变更
+message net_ctrl_change_data
+{
+    uint64 payload_hash  = 1;   // 消息内容的混合值；无法读取时为 0
+    uint32 source        = 2;   // HNG_NET_CTRL_SRC_*
+    uint32 socket_family = 3;   // 套接字地址族
+    uint32 socket_type   = 4;   // 套接字类型
+    uint32 protocol      = 5;   // netlink 协议号或 setsockopt 的 level
+    uint32 nlmsg_type    = 6;   // 命中的 nfnetlink 消息类型
+    uint32 nlmsg_flags   = 7;   // 该条消息的 nlmsg_flags
+    uint32 nlmsg_len     = 8;   // 该条消息的 nlmsg_len
+    uint32 nlmsg_seq     = 9;   // 该条消息的 nlmsg_seq
+    uint32 nlmsg_pid     = 10;  // 该条消息的 nlmsg_pid
+    uint32 nlmsg_count   = 11;  // 扫描到的消息条数
+    uint32 nfgen_family  = 12;  // nfgenmsg.nfgen_family
+    uint32 nfgen_version = 13;  // nfgenmsg.version
+    uint32 nfnl_subsys   = 14;  // nfnetlink 子系统号
+    uint32 fd            = 15;  // sendmsg 的 fd；setsockopt 为 0
+    uint32 level         = 16;  // setsockopt 的 level
+    uint32 optname       = 17;  // setsockopt 的 optname
+    uint32 optlen        = 18;  // setsockopt 的 optlen
+    uint32 payload_len   = 19;  // 用户 iovec 声明的字节数
+    uint32 flags         = 20;  // HNG_NET_CTRL_F_*
+    uint32 sk_uid        = 21;  // 目标套接字的 sk_uid
+    uint32 sk_state      = 22;  // 目标套接字的 skc_state
+    uint32 sport         = 23;  // 目标套接字的源端口
+    uint32 dport         = 24;  // 目标套接字的目的端口
+}

@@ -53,7 +53,8 @@ target_include_directories(hng_event_data PUBLIC
 target_link_libraries(hng_event_data PUBLIC protobuf::libprotobuf)
 protobuf_generate(TARGET hng_event_data LANGUAGE cpp
     PROTOS proto/syscall_event.proto proto/kthread_event.proto
-           proto/workqueue_event.proto
+           proto/io_uring_event.proto proto/workqueue_event.proto
+           proto/net_event.proto proto/umh_event.proto
     IMPORT_DIRS ${HNG_SOURCE_DIR}/proto
     PROTOC_OUT_DIR ${PROTO_GEN_DIR}
 )
@@ -129,9 +130,12 @@ add_library(hng_semantic STATIC
     agent/semantic/src/path/token_validator.cc
     agent/semantic/src/semantic.cc
     agent/semantic/src/semantic_component.cc
+    agent/semantic/src/semantic_io_uring.cc
     agent/semantic/src/semantic_kthread.cc
+    agent/semantic/src/semantic_net.cc
     agent/semantic/src/function_symbolizer.cc
     agent/semantic/src/semantic_syscall.cc
+    agent/semantic/src/semantic_umh.cc
     agent/semantic/src/semantic_workqueue.cc
 )
 target_include_directories(hng_semantic PUBLIC
@@ -383,13 +387,16 @@ add_subdirectory(agent/role_filter)
 # ============================================================
 add_library(hng_runtime_engine STATIC
     agent/runtime_engine/src/attribution_service.cc
+    agent/runtime_engine/src/io_uring_semantic_source.cc
     agent/runtime_engine/src/kthread_semantic_source.cc
+    agent/runtime_engine/src/net_semantic_source.cc
     agent/runtime_engine/src/runtime_engine.cc
     agent/runtime_engine/src/runtime_engine_component.cc
     agent/runtime_engine/src/runtime_event_dispatcher.cc
     agent/runtime_engine/src/runtime_packaging.cc
     agent/runtime_engine/src/runtime_pipeline.cc
     agent/runtime_engine/src/syscall_semantic_source.cc
+    agent/runtime_engine/src/umh_semantic_source.cc
     agent/runtime_engine/src/workqueue_semantic_source.cc
 )
 target_include_directories(hng_runtime_engine PUBLIC

@@ -34,6 +34,7 @@
 #include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_service.hpp"
 #include "agent/control_plane/include/role_service.hpp"
+#include "kernel/include/umh_event.h"
 
 namespace {
 
@@ -390,6 +391,61 @@ hng::workqueue_semantic_data make_workqueue(uint32_t tid, uint64_t tstart,
     payload.set_wq_name("kblockd");
     payload.set_func_id(0x99);
     payload.set_cpu(3);
+    return ev;
+}
+
+hng::net_semantic_data make_net(uint32_t tid, uint64_t tstart,
+                                uint32_t initiator_pid, uint64_t initiator_start)
+{
+    hng::net_semantic_data ev;
+    ev.head.pid            = tid;
+    ev.head.pid_start_time = tstart;
+    ev.head.tid            = tid;
+    ev.head.type           = hng::EventType::NET_EVENT;
+    ev.head.subtype        = hng::Subtype::SEND;
+    ev.head.task_kind      = hng::TaskKind::KTHREAD;
+    ev.head.corr.id        = 0x4321;
+    ev.head.corr.kind      = hng::CorrKind::SOCKET;
+    ev.head.corr.matchType = hng::CorrMatchType::OBJECT;
+    ev.head.corr.initiator = mk(initiator_pid, initiator_start);
+    auto& payload = ev.data.emplace<hng::net_kernel_send_semantic_data>();
+    payload.set_count(4096);
+    payload.set_family(2);
+    return ev;
+}
+
+hng::umh_semantic_data make_umh(uint32_t pid, uint64_t pstart, uint32_t ppid,
+                                uint64_t ppstart, uint32_t initiator_pid,
+                                uint64_t initiator_start, hng::Subtype subtype)
+{
+    hng::umh_semantic_data ev;
+    ev.head.pid             = pid;
+    ev.head.pid_start_time  = pstart;
+    ev.head.ppid            = ppid;
+    ev.head.ppid_start_time = ppstart;
+    ev.head.tid             = pid;
+    ev.head.type            = hng::EventType::UMH_EVENT;
+    ev.head.subtype         = subtype;
+    ev.head.task_kind       = hng::TaskKind::KTHREAD;
+    ev.head.comm            = "kworker/u8:1";
+    ev.head.corr.id         = 0x5a5a5a5aULL;
+    ev.head.corr.kind       = hng::CorrKind::UMH;
+    ev.head.corr.matchType  = hng::CorrMatchType::GENERATION;
+    ev.head.corr.initiator  = mk(initiator_pid, initiator_start);
+    if (subtype == hng::Subtype::REQUEST) {
+        auto& payload = ev.data.emplace<hng::umh_request_semantic_data>();
+        payload.set_wait_mode(HNG_UMH_WAIT_PROC);
+        payload.set_flags(HNG_UMH_F_WAIT_PROC);
+        payload.set_path_hash(0x99ULL);
+        payload.set_argv0("modprobe");
+    }
+    else {
+        auto& payload = ev.data.emplace<hng::umh_exec_semantic_data>();
+        payload.set_exec_pid(pid);
+        payload.set_old_pid(pid);
+        payload.set_path_hash(0x99ULL);
+        payload.set_latency_ns(1000);
+    }
     return ev;
 }
 
@@ -1115,6 +1171,60 @@ void run_kthread_creator_missing()
     }
 }
 
+hng::io_uring_semantic_data make_io_uring(uint32_t pid, uint64_t pstart,
+                                          uint32_t tid, uint32_t initiator_pid,
+                                          uint64_t initiator_start)
+{
+    hng::io_uring_semantic_data ev;
+    ev.head.pid            = pid;
+    ev.head.pid_start_time = pstart;
+    ev.head.tid            = tid;
+    ev.head.type           = hng::EventType::IO_URING_EVENT;
+    ev.head.subtype        = hng::Subtype::ASYNC_START;
+    ev.head.task_kind      = hng::TaskKind::IO_WORKER;
+    ev.head.corr.id        = 0x5678;
+    ev.head.corr.kind      = hng::CorrKind::IO_URING_REQ;
+    ev.head.corr.matchType = hng::CorrMatchType::PTR;
+    ev.head.corr.initiator = mk(initiator_pid, initiator_start);
+    auto& payload = ev.data.emplace<hng::io_uring_async_start_semantic_data>();
+    payload.set_req_token(0x5678);
+    payload.set_worker_tid(tid);
+    return ev;
+}
+
+/// @brief io_uring 无写副作用，主体与发起者归属分别成快照
+void run_io_uring_attribution()
+{
+    Env env;
+    env.role_lookup.role_of_pid[1234] = 7;
+    env.ctx_svc.seed(mk(1234, 123400), 55);
+
+    RuntimeDraft draft{};
+    hng::io_uring_semantic_data src =
+        make_io_uring(1234, 123400, 3312, 1234, 123400);
+    CHECK(env.pipe.take_round(std::move(src), &draft, 1) == 1,
+          "io_uring 事件应产出草稿");
+    CHECK(env.process_join.registered.empty() &&
+              env.process_join.unregistered.empty(),
+          "io_uring 不写进程树");
+    CHECK(env.role_join.bound.empty(), "io_uring 不写角色继承");
+    CHECK(env.ctx_svc.register_calls == 0, "io_uring 不写 context");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::IO_URING_EVENT, "etype 应取事件头");
+    CHECK(info.subtype == hng::Subtype::ASYNC_START, "subtype 应取事件头");
+    CHECK(info.tid == 3312 && info.taskKind == hng::TaskKind::IO_WORKER,
+          "执行线程与 iowq 类别应透传");
+    CHECK(info.corr.id == 0x5678 &&
+              info.corr.kind == hng::CorrKind::IO_URING_REQ &&
+              info.corr.matchType == hng::CorrMatchType::PTR,
+          "关联块应原样透传");
+    CHECK(info.roleID == 7 && info.contextID == 55,
+          "io-wq 主体执行者按 tgid 取 ring 属主归属");
+    CHECK(info.originRoleID == 7 && info.originContextID == 55,
+          "发起者归属取 corr.initiator 快照");
+}
+
 /// @brief workqueue 无写副作用，主体归属与发起者归属分别成快照
 void run_workqueue_attribution()
 {
@@ -1139,6 +1249,108 @@ void run_workqueue_attribution()
               info.corr.matchType == hng::CorrMatchType::PTR,
           "关联块应原样透传");
     CHECK(info.roleID == 0 && info.contextID == 0, "kworker 主体归属为 0");
+    CHECK(info.originRoleID == 7 && info.originContextID == 55,
+          "发起者归属取 corr.initiator 快照");
+}
+
+/// @brief 网络线无写副作用，主体归属与发起者归属分别成快照
+void run_net_attribution()
+{
+    Env env;
+    env.role_lookup.role_of_pid[1234] = 7;
+    env.ctx_svc.seed(mk(1234, 123400), 55);
+
+    RuntimeDraft draft{};
+    hng::net_semantic_data src = make_net(3311, 331100, 1234, 123400);
+    CHECK(env.pipe.take_round(std::move(src), &draft, 1) == 1,
+          "net 事件应产出草稿");
+    CHECK(env.process_join.registered.empty() &&
+              env.process_join.unregistered.empty(),
+          "net 不写进程树");
+    CHECK(env.role_join.bound.empty(), "net 不写角色继承");
+    CHECK(env.ctx_svc.register_calls == 0, "net 不写 context");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::NET_EVENT, "etype 应取事件头");
+    CHECK(info.subtype == hng::Subtype::SEND, "subtype 应取事件头");
+    CHECK(info.corr.id == 0x4321 && info.corr.kind == hng::CorrKind::SOCKET &&
+              info.corr.matchType == hng::CorrMatchType::OBJECT,
+          "关联块应原样透传");
+    CHECK(info.roleID == 0 && info.contextID == 0, "kworker 主体归属为 0");
+    CHECK(info.originRoleID == 7 && info.originContextID == 55,
+          "发起者归属取 corr.initiator 快照");
+    CHECK(std::holds_alternative<hng::net_semantic_data>(draft.event.data),
+          "net 草稿应保持网络载荷变体");
+}
+
+/// @brief UMH_REQUEST 无写副作用；主体与发起者都是发起请求的任务
+void run_umh_request_attribution()
+{
+    Env env;
+    env.role_lookup.role_of_pid[1234] = 7;
+    env.ctx_svc.seed(mk(1234, 123400), 55);
+
+    RuntimeDraft draft{};
+    hng::umh_semantic_data src =
+        make_umh(1234, 123400, 2, 200, 1234, 123400, hng::Subtype::REQUEST);
+    CHECK(env.pipe.take_round(std::move(src), &draft, 1) == 1,
+          "UMH_REQUEST 应产出草稿");
+    CHECK(env.process_join.registered.empty() &&
+              env.process_join.unregistered.empty(),
+          "UMH_REQUEST 不写进程树");
+    CHECK(env.role_join.bound.empty(), "UMH_REQUEST 不写角色继承");
+    CHECK(env.ctx_svc.register_calls == 0, "UMH_REQUEST 不写 context");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::UMH_EVENT, "etype 应取事件头");
+    CHECK(info.subtype == hng::Subtype::REQUEST, "subtype 应取事件头");
+    CHECK(info.corr.id == 0x5a5a5a5aULL && info.corr.kind == hng::CorrKind::UMH &&
+              info.corr.matchType == hng::CorrMatchType::GENERATION,
+          "关联块应原样透传");
+    CHECK(info.roleID == 7 && info.contextID == 55,
+          "请求主体是发起者，按发起者身份取归属");
+    CHECK(info.originRoleID == 7 && info.originContextID == 55,
+          "发起者归属取 corr.initiator 快照");
+    CHECK(std::holds_alternative<hng::umh_semantic_data>(draft.event.data),
+          "umh 草稿应保持 umh 载荷变体");
+}
+
+/// @brief UMH_EXEC 的写副作用：只按 ppid=0 登记新用户进程，不继承角色/context
+void run_umh_exec_register()
+{
+    Env env;
+    env.role_lookup.role_of_pid[4411] = 9;
+    env.ctx_svc.seed(mk(4411, 441100), 77);
+    env.role_lookup.role_of_pid[1234] = 7;
+    env.ctx_svc.seed(mk(1234, 123400), 55);
+
+    RuntimeDraft draft{};
+    hng::umh_semantic_data src =
+        make_umh(4411, 441100, 2, 200, 1234, 123400, hng::Subtype::LAND);
+    src.head.task_kind = hng::TaskKind::USER;
+    src.head.comm      = "modprobe";
+    CHECK(env.pipe.take_round(std::move(src), &draft, 1) == 1,
+          "UMH_EXEC 应产出草稿");
+
+    CHECK(env.process_join.registered.size() == 1,
+          "UMH_EXEC 应登记一次新用户进程");
+    if (env.process_join.registered.size() == 1) {
+        const hng::event_head& registered = env.process_join.registered[0];
+        CHECK(registered.pid == 4411, "登记主体应是辅助程序子进程");
+        CHECK(registered.pid_start_time == 441100, "登记应保留启动时间");
+        CHECK(registered.ppid == 0 && registered.ppid_start_time == 0,
+              "UMH_EXEC 必须挂虚拟根（ppid=0）");
+    }
+    CHECK(env.process_join.unregistered.empty(), "UMH_EXEC 不注销");
+    CHECK(env.role_join.bound.empty(), "UMH_EXEC 不 bind 角色");
+    CHECK(env.ctx_svc.register_calls == 0, "UMH_EXEC 不派生 context");
+
+    const hng::RuntimeInformation& info = draft.event.runtimeInfo;
+    CHECK(info.etype == hng::EventType::UMH_EVENT, "etype 应取事件头");
+    CHECK(info.subtype == hng::Subtype::LAND, "subtype 应取事件头");
+    CHECK(info.process == mk(4411, 441100), "主体是新用户进程");
+    CHECK(info.parent == mk(2, 200), "语义头仍保留真实 ppid 供输出");
+    CHECK(info.roleID == 9 && info.contextID == 77, "新进程按自身身份取归属");
     CHECK(info.originRoleID == 7 && info.originContextID == 55,
           "发起者归属取 corr.initiator 快照");
 }
@@ -1168,7 +1380,11 @@ int main()
     run_kthread_exit();
     run_kthread_rename();
     run_kthread_creator_missing();
+    run_io_uring_attribution();
     run_workqueue_attribution();
+    run_net_attribution();
+    run_umh_request_attribution();
+    run_umh_exec_register();
 
     if (g_fail) {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_fail);

@@ -32,7 +32,10 @@ class KernelTaskRegistrar;
 class KernelTaskLookup;
 struct syscall_semantic_data;
 struct kthread_semantic_data;
+struct io_uring_semantic_data;
 struct workqueue_semantic_data;
+struct net_semantic_data;
+struct umh_semantic_data;
 
 class SemanticSource;  // 定义在 src/semantic_source.hpp，不对外暴露
 
@@ -75,8 +78,7 @@ struct RuntimeEngineOptions {
     RuntimeEngineOptions(const RuntimeEngineOptions&)            = delete;
     RuntimeEngineOptions& operator=(const RuntimeEngineOptions&) = delete;
 
-    /// 各语义源；元素只能经 hng::add_syscall_source /
-    /// hng::add_kthread_source 构造
+    /// 各语义源；元素只能经 hng::add_syscall_source 等工厂追加
     std::vector<std::unique_ptr<hng::SemanticSource>> sources;
 };
 
@@ -102,6 +104,17 @@ void add_kthread_source(
     hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
     hng::KernelTaskLookup* kernel_task_lookup = nullptr);
 
+/// @brief 向选项追加一条 io_uring 语义源
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表读写入口可空
+void add_io_uring_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::io_uring_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
+    hng::KernelTaskLookup* kernel_task_lookup = nullptr);
+
 /// @brief 向选项追加一条 workqueue 语义源
 /// @note 通道与控制平面服务须比运行时引擎活得更久；注册表读写入口可空
 void add_workqueue_source(
@@ -112,6 +125,30 @@ void add_workqueue_source(
     RoleJoinService* role_join, RoleLookupService* role_lookup,
     hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
     hng::KernelTaskLookup* kernel_task_lookup = nullptr);
+
+/// @brief 向选项追加一条网络语义源
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表读写入口可空
+void add_net_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::net_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
+                    hng::KernelTaskLookup* kernel_task_lookup = nullptr);
+
+/// @brief 向选项追加一条用户态辅助程序语义源
+/// @note 通道与控制平面服务须比运行时引擎活得更久；注册表读写入口可空
+void add_umh_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::umh_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks    = nullptr,
+                    hng::KernelTaskLookup* kernel_task_lookup = nullptr);
 
 /**
  * @brief 运行时引擎组件的公共句柄。

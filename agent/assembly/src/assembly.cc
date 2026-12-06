@@ -21,8 +21,11 @@
 #include "agent/bpf_loader/include/bpf_map_writer.hpp"
 #include "agent/bpf_loader/include/bpf_program_group.hpp"
 #include "agent/bpf_loader/include/correlation_epoch.hpp"
+#include "agent/bpf_loader/include/io_uring_probe_loader.hpp"
 #include "agent/bpf_loader/include/kthread_probe_loader.hpp"
+#include "agent/bpf_loader/include/net_probe_loader.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
+#include "agent/bpf_loader/include/umh_probe_loader.hpp"
 #include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 #include "agent/assembly/src/proc_snapshot.hpp"
 #include "agent/collector/include/collector_component.hpp"
@@ -34,9 +37,12 @@
 #include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_component.hpp"
 #include "agent/control_plane/include/role_component.hpp"
+#include "agent/event_data/include/io_uring_event.hpp"
 #include "agent/event_data/include/kthread_event.hpp"
+#include "agent/event_data/include/net_event.hpp"
 #include "agent/event_data/include/workqueue_event.hpp"
 #include "agent/event_data/include/syscall_event.hpp"
+#include "agent/event_data/include/umh_event.hpp"
 #include "agent/role_discovery/include/role_discovery_component.hpp"
 #include "agent/role_discovery/include/role_discovery_factory.hpp"
 #include "agent/role_discovery/include/role_source_barrier.hpp"
@@ -50,7 +56,10 @@
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/log.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
+#include "kernel/include/io_uring_event.h"
+#include "kernel/include/net_event.h"
 #include "kernel/include/syscall_event.h"
+#include "kernel/include/umh_event.h"
 #include "kernel/include/workqueue_event.h"
 
 #include <algorithm>
@@ -121,8 +130,14 @@ struct Assembly::Impl final : public PipelineStatsService {
           semantic_syscall_ch(options.semantic_queue_capacity),
           raw_kthread_ch(options.raw_queue_capacity),
           semantic_kthread_ch(options.semantic_queue_capacity),
+          raw_io_uring_ch(options.raw_queue_capacity),
+          semantic_io_uring_ch(options.semantic_queue_capacity),
           raw_workqueue_ch(options.raw_queue_capacity),
-          semantic_workqueue_ch(options.semantic_queue_capacity)
+          semantic_workqueue_ch(options.semantic_queue_capacity),
+          raw_net_ch(options.raw_queue_capacity),
+          semantic_net_ch(options.semantic_queue_capacity),
+          raw_umh_ch(options.raw_queue_capacity),
+          semantic_umh_ch(options.semantic_queue_capacity)
     {
     }
 
@@ -176,8 +191,14 @@ struct Assembly::Impl final : public PipelineStatsService {
     hng::EventChannel<hng::syscall_semantic_data> semantic_syscall_ch;
     hng::EventChannel<::kthread_event> raw_kthread_ch;
     hng::EventChannel<hng::kthread_semantic_data> semantic_kthread_ch;
+    hng::EventChannel<::io_uring_event> raw_io_uring_ch;
+    hng::EventChannel<hng::io_uring_semantic_data> semantic_io_uring_ch;
     hng::EventChannel<::workqueue_event> raw_workqueue_ch;
     hng::EventChannel<hng::workqueue_semantic_data> semantic_workqueue_ch;
+    hng::EventChannel<::net_event> raw_net_ch;
+    hng::EventChannel<hng::net_semantic_data> semantic_net_ch;
+    hng::EventChannel<::umh_event> raw_umh_ch;
+    hng::EventChannel<hng::umh_semantic_data> semantic_umh_ch;
     ::ContextMaintainer maintainer;
     /// @brief 控制面三个组件的聚合句柄
     std::unique_ptr<hng::ControlPlane> control_plane;
@@ -186,8 +207,14 @@ struct Assembly::Impl final : public PipelineStatsService {
     std::unique_ptr<hng::SyscallProbeLoader> syscall_loader;
     /// @brief 内核线程 BPF 程序加载器；collect 为 false 时为空
     std::unique_ptr<hng::KthreadProbeLoader> kthread_loader;
+    /// @brief io_uring BPF 程序加载器；collect 为 false 时为空
+    std::unique_ptr<hng::IoUringProbeLoader> io_uring_loader;
     /// @brief workqueue BPF 程序加载器；collect 为 false 时为空
     std::unique_ptr<hng::WorkqueueProbeLoader> workqueue_loader;
+    /// @brief net BPF 程序加载器；collect 为 false 时为空
+    std::unique_ptr<hng::NetProbeLoader> net_loader;
+    /// @brief umh BPF 程序加载器；collect 为 false 时为空
+    std::unique_ptr<hng::UmhProbeLoader> umh_loader;
     /// @brief 非拥有登记 BPF 程序加载器，统一驱动生命周期
     hng::BpfProgramGroup bpf_programs;
     /// @brief 采集组件；collect 为 false 时为空
@@ -242,10 +269,16 @@ void Assembly::Impl::build_pipeline()
     if (options.collect) {
         syscall_loader   = BpfLoaderFactory::create_syscall_probe();
         kthread_loader   = BpfLoaderFactory::create_kthread_probe();
+        io_uring_loader  = BpfLoaderFactory::create_io_uring_probe();
         workqueue_loader = BpfLoaderFactory::create_workqueue_probe();
+        net_loader       = BpfLoaderFactory::create_net_probe();
+        umh_loader       = BpfLoaderFactory::create_umh_probe();
         bpf_programs.add(*syscall_loader);
         bpf_programs.add(*kthread_loader);
+        bpf_programs.add(*io_uring_loader);
         bpf_programs.add(*workqueue_loader);
+        bpf_programs.add(*net_loader);
+        bpf_programs.add(*umh_loader);
         if (!bpf_programs.prepare_all()) {
             throw std::runtime_error("fail to prepare BPF programs");
         }
@@ -254,8 +287,14 @@ void Assembly::Impl::build_pipeline()
         collector_options.syscall_maps   = syscall_loader->maps();
         collector_options.kthread_sink   = &raw_kthread_ch.writer();
         collector_options.kthread_maps   = kthread_loader->maps();
+        collector_options.io_uring_sink  = &raw_io_uring_ch.writer();
+        collector_options.io_uring_maps  = io_uring_loader->maps();
         collector_options.workqueue_sink = &raw_workqueue_ch.writer();
         collector_options.workqueue_maps = workqueue_loader->maps();
+        collector_options.net_sink       = &raw_net_ch.writer();
+        collector_options.net_maps       = net_loader->maps();
+        collector_options.umh_sink       = &raw_umh_ch.writer();
+        collector_options.umh_maps       = umh_loader->maps();
         collector = CollectorFactory::create(std::move(collector_options));
         if (!collector->prepare()) {
             throw std::runtime_error("fail to prepare collector");
@@ -265,8 +304,14 @@ void Assembly::Impl::build_pipeline()
                               &semantic_syscall_ch.writer());
         hng::add_kthread_line(semantic_options, &raw_kthread_ch.reader(),
                               &semantic_kthread_ch.writer());
+        hng::add_io_uring_line(semantic_options, &raw_io_uring_ch.reader(),
+                               &semantic_io_uring_ch.writer());
         hng::add_workqueue_line(semantic_options, &raw_workqueue_ch.reader(),
                                 &semantic_workqueue_ch.writer());
+        hng::add_net_line(semantic_options, &raw_net_ch.reader(),
+                          &semantic_net_ch.writer());
+        hng::add_umh_line(semantic_options, &raw_umh_ch.reader(),
+                          &semantic_umh_ch.writer());
         semantic = SemanticFactory::create(std::move(semantic_options));
     }
 #endif
@@ -288,6 +333,14 @@ void Assembly::Impl::build_pipeline()
                             &control_plane->role().lookup_service(),
                             &control_plane->registrar(),
                             &control_plane->lookup());
+    hng::add_io_uring_source(
+        engine_options, &semantic_io_uring_ch.reader(), &maintainer,
+        &control_plane->process().join_service(),
+        &control_plane->process().update_service(),
+        &control_plane->process().lookup_service(),
+        &control_plane->role().join_service(),
+        &control_plane->role().lookup_service(), &control_plane->registrar(),
+        &control_plane->lookup());
     hng::add_workqueue_source(
         engine_options, &semantic_workqueue_ch.reader(), &maintainer,
         &control_plane->process().join_service(),
@@ -296,6 +349,20 @@ void Assembly::Impl::build_pipeline()
         &control_plane->role().join_service(),
         &control_plane->role().lookup_service(), &control_plane->registrar(),
         &control_plane->lookup());
+    hng::add_net_source(engine_options, &semantic_net_ch.reader(), &maintainer,
+                        &control_plane->process().join_service(),
+                        &control_plane->process().update_service(),
+                        &control_plane->process().lookup_service(),
+                        &control_plane->role().join_service(),
+                        &control_plane->role().lookup_service(),
+                        &control_plane->registrar(), &control_plane->lookup());
+    hng::add_umh_source(engine_options, &semantic_umh_ch.reader(), &maintainer,
+                        &control_plane->process().join_service(),
+                        &control_plane->process().update_service(),
+                        &control_plane->process().lookup_service(),
+                        &control_plane->role().join_service(),
+                        &control_plane->role().lookup_service(),
+                        &control_plane->registrar(), &control_plane->lookup());
     engine = RuntimeEngineFactory::create(std::move(engine_options));
 }
 
@@ -349,7 +416,10 @@ void Assembly::Impl::build_filter()
         ropt.policy = RoleFilterPolicy(options.role_filter_config);
         ropt.map    = make_bpf_process_filter_map(
             {syscall_loader->maps().role_filter_map(),
-                workqueue_loader->maps().role_filter_map()});
+                io_uring_loader->maps().role_filter_map(),
+                workqueue_loader->maps().role_filter_map(),
+                net_loader->maps().role_filter_map(),
+                umh_loader->maps().role_filter_map()});
         ropt.filter_options = options.role_filter_options;
         role_filter         = RoleFilterFactory::create(std::move(ropt));
         control_plane->role().add_lifecycle_sink(&role_filter->lifecycle_sink());
@@ -426,7 +496,13 @@ InitReport Assembly::Impl::initialize()
                 hng::seed_correlation_epoch(
                     kthread_loader->maps().corr_config_map(), epoch);
                 hng::seed_correlation_epoch(
+                    io_uring_loader->maps().corr_config_map(), epoch);
+                hng::seed_correlation_epoch(
                     workqueue_loader->maps().corr_config_map(), epoch);
+                hng::seed_correlation_epoch(net_loader->maps().corr_config_map(),
+                                            epoch);
+                hng::seed_correlation_epoch(umh_loader->maps().corr_config_map(),
+                                            epoch);
                 seed_workqueue_watches(workqueue_loader->maps());
             }
             catch (const std::exception& error) {
@@ -508,6 +584,10 @@ void Assembly::Impl::release_components()
 #ifdef HNG_HAVE_COLLECTOR
     // collector 先释放 reader/fd 副本，再销毁 loader；group 只登记非拥有指针
     collector.reset();
+    umh_loader.reset();
+    net_loader.reset();
+    workqueue_loader.reset();
+    io_uring_loader.reset();
     kthread_loader.reset();
     syscall_loader.reset();
 #endif

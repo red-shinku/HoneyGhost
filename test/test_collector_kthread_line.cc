@@ -358,7 +358,7 @@ void verify_line(const std::filesystem::path& tracefs_root,
     REQUIRE(hng::detail::RecordSize(hng::EventType::KTHREAD_EVENT, 35) == 0);
     REQUIRE(hng::detail::RecordSize(hng::EventType::SYSCALL_EVENT,
                                     PROCESS_EVENT) != 0);
-    REQUIRE(hng::detail::RecordSize(hng::EventType::IO_URING_EVENT, 64) == 0);
+    REQUIRE(hng::detail::RecordSize(hng::EventType::IO_URING_EVENT, 69) == 0);
 
     // 经 consume() 走真实 reader 回调路径
     alignas(kthread_event) std::array<unsigned char, sizeof(kthread_event) + 2>

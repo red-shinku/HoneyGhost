@@ -5,9 +5,15 @@
  * @note 使用骨架与 libbpf 替身；只用于读取 map ABI，无特权。
  */
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
+#include "agent/bpf_loader/include/io_uring_probe_loader.hpp"
+#include "agent/bpf_loader/include/io_uring_probe_maps.hpp"
 #include "agent/bpf_loader/include/kthread_probe_loader.hpp"
+#include "agent/bpf_loader/include/net_probe_loader.hpp"
+#include "agent/bpf_loader/include/net_probe_maps.hpp"
 #include "agent/bpf_loader/include/kthread_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_loader.hpp"
+#include "agent/bpf_loader/include/umh_probe_loader.hpp"
+#include "agent/bpf_loader/include/umh_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
 #include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 #include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
@@ -43,7 +49,10 @@ int checks = 0;
 
 constexpr const char* kSkeleton          = "syscalls_collector";
 constexpr const char* kKthreadSkeleton   = "kthread_collector";
+constexpr const char* kIoUringSkeleton   = "io_uring_collector";
 constexpr const char* kWorkqueueSkeleton = "workqueue_collector";
+constexpr const char* kNetSkeleton       = "net_collector";
+constexpr const char* kUmhSkeleton       = "umh_collector";
 
 template <class Action>
 void require_logic_error(Action action)
@@ -138,7 +147,9 @@ struct TempKallsyms {
         root = pattern;
         file = root / "kallsyms";
         write({"wake_up_new_task", "kthread_create_on_node",
-               "queue_delayed_work_on", "mod_delayed_work_on"});
+               "queue_delayed_work_on", "mod_delayed_work_on", "sock_create_kern",
+               "sock_sendmsg", "call_usermodehelper_exec",
+               "call_usermodehelper_exec_async", "____call_usermodehelper"});
     }
 
     ~TempKallsyms()
@@ -176,10 +187,32 @@ void add_kthread_programs(TempTracefs& tracefs)
     }
 }
 
+void add_io_uring_programs(TempTracefs& tracefs)
+{
+    for (const std::string& section :
+         hng_test_program_sections(kIoUringSkeleton)) {
+        tracefs.add(section);
+    }
+}
+
 void add_workqueue_programs(TempTracefs& tracefs)
 {
     for (const std::string& section :
          hng_test_program_sections(kWorkqueueSkeleton)) {
+        tracefs.add(section);
+    }
+}
+
+void add_net_programs(TempTracefs& tracefs)
+{
+    for (const std::string& section : hng_test_program_sections(kNetSkeleton)) {
+        tracefs.add(section);
+    }
+}
+
+void add_umh_programs(TempTracefs& tracefs)
+{
+    for (const std::string& section : hng_test_program_sections(kUmhSkeleton)) {
         tracefs.add(section);
     }
 }
@@ -542,6 +575,53 @@ void verify_kthread_lifecycle()
     REQUIRE(!hng_test_bad_cleanup_order);
 }
 
+void verify_io_uring_lifecycle()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_io_uring_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto programs = static_cast<std::uint64_t>(
+        hng_test_program_sections(kIoUringSkeleton).size());
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(loader->stats().line == "io_uring");
+        require_logic_error([&] { (void)loader->maps(); });
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
+        const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "io_uring");
+        REQUIRE(prepared.total_programs == programs);
+        REQUIRE(prepared.skipped_probes == 0);
+
+        const hng::IoUringProbeMaps maps = loader->maps();
+        REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
+        REQUIRE(maps.reserve_failures_map().spec().max_entries == 1);
+        REQUIRE(maps.role_filter_map().spec().max_entries == 65536);
+        REQUIRE(maps.corr_config_map().spec().type == BPF_MAP_TYPE_ARRAY);
+        REQUIRE(maps.counters_map().spec().max_entries == 16);
+        REQUIRE(maps.watch_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
+        REQUIRE(maps.watch_map().spec().max_entries == 4096);
+        REQUIRE(maps.rings_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
+        REQUIRE(maps.rings_map().spec().value_size == 88);
+        REQUIRE(maps.reqs_map().spec().max_entries == 4096);
+
+        REQUIRE(loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
+        REQUIRE(loader->stats().attached_programs == programs);
+        loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+}
+
 void verify_workqueue_lifecycle()
 {
     reset_stub();
@@ -581,6 +661,166 @@ void verify_workqueue_lifecycle()
         REQUIRE(loader->stats().attached_programs == programs);
         loader->detach();
         REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_net_lifecycle()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_net_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto programs = static_cast<std::uint64_t>(
+        hng_test_program_sections(kNetSkeleton).size());
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_net_probe(paths);
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(loader->stats().line == "net");
+        require_logic_error([&] { (void)loader->maps(); });
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
+        const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "net");
+        REQUIRE(prepared.total_programs == programs);
+        REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(prepared.attach_failed == 0);
+
+        const hng::NetProbeMaps maps = loader->maps();
+        REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
+        REQUIRE(maps.reserve_failures_map().spec().max_entries == 1);
+        REQUIRE(maps.role_filter_map().spec().max_entries == 65536);
+        REQUIRE(maps.corr_config_map().spec().type == BPF_MAP_TYPE_ARRAY);
+        REQUIRE(maps.counters_map().spec().max_entries == 16);
+        REQUIRE(maps.sockets_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
+        REQUIRE(maps.sockets_map().spec().value_size == 96);
+        REQUIRE(maps.sockets_map().spec().max_entries == 4096);
+        REQUIRE(maps.create_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
+        REQUIRE(maps.create_map().spec().value_size == 32);
+        REQUIRE(maps.create_map().spec().max_entries == 1024);
+
+        REQUIRE(loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
+        REQUIRE(loader->stats().attached_programs == programs);
+        REQUIRE(hng_test_live_links == static_cast<int>(programs));
+        loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_links == 0);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+
+    // 缺少 inet_sock_set_state tracepoint 只关闭对应程序。
+    {
+        tracefs.remove("tracepoint/sock/inet_sock_set_state");
+        auto loader = hng::BpfLoaderFactory::create_net_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().skipped_probes == 1);
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == programs - 1);
+        loader->detach();
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+
+    // 缺少 kprobe 符号只关闭对应程序，其余 tracepoint 程序仍挂载。
+    {
+        kallsyms.write({"placeholder"});
+        auto loader = hng::BpfLoaderFactory::create_net_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().skipped_probes == 4);
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == programs - 4);
+        loader->detach();
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_umh_lifecycle()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty());
+    REQUIRE(!kallsyms.file.empty());
+    add_umh_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto programs = static_cast<std::uint64_t>(
+        hng_test_program_sections(kUmhSkeleton).size());
+
+    {
+        auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(loader->stats().line == "umh");
+        require_logic_error([&] { (void)loader->maps(); });
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_skeletons == 1 && hng_test_live_rings == 0);
+        const hng::BpfProgramStats prepared = loader->stats();
+        REQUIRE(prepared.line == "umh");
+        REQUIRE(prepared.total_programs == programs);
+        REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(prepared.attach_failed == 0);
+
+        const hng::UmhProbeMaps maps = loader->maps();
+        REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
+        REQUIRE(maps.reserve_failures_map().spec().max_entries == 1);
+        REQUIRE(maps.role_filter_map().spec().max_entries == 65536);
+        REQUIRE(maps.corr_config_map().spec().type == BPF_MAP_TYPE_ARRAY);
+        REQUIRE(maps.counters_map().spec().max_entries == 16);
+        REQUIRE(maps.requests_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
+        REQUIRE(maps.requests_map().spec().value_size == 112);
+        REQUIRE(maps.requests_map().spec().max_entries == 256);
+        REQUIRE(maps.children_map().spec().key_size == sizeof(std::uint32_t));
+        REQUIRE(maps.children_map().spec().value_size == 72);
+        REQUIRE(maps.soft_match_map().spec().key_size == sizeof(std::uint64_t));
+        REQUIRE(maps.soft_match_map().spec().value_size == 72);
+
+        REQUIRE(loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
+        REQUIRE(loader->stats().attached_programs == programs);
+        REQUIRE(hng_test_live_links == static_cast<int>(programs));
+        loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_links == 0);
+    }
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(!hng_test_bad_cleanup_order);
+
+    // 缺少 sched_process_exec tracepoint 只关闭对应程序。
+    {
+        tracefs.remove("tracepoint/sched/sched_process_exec");
+        auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().skipped_probes == 1);
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == programs - 1);
+        loader->detach();
+    }
+
+    // 缺少出生/兼容符号只关闭对应 kprobe，请求与 tracepoint 仍挂载。
+    {
+        add_umh_programs(tracefs);
+        kallsyms.write({"call_usermodehelper_exec"});
+        auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().skipped_probes == 2);
+        bpf_program* request = find_program("kprobe/call_usermodehelper_exec");
+        bpf_program* async =
+            find_program("kprobe/call_usermodehelper_exec_async");
+        bpf_program* legacy = find_program("kprobe/____call_usermodehelper");
+        REQUIRE(request != nullptr && request->autoload);
+        REQUIRE(async != nullptr && !async->autoload);
+        REQUIRE(legacy != nullptr && !legacy->autoload);
+        REQUIRE(loader->attach());
+        loader->detach();
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
@@ -691,7 +931,10 @@ int main()
         verify_attach_failure_accounting();
         verify_map_validation_and_cleanup();
         verify_kthread_lifecycle();
+        verify_io_uring_lifecycle();
         verify_workqueue_lifecycle();
+        verify_net_lifecycle();
+        verify_umh_lifecycle();
         verify_kallsyms_precheck();
         std::printf("PASS: bpf loader, %d checks (skeleton mocks)\n", checks);
         return 0;
