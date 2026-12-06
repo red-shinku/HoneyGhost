@@ -12,18 +12,25 @@
 #include <bpf/bpf_helpers.h>
 
 /**
- * @brief 内核线程标志，取自 include/linux/sched.h。
+ * @brief 内核线程标志，取自 Linux 6.12 include/linux/sched.h。
  * @details 非 UAPI，vmlinux.h 不导出，数值为 ABI 固定值 0x00200000。
  */
 #define HNG_PF_KTHREAD 0x00200000
 
 /**
+ * @brief io-wq worker 标志，取自 Linux 6.12 include/linux/sched.h。
+ * @details 非 UAPI，vmlinux.h 不导出，数值为 ABI 固定值 0x00000010。
+ *          io-wq worker 与 ring 属主共享同一个 tgid，必须按任务自身判断。
+ */
+#define HNG_PF_IO_WORKER 0x00000010
+
+/**
  * @brief 判定任务自身的事件主体类别。
  * @param[in] task 待判定的任务；为空时返回 TASK_USER。
- * @return task 带内核线程标志时为 TASK_KTHREAD，否则为 TASK_USER。
- * @note 当前判定范围只区分内核线程与用户任务：io-wq worker 与普通用户任务
- *       都归 TASK_USER。TASK_IO_WORKER 需要 PF_IO_WORKER 标志，本头不引入
- *       该常量，此函数暂不产生该值。
+ * @return 带 io-wq worker 标志时返回 TASK_IO_WORKER，带内核线程标志时返回
+ *         TASK_KTHREAD，否则返回 TASK_USER。
+ * @note PF_IO_WORKER 与 PF_KTHREAD 互斥；先判 io-wq，避免把带额外内核位的
+ *       worker 误归为普通内核线程。
  * @see enum hng_task_kind
  */
 static __always_inline __u8 hng_task_kind(const struct task_struct *task)
@@ -31,7 +38,11 @@ static __always_inline __u8 hng_task_kind(const struct task_struct *task)
     if (!task) {
         return TASK_USER;
     }
-    if (BPF_CORE_READ(task, flags) & HNG_PF_KTHREAD) {
+    __u32 flags = BPF_CORE_READ(task, flags);
+    if (flags & HNG_PF_IO_WORKER) {
+        return TASK_IO_WORKER;
+    }
+    if (flags & HNG_PF_KTHREAD) {
         return TASK_KTHREAD;
     }
     return TASK_USER;

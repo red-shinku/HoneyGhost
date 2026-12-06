@@ -26,7 +26,7 @@ endif()
 
 option(HNG_ENABLE_EBPF "构建 eBPF 探针与骨架（需 clang 与 bpftool）" ON)
 
-set(HNG_EBPF_PROBES syscalls kthread workqueue)
+set(HNG_EBPF_PROBES syscalls kthread io_uring workqueue net umh)
 
 set(HNG_EBPF_OBJ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build)
 set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/include/vmlinux.h)
@@ -48,6 +48,9 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/kthread_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/io_uring_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/workqueue_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_commit.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h
@@ -69,6 +72,12 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_builders.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_event_commit.bpf.h
 )
 
 if(NOT HNG_ENABLE_EBPF)
