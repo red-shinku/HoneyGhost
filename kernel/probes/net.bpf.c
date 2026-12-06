@@ -10,6 +10,8 @@
  */
 
 #include "kernel/include/vmlinux.h"
+#include "kernel/src/vmlinux_field.h"
+
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/net_event.h"
 #include "kernel/include/task_kind.bpf.h"
@@ -331,7 +333,7 @@ static __always_inline int hng_net_ctrl_from_netlink(
     __builtin_memset(&first, 0, sizeof(first));
     struct nlmsghdr chosen;
     __builtin_memset(&chosen, 0, sizeof(chosen));
-    struct nfgenmsg nfgen;
+    struct hng_nfgenmsg nfgen;
     __builtin_memset(&nfgen, 0, sizeof(nfgen));
     __u32 message_count = 0;
     __u32 offset        = 0;
