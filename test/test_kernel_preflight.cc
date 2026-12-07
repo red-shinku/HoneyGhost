@@ -96,8 +96,8 @@ void test_version_supported()
     using hng::detail::kernel_version_supported;
 
     CHECK(!kernel_version_supported({5, 7}), "5.7 低于下限");
-    CHECK(kernel_version_supported({5, 8}), "5.8 为下限");
-    CHECK(kernel_version_supported({5, 10}), "5.10 应支持");
+    CHECK(!kernel_version_supported({5, 10}), "5.10 低于下限");
+    CHECK(kernel_version_supported({5, 11}), "5.11 为下限");
     CHECK(kernel_version_supported({6, 0}), "6.0 应支持");
     CHECK(!kernel_version_supported({4, 19}), "4.19 低于下限");
 }
@@ -134,7 +134,7 @@ void test_evaluate_support()
     CHECK(old_reasons.size() == 1, "5.4 只应报告版本一项");
     CHECK(!old_reasons.empty() &&
               old_reasons[0].find("5.4.0-150-generic") != std::string::npos &&
-              old_reasons[0].find("5.8") != std::string::npos,
+              old_reasons[0].find("5.11") != std::string::npos,
           "失败说明应带发行串与下限");
 
     const KernelSupport unparsable =
