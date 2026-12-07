@@ -96,7 +96,7 @@ hghost status
 hghost status -o json
 ```
 
-Summarizes the number of supervised roles, exceptional/extra context counts, the counts of the role, context, and process managers, and the runtime counts of the per-line collectors, semantic stage, engine, kernel task tracker, and CLI streams (RUNTIME STATS). Each section is independent: a failed section is not output in table mode and is `null` in JSON, the remaining sections are output as usual, and the whole command exits `1`.
+Summarizes the number of supervised roles, exceptional/extra context counts, the counts of the role, context, and process managers, and the runtime counts of the per-line collectors, semantic stage, engine, kernel task tracker, and CLI streams (RUNTIME STATS). The `DROPS` block deduplicates by pipeline seam: collector→semantic and semantic→engine, followed by the CLI queue; no seam is counted twice. Each section is independent: a failed section is not output in table mode and is `null` in JSON, the remaining sections are output as usual, and the whole command exits `1`.
 
 ### events
 

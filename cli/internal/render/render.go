@@ -213,7 +213,7 @@ func (r tableRenderer) Status(w io.Writer, s model.Status) error {
 func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 	if len(s.Collector) > 0 {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  LINE	CONSUMED	DROP	REJECT	RESERVE	ERRORS	SKIPPED	ATTACH_FAIL	PENDING_LOST	MALFORMED	STATE")
+		fmt.Fprintln(tw, "  LINE	CONSUMED	RESERVE	ERRORS	SKIPPED	ATTACH_FAIL	PENDING_LOST	MALFORMED	STATE")
 		for _, line := range s.Collector {
 			state := "attached"
 			if !line.Attached {
@@ -222,9 +222,8 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 			if line.Polling {
 				state += "+polling"
 			}
-			fmt.Fprintf(tw, "  %s	%d	%d	%d	%d	%d	%d	%d	%d	%d	%s\n",
-				line.Line, line.Consumed, line.ChannelDropped,
-				line.ChannelRejected, line.ReserveFailures,
+			fmt.Fprintf(tw, "  %s	%d	%d	%d	%d	%d	%d	%d	%s\n",
+				line.Line, line.Consumed, line.ReserveFailures,
 				line.ConsumeErrors, line.SkippedProbes, line.AttachFailed,
 				line.PendingLost, line.Malformed, state)
 		}
@@ -232,14 +231,36 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 			return err
 		}
 	}
+	if len(s.Drops) > 0 || s.CLI != nil {
+		fmt.Fprintln(w)
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  DROPS")
+		fmt.Fprintln(tw, "    LINE	COLLECTOR→SEMANTIC	SEMANTIC→ENGINE")
+		var collectorDropped, collectorRejected uint64
+		var semanticDropped, semanticRejected uint64
+		for _, drop := range s.Drops {
+			collectorDropped += drop.CollectorDropped
+			collectorRejected += drop.CollectorRejected
+			semanticDropped += drop.SemanticDropped
+			semanticRejected += drop.SemanticRejected
+			fmt.Fprintf(tw, "    %s	%s	%s\n", drop.Line,
+				dropCell(drop.CollectorDropped, drop.CollectorRejected),
+				dropCell(drop.SemanticDropped, drop.SemanticRejected))
+		}
+		fmt.Fprintf(tw, "    TOTAL	%s	%s\n",
+			dropCell(collectorDropped, collectorRejected),
+			dropCell(semanticDropped, semanticRejected))
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		if s.CLI != nil {
+			fmt.Fprintf(w, "  CLI QUEUE %d\n", s.CLI.Dropped)
+		}
+	}
 	if s.Semantic != nil {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, "  SEMANTIC")
 		fmt.Fprintf(tw, "    processed_syscall	%d\n", s.Semantic.ProcessedSyscall)
-		fmt.Fprintf(tw, "    raw_syscall_dropped	%d\n", s.Semantic.RawSyscallDropped)
-		fmt.Fprintf(tw, "    raw_syscall_rejected	%d\n", s.Semantic.RawSyscallRejected)
-		fmt.Fprintf(tw, "    out_syscall_dropped	%d\n", s.Semantic.OutSyscallDropped)
-		fmt.Fprintf(tw, "    out_syscall_rejected	%d\n", s.Semantic.OutSyscallRejected)
 		fmt.Fprintf(tw, "    path_unresolved	%d\n", s.Semantic.PathUnresolved)
 		if err := tw.Flush(); err != nil {
 			return err
@@ -252,7 +273,6 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 		fmt.Fprintf(tw, "    peak_cli_streams	%d\n", s.Engine.PeakCLIStreams)
 		fmt.Fprintf(tw, "    queue_rejected	%d\n", s.Engine.QueueRejected)
 		fmt.Fprintf(tw, "    idle_waits	%d\n", s.Engine.IdleWaits)
-		fmt.Fprintf(tw, "    syscall_dropped	%d\n", s.Engine.SyscallDropped)
 		fmt.Fprintf(tw, "    origin_unattributed	%d\n",
 			s.Engine.OriginUnattributed)
 		if err := tw.Flush(); err != nil {
@@ -285,12 +305,19 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 		fmt.Fprintln(tw, "  CLI STREAMS")
 		fmt.Fprintf(tw, "    active	%d\n", s.CLI.Active)
 		fmt.Fprintf(tw, "    peak	%d\n", s.CLI.Peak)
-		fmt.Fprintf(tw, "    dropped	%d\n", s.CLI.Dropped)
 		if err := tw.Flush(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// dropCell 渲染一个接缝的 drop / reject；reject 为 0 时只显示 drop。
+func dropCell(dropped, rejected uint64) string {
+	if rejected == 0 {
+		return fmt.Sprintf("%d", dropped)
+	}
+	return fmt.Sprintf("%d (+%d rejected)", dropped, rejected)
 }
 
 // events 表格的固定列宽：逐行输出时无法预知后续字段宽度，

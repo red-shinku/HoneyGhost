@@ -620,6 +620,20 @@ message semantic_stats
     uint64 path_unresolved      = 11;
 }
 
+// 单条采集线在两个流水线接缝上的累计丢失数。
+//
+// collector 是 Collector→Semantic 接缝（与 semantic.raw_* 是同一个计数器，
+// 只在这里计一次）；semantic 是 Semantic→Engine 接缝（与 engine 的逐源
+// dropped 是同一个计数器，也只在这里计一次）。消费方不得把两段再相加。
+message line_drop_stats
+{
+    string line                = 1;
+    uint64 collector_dropped   = 2;
+    uint64 collector_rejected  = 3;
+    uint64 semantic_dropped    = 4;
+    uint64 semantic_rejected   = 5;
+}
+
 // 运行时引擎的累计计数
 message engine_stats
 {
@@ -671,6 +685,8 @@ message pipeline_stats
     optional cli_stream_stats cli          = 4;
     // 为空表示内核线程注册表未接线
     optional kernel_task_stats kernel_task = 5;
+    // 按接缝去重的逐线丢失数；旧 semantic/engine 的 syscall 字段保留兼容
+    repeated line_drop_stats drops         = 6;
 }
 
 message GetPipelineStatsRequest {}

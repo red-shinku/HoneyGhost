@@ -108,6 +108,18 @@ type CollectorLineStats struct {
 	Polling         bool   `json:"polling"`
 }
 
+// LineDropStats 是单条线在两个流水线接缝上的累计丢失数。
+//
+// Collector 是 Collector→Semantic 接缝，Semantic 是 Semantic→Engine 接缝；
+// 两者是同一个 EventChannel 的两端，消费方不得把不同段再重复相加。
+type LineDropStats struct {
+	Line              string `json:"line"`
+	CollectorDropped  uint64 `json:"collector_dropped"`
+	CollectorRejected uint64 `json:"collector_rejected"`
+	SemanticDropped   uint64 `json:"semantic_dropped"`
+	SemanticRejected  uint64 `json:"semantic_rejected"`
+}
+
 // SemanticStats 是语义聚合的累计计数。
 type SemanticStats struct {
 	ProcessedSyscall   uint64 `json:"processed_syscall"`
@@ -159,6 +171,7 @@ type CLIStreamStats struct {
 // PipelineStats 是事件流水线各段的累计计数快照。
 type PipelineStats struct {
 	Collector  []CollectorLineStats `json:"collector"`
+	Drops      []LineDropStats      `json:"drops"`
 	Semantic   *SemanticStats       `json:"semantic,omitempty"`
 	Engine     *EngineStats         `json:"engine,omitempty"`
 	KernelTask *KernelTaskStats     `json:"kernel_task,omitempty"`

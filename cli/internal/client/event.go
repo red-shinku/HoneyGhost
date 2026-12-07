@@ -56,10 +56,14 @@ func (s eventService) Stats(ctx context.Context) (model.PipelineStats, error) {
 
 func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 	if in == nil {
-		return model.PipelineStats{Collector: []model.CollectorLineStats{}}
+		return model.PipelineStats{
+			Collector: []model.CollectorLineStats{},
+			Drops:     []model.LineDropStats{},
+		}
 	}
 	out := model.PipelineStats{
 		Collector: make([]model.CollectorLineStats, 0, len(in.GetCollector())),
+		Drops:     make([]model.LineDropStats, 0, len(in.GetDrops())),
 	}
 	for _, line := range in.GetCollector() {
 		out.Collector = append(out.Collector, model.CollectorLineStats{
@@ -75,6 +79,15 @@ func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 			Malformed:       line.GetMalformed(),
 			Attached:        line.GetAttached(),
 			Polling:         line.GetPolling(),
+		})
+	}
+	for _, drop := range in.GetDrops() {
+		out.Drops = append(out.Drops, model.LineDropStats{
+			Line:              drop.GetLine(),
+			CollectorDropped:  drop.GetCollectorDropped(),
+			CollectorRejected: drop.GetCollectorRejected(),
+			SemanticDropped:   drop.GetSemanticDropped(),
+			SemanticRejected:  drop.GetSemanticRejected(),
 		})
 	}
 	if semantic := in.GetSemantic(); semantic != nil {

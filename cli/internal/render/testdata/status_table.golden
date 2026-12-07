@@ -45,12 +45,20 @@ PROCESS STATS
   tombstone_depth  4
 
 RUNTIME STATS
+  LINE     CONSUMED  RESERVE  ERRORS  SKIPPED  ATTACH_FAIL  PENDING_LOST  MALFORMED  STATE
+  syscall  5         3        0       0        0            0             0          attached
+
+  DROPS
+    LINE       COLLECTOR→SEMANTIC  SEMANTIC→ENGINE
+    syscall    1 (+2 rejected)     4 (+1 rejected)
+    workqueue  3                   0
+    TOTAL      4 (+2 rejected)     4 (+1 rejected)
+  CLI QUEUE 3
   ENGINE
     unsettled_events     1
     peak_cli_streams     2
     queue_rejected       3
     idle_waits           4
-    syscall_dropped      5
     origin_unattributed  6
   KERNEL_TASK
     entries              7
@@ -64,6 +72,5 @@ RUNTIME STATS
     class.WORKER         2
     class.OTHER          5
   CLI STREAMS
-    active   1
-    peak     2
-    dropped  3
+    active  1
+    peak    2

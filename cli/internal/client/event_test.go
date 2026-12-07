@@ -1050,6 +1050,9 @@ func TestConvertPipelineStats(t *testing.T) {
 		Malformed:       8,
 		Attached:        true,
 		Polling:         true,
+	}}, Drops: []*clisv.LineDropStats{{
+		Line: "file", CollectorDropped: 2, CollectorRejected: 3,
+		SemanticDropped: 4, SemanticRejected: 5,
 	}}, Semantic: &clisv.SemanticStats{
 		ProcessedSyscall: 9, PathUnresolved: 10,
 	}}
@@ -1066,6 +1069,9 @@ func TestConvertPipelineStats(t *testing.T) {
 		Malformed:       8,
 		Attached:        true,
 		Polling:         true,
+	}}, Drops: []model.LineDropStats{{
+		Line: "file", CollectorDropped: 2, CollectorRejected: 3,
+		SemanticDropped: 4, SemanticRejected: 5,
 	}}, Semantic: &model.SemanticStats{
 		ProcessedSyscall: 9, PathUnresolved: 10,
 	}}

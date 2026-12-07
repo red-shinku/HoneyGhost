@@ -103,7 +103,9 @@ hghost status -o json
 ```
 
 汇总监管角色数、异常/附属上下文数、角色/上下文/进程三个管理器的计数，以及采集器
-逐线、语义、引擎、内核线程与 CLI 流的运行期计数（RUNTIME STATS）。各段独立：
+逐线、语义、引擎、内核线程与 CLI 流的运行期计数（RUNTIME STATS）。其中 `DROPS` 块按
+接缝去重：collector→semantic、semantic→engine，最后一行是 CLI 队列；同一接缝不会重复
+计数。各段独立：
 失败的段在 table 模式不输出、JSON 为 `null`，其余段照常输出，整条命令退出 `1`。
 
 ### events（事件流）

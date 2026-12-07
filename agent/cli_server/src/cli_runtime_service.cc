@@ -97,6 +97,31 @@ void FillPipelineStats(const hng::PipelineStats& stats,
         item->set_attached(line.attached);
         item->set_polling(line.polling);
     }
+    // 按接缝去重：collector 列取 Collector→Semantic 的输出通道，semantic 列取
+    // Semantic→Engine 的输出通道。semantic.raw_* 与 collector 是同一个计数器，
+    // engine 的逐源 dropped 与 semantic.out_* 也是同一个计数器，均不重复计。
+    const auto drop_for = [&out](const std::string& line) {
+        for (hng::clisv::line_drop_stats& item : *out.mutable_drops()) {
+            if (item.line() == line) {
+                return &item;
+            }
+        }
+        hng::clisv::line_drop_stats* item = out.add_drops();
+        item->set_line(line);
+        return item;
+    };
+    for (const hng::CollectorLineStats& line : stats.collector) {
+        hng::clisv::line_drop_stats* item = drop_for(line.line);
+        item->set_collector_dropped(line.channel_dropped);
+        item->set_collector_rejected(line.channel_rejected);
+    }
+    if (stats.semantic) {
+        for (const hng::SemanticLineStats& line : stats.semantic->lines) {
+            hng::clisv::line_drop_stats* item = drop_for(line.line);
+            item->set_semantic_dropped(line.out_dropped);
+            item->set_semantic_rejected(line.out_rejected);
+        }
+    }
     if (stats.semantic) {
         const hng::SemanticStats& source   = *stats.semantic;
         hng::clisv::semantic_stats* target = out.mutable_semantic();
@@ -119,7 +144,7 @@ void FillPipelineStats(const hng::PipelineStats& stats,
     }
     if (stats.kernel_task) {
         const hng::KernelTaskStageStats& source = *stats.kernel_task;
-        hng::clisv::kernel_task_stats* target    = out.mutable_kernel_task();
+        hng::clisv::kernel_task_stats* target   = out.mutable_kernel_task();
         target->set_entries(source.entries);
         target->set_seeded(source.seeded);
         target->set_births(source.births);
@@ -129,8 +154,7 @@ void FillPipelineStats(const hng::PipelineStats& stats,
         target->set_tombstone_rejected(source.tombstone_rejected);
         target->set_tombstone_depth(source.tombstone_depth);
         for (const auto& entry : source.by_class) {
-            hng::clisv::kernel_task_class_count* item =
-                target->add_by_class();
+            hng::clisv::kernel_task_class_count* item = target->add_by_class();
             item->set_klass(entry.first);
             item->set_count(entry.second);
         }

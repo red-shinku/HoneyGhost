@@ -45,7 +45,38 @@
     "tombstone_depth": 4
   },
   "runtime_stats": {
-    "collector": [],
+    "collector": [
+      {
+        "line": "syscall",
+        "consumed": 5,
+        "consume_errors": 0,
+        "channel_dropped": 1,
+        "channel_rejected": 2,
+        "reserve_failures": 3,
+        "skipped_probes": 0,
+        "attach_failed": 0,
+        "pending_lost": 0,
+        "malformed": 0,
+        "attached": true,
+        "polling": false
+      }
+    ],
+    "drops": [
+      {
+        "line": "syscall",
+        "collector_dropped": 1,
+        "collector_rejected": 2,
+        "semantic_dropped": 4,
+        "semantic_rejected": 1
+      },
+      {
+        "line": "workqueue",
+        "collector_dropped": 3,
+        "collector_rejected": 0,
+        "semantic_dropped": 0,
+        "semantic_rejected": 0
+      }
+    ],
     "engine": {
       "unsettled_events": 1,
       "peak_cli_streams": 2,

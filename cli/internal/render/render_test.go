@@ -252,7 +252,17 @@ func TestGoldenStatus(t *testing.T) {
 			TombstoneDepth: uint64Ptr(4),
 		},
 		RuntimeStats: &model.PipelineStats{
-			Collector: []model.CollectorLineStats{},
+			Collector: []model.CollectorLineStats{{
+				Line: "syscall", Consumed: 5, ChannelDropped: 1,
+				ChannelRejected: 2, ReserveFailures: 3, Attached: true,
+			}},
+			Drops: []model.LineDropStats{
+				{
+					Line: "syscall", CollectorDropped: 1, CollectorRejected: 2,
+					SemanticDropped: 4, SemanticRejected: 1,
+				},
+				{Line: "workqueue", CollectorDropped: 3},
+			},
 			Engine: &model.EngineStats{
 				UnsettledEvents:    1,
 				PeakCLIStreams:     2,
