@@ -33,12 +33,14 @@ struct kthread_event_head {
     __u32 pad;               ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct kthread_event_head) == 112,
-                  "kthread_event_head must stay 112 bytes");
+HNG_STATIC_ASSERT(sizeof(struct kthread_event_head) == 120,
+                  "kthread_event_head must stay 120 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event_head, corr) == 80,
                   "kthread_event_head.corr must stay at offset 80");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event_head, subtype) == 104,
-                  "kthread_event_head.subtype must stay at offset 104");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event_head, subtype) == 112,
+                  "kthread_event_head.subtype must stay at offset 112");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event_head, pad) == 116,
+                  "kthread_event_head.pad must stay at offset 116");
 HNG_STATIC_ASSERT(KTHREAD_BIRTH >= 32 && KTHREAD_RENAME <= 63,
                   "kthread subtypes must stay in 32..63");
 
@@ -48,25 +50,23 @@ HNG_STATIC_ASSERT(KTHREAD_BIRTH >= 32 && KTHREAD_RENAME <= 63,
  *          kthread_create_on_node 返回时登记的请求者。
  * @note creator_tid 是创建线程的 tid；请求者表只有组长身份时取 requester_pid。
  * @note creator_source：0 = wake_up_new_task 直连，1 = kthread_create 补正。
- * @note umh_hint：1 = 疑似 usermodehelper 子进程。
+ * @note 新线程的 real_parent 身份落在事件头的 ppid/ppid_start_time。
  * @note pad 为显式填充，恒 0。
  */
 struct kthread_birth_event {
     __u64 task_flags;         ///< 新内核线程的 task_struct.flags
     __u32 creator_tid;        ///< 创建线程的 tid
     __u32 creator_task_kind;  ///< 创建者的 @see enum hng_task_kind
-    __u32 real_parent_pid;    ///< 新线程 real_parent 的 TGID
     __u8 creator_source;      ///< 创建者来源，见上文
-    __u8 umh_hint;            ///< 疑似 UMH 子进程标志
-    __u8 pad[2];              ///< 显式填充，恒 0
+    __u8 pad[3];              ///< 显式填充，恒 0
     char creator_comm[16];    ///< 创建者进程名
 };
 
 HNG_STATIC_ASSERT(sizeof(struct kthread_birth_event) == 40,
                   "kthread_birth_event must stay 40 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_birth_event, creator_comm) ==
-                      24,
-                  "kthread_birth_event.creator_comm must stay at offset 24");
+                      20,
+                  "kthread_birth_event.creator_comm must stay at offset 20");
 
 /**
  * @brief 内核线程退出事件的载荷。
@@ -87,25 +87,23 @@ HNG_STATIC_ASSERT(sizeof(struct kthread_exit_event) == 24,
 /**
  * @brief 内核线程改名事件的载荷。
  * @note 改名后的新 comm 在 head.comm；old_comm 是本载荷记录的原名。
- * @note renamer_task_kind 是执行改名的任务类别（本线恒为 TASK_KTHREAD）。
+ * @note 改名执行者恒为被改名的内核线程自身，其 tid 与类别在事件头。
  */
 struct kthread_rename_event {
-    char old_comm[16];        ///< 改名前的进程名
-    __u32 renamer_tid;        ///< 执行改名的线程 tid
-    __u32 renamer_task_kind;  ///< @see enum hng_task_kind
+    char old_comm[16];  ///< 改名前的进程名
 };
 
-HNG_STATIC_ASSERT(sizeof(struct kthread_rename_event) == 24,
-                  "kthread_rename_event must stay 24 bytes");
+HNG_STATIC_ASSERT(sizeof(struct kthread_rename_event) == 16,
+                  "kthread_rename_event must stay 16 bytes");
 
 /**
  * @brief 内核线程事件的完整记录：定长头 + 三种载荷的联合体。
  * @details 记录长度 = sizeof(kthread_event_head) + 对应载荷，内核 reserve 与
- *          采集侧长度表同源；载荷恒在偏移 112。
+ *          采集侧长度表同源；载荷恒在偏移 120。
  * @see struct kthread_event_head
  */
 struct kthread_event {
-    struct kthread_event_head hdr;  ///< 定长 112 B 事件头
+    struct kthread_event_head hdr;  ///< 定长 120 B 事件头
     union {
         struct kthread_birth_event birth_event;    ///< KTHREAD_BIRTH
         struct kthread_exit_event exit_event;      ///< KTHREAD_EXIT
@@ -113,13 +111,13 @@ struct kthread_event {
     };
 };
 
-HNG_STATIC_ASSERT(sizeof(struct kthread_event) == 152,
-                  "kthread_event must stay 152 bytes");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, birth_event) == 112,
-                  "kthread_event.birth_event must stay at offset 112");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, exit_event) == 112,
-                  "kthread_event.exit_event must stay at offset 112");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, rename_event) == 112,
-                  "kthread_event.rename_event must stay at offset 112");
+HNG_STATIC_ASSERT(sizeof(struct kthread_event) == 160,
+                  "kthread_event must stay 160 bytes");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, birth_event) == 120,
+                  "kthread_event.birth_event must stay at offset 120");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, exit_event) == 120,
+                  "kthread_event.exit_event must stay at offset 120");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct kthread_event, rename_event) == 120,
+                  "kthread_event.rename_event must stay at offset 120");
 
 #endif  // KTHREAD_EVENT_H_

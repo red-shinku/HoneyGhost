@@ -185,7 +185,6 @@ umh_event make_event(uint32_t subtype)
             std::memcpy(event.request_event.argv1, "nf_conntrack", 13);
             break;
         case UMH_EXEC:
-            event.exec_event.exec_pid   = 4411;
             event.exec_event.old_pid    = 4400;
             event.exec_event.path_hash  = 0xa1b2c3d4e5f6ULL;
             event.exec_event.latency_ns = 3456789;

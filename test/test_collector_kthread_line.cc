@@ -209,9 +209,7 @@ kthread_event make_event(uint32_t subtype)
             event.birth_event.task_flags        = 0x400000ULL;
             event.birth_event.creator_tid       = 777;
             event.birth_event.creator_task_kind = TASK_KTHREAD;
-            event.birth_event.real_parent_pid   = 2;
             event.birth_event.creator_source    = 1;
-            event.birth_event.umh_hint          = 0;
             std::memcpy(event.birth_event.creator_comm, "kthreadd", 8);
             break;
         case KTHREAD_EXIT:
@@ -222,8 +220,6 @@ kthread_event make_event(uint32_t subtype)
             break;
         case KTHREAD_RENAME:
             std::memcpy(event.rename_event.old_comm, "old", 3);
-            event.rename_event.renamer_tid       = 555;
-            event.rename_event.renamer_task_kind = TASK_KTHREAD;
             break;
         default:
             break;
@@ -325,7 +321,7 @@ void verify_line(const std::filesystem::path& tracefs_root,
         {KTHREAD_RENAME, sizeof(struct kthread_rename_event)},
     };
     const std::size_t head = sizeof(struct kthread_event_head);
-    REQUIRE(head == 112);
+    REQUIRE(head == 120);
     std::uint64_t consumed = 0;
     for (const Case& c : cases) {
         const std::size_t record_size = head + c.payload_size;

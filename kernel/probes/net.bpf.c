@@ -32,8 +32,6 @@
 #define HNG_NET_EEXIST 17
 /// @brief 单次控制面 sendmsg 扫描的 nlmsghdr 上限
 #define HNG_NET_NLMSG_SCAN_MAX 4
-/// @brief 控制面消息内容前缀的读取上限
-#define HNG_NET_CTRL_PREFIX_LEN 32
 
 /**
  * @brief 判定套接字是否属于本采集线，并读出身份字段。
@@ -163,14 +161,10 @@ static __always_inline void hng_net_emit_socket_create(
     hng_net_corr_from_sock(
         &event->hdr.corr, entry,
         entry && entry->corr.id == 0 ? CORR_MATCH_ORPHAN : match_type);
-    event->socket_create_event.creator_start_time =
-        entry ? entry->corr.initiator_start_time : 0;
     event->socket_create_event.sk_uid   = entry ? entry->sk_uid : 0;
-    event->socket_create_event.fd       = -1;
     event->socket_create_event.family   = family;
     event->socket_create_event.type     = type;
     event->socket_create_event.protocol = protocol;
-    event->socket_create_event.flags    = entry ? entry->flags : 0;
     hng_net_submit(event);
     hng_net_count(HNG_NET_CNT_SOCK_CREATED);
 }
@@ -338,7 +332,6 @@ static __always_inline int hng_net_ctrl_from_netlink(
     __u32 message_count = 0;
     __u32 offset        = 0;
     __u32 nft_found     = 0;
-    __u64 hash          = 0;
 
 #pragma unroll
     for (int i = 0; i < HNG_NET_NLMSG_SCAN_MAX; ++i) {
@@ -374,8 +367,6 @@ static __always_inline int hng_net_ctrl_from_netlink(
                 nft_found = 1;
             }
         }
-        hash ^= hng_mix64(((__u64)nlh.nlmsg_len << 32) | nlh.nlmsg_type);
-        hash ^= hng_mix64(((__u64)nlh.nlmsg_seq << 32) | nlh.nlmsg_pid);
         ++message_count;
         offset += (__u32)NLMSG_ALIGN(nlh.nlmsg_len);
         if (offset == 0 || (__u64)offset > iov.iov_len) {
@@ -389,23 +380,6 @@ static __always_inline int hng_net_ctrl_from_netlink(
     }
 
     const struct nlmsghdr *pick = nft_found ? &chosen : &first;
-    __u8 prefix[HNG_NET_CTRL_PREFIX_LEN];
-    __builtin_memset(prefix, 0, sizeof(prefix));
-    if (iov.iov_len >= sizeof(struct nlmsghdr) + sizeof(prefix) &&
-        pick->nlmsg_len >= sizeof(struct nlmsghdr) + sizeof(prefix)) {
-        if (bpf_probe_read_user(
-                prefix, sizeof(prefix),
-                (const char *)iov.iov_base + sizeof(struct nlmsghdr)) == 0) {
-#pragma unroll
-            for (int i = 0; i < HNG_NET_CTRL_PREFIX_LEN / 8; ++i) {
-                __u64 word = 0;
-                __builtin_memcpy(&word, prefix + i * 8, sizeof(word));
-                hash ^= hng_mix64(word + (__u64)i);
-            }
-        }
-    }
-
-    out->payload_hash  = hash;
     out->source        = HNG_NET_CTRL_SRC_NETLINK;
     out->socket_family = family;
     out->socket_type   = BPF_CORE_READ(sk, sk_type);
@@ -532,12 +506,8 @@ int trace_net_sock_create_exit(struct pt_regs *ctx)
     entry.born_ns  = now;
     entry.cookie   = cookie;
     entry.sk_uid   = uid;
-    entry.family   = value.family;
-    entry.protocol = protocol;
-    entry.flags    = HNG_NET_F_KERN_SOCK;
-    if (cookie != 0) {
-        entry.flags |= HNG_NET_F_SKC_COOKIE;
-    }
+    entry.family     = value.family;
+    entry.protocol   = protocol;
     entry.generation = 1;
 
     __u64 map_key    = cookie != 0 ? cookie : (__u64)sk;

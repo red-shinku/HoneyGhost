@@ -51,7 +51,6 @@ void verify_request()
     std::memcpy(raw.hdr.head.comm, "kworker/u8:1", 12);
     raw.request_event.wait_mode = HNG_UMH_WAIT_PROC;
     raw.request_event.flags     = HNG_UMH_F_WAIT_PROC | HNG_UMH_F_ARGV_TRUNCATED;
-    raw.request_event.path_hash = 0xa1b2c3d4e5f6ULL;
     std::memcpy(raw.request_event.argv0, "modprobe", 9);
     std::memcpy(raw.request_event.argv1, "nf_conntrack", 13);
 
@@ -73,7 +72,6 @@ void verify_request()
     REQUIRE(data != nullptr);
     REQUIRE(data->wait_mode() == HNG_UMH_WAIT_PROC);
     REQUIRE(data->flags() == (HNG_UMH_F_WAIT_PROC | HNG_UMH_F_ARGV_TRUNCATED));
-    REQUIRE(data->path_hash() == 0xa1b2c3d4e5f6ULL);
     REQUIRE(data->argv0() == "modprobe");
     REQUIRE(data->argv1() == "nf_conntrack");
 }
@@ -83,9 +81,7 @@ void verify_exec()
     struct umh_event raw{};
     fill_head(raw, UMH_EXEC);
     raw.hdr.corr.match_type   = CORR_MATCH_SOFT_TIME;
-    raw.exec_event.exec_pid   = 4411;
     raw.exec_event.old_pid    = 4400;
-    raw.exec_event.path_hash  = 0xa1b2c3d4e5f6ULL;
     raw.exec_event.latency_ns = 3456789;
 
     hng::umh_semantic_data out;
@@ -96,9 +92,7 @@ void verify_exec()
     REQUIRE(out.head.corr.matchType == hng::CorrMatchType::SOFT_TIME);
     const auto* data = std::get_if<hng::umh_exec_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
-    REQUIRE(data->exec_pid() == 4411);
     REQUIRE(data->old_pid() == 4400);
-    REQUIRE(data->path_hash() == 0xa1b2c3d4e5f6ULL);
     REQUIRE(data->latency_ns() == 3456789);
 }
 

@@ -43,10 +43,11 @@ struct WorkqueueCollectorState;
  * @param subtype 事件头里的语义子类型。
  * @return 记录字节数：事件头 + 该子类型的定长载荷；未知组合返回 0。
  * @note 这是内核预留与采集解析的唯一映射，两侧都取内核头的 sizeof，故不会
- * 各自漂移。kthread 记录长度按 SUBTYPE 取 112 + 40/24/24；io_uring
- * 记录长度按 SUBTYPE 取 112 + 32/24/40/40/32；net 记录长度按 SUBTYPE
- * 取 112 + 32/64/104（144/176/216）；umh 记录长度按 SUBTYPE 取 112 +
- * 64/24（176/136）。
+ * 各自漂移。所有新 TYPE 的事件头都是 120 B。kthread 记录长度按 SUBTYPE 取
+ * 120 + 40/24/16（160/144/136）；io_uring 记录长度按 SUBTYPE 取
+ * 120 + 24/24/32/24/24（144/144/152/144/144）；workqueue 取 120 + 56/56/24
+ * （176/176/144）；net 取 120 + 16/64/96（136/184/216）；umh 取 120 + 64/24
+ * （184/144）。
  */
 constexpr std::size_t RecordSize(hng::EventType type, uint32_t subtype) noexcept
 {
@@ -206,21 +207,21 @@ static_assert(offsetof(syscall_event, signal_event) ==
               sizeof(struct syscall_event_head));
 
 // io_uring ringbuf 记录与通道元素尺寸同样锁定在编译期。
-static_assert(sizeof(struct io_uring_event_head) == 112,
+static_assert(sizeof(struct io_uring_event_head) == 120,
               "io_uring_event_head size change breaks ringbuf record length");
 static_assert(offsetof(struct io_uring_event_head, corr) == 80,
               "io_uring_event_head.corr offset change breaks the kernel ABI");
-static_assert(offsetof(struct io_uring_event_head, subtype) == 104,
+static_assert(offsetof(struct io_uring_event_head, subtype) == 112,
               "io_uring_event_head.subtype offset change breaks the kernel ABI");
-static_assert(sizeof(struct io_uring_ring_create_event) == 32,
+static_assert(sizeof(struct io_uring_ring_create_event) == 24,
               "RING_CREATE payload size change alters ringbuf record length");
 static_assert(sizeof(struct io_uring_register_event) == 24,
               "REGISTER payload size change alters ringbuf record length");
-static_assert(sizeof(struct io_uring_submit_event) == 40,
+static_assert(sizeof(struct io_uring_submit_event) == 32,
               "SUBMIT payload size change alters ringbuf record length");
-static_assert(sizeof(struct io_uring_async_start_event) == 40,
+static_assert(sizeof(struct io_uring_async_start_event) == 24,
               "ASYNC_START payload size change alters ringbuf record length");
-static_assert(sizeof(struct io_uring_complete_event) == 32,
+static_assert(sizeof(struct io_uring_complete_event) == 24,
               "COMPLETE payload size change alters ringbuf record length");
 static_assert(sizeof(struct io_uring_event) == 152,
               "user channel element must hold the largest io_uring payload");
@@ -236,17 +237,17 @@ static_assert(offsetof(io_uring_event, complete_event) ==
               sizeof(struct io_uring_event_head));
 
 // workqueue ringbuf 记录与通道元素尺寸同样锁定在编译期。
-static_assert(sizeof(struct workqueue_event_head) == 112,
+static_assert(sizeof(struct workqueue_event_head) == 120,
               "workqueue_event_head size change breaks ringbuf record length");
 static_assert(offsetof(struct workqueue_event_head, corr) == 80,
               "workqueue_event_head.corr offset change breaks the kernel ABI");
-static_assert(offsetof(struct workqueue_event_head, subtype) == 104,
+static_assert(offsetof(struct workqueue_event_head, subtype) == 112,
               "workqueue_event_head.subtype offset change breaks the kernel ABI");
 static_assert(sizeof(struct workqueue_lifecycle_event) == 56,
               "workqueue lifecycle payload size change alters record length");
 static_assert(sizeof(struct workqueue_execute_end_event) == 24,
               "workqueue execute_end payload size change alters record length");
-static_assert(sizeof(struct workqueue_event) == 168,
+static_assert(sizeof(struct workqueue_event) == 176,
               "user channel element must hold the largest workqueue payload");
 static_assert(offsetof(workqueue_event, enqueue_event) ==
               sizeof(struct workqueue_event_head));
@@ -256,19 +257,19 @@ static_assert(offsetof(workqueue_event, execute_end_event) ==
               sizeof(struct workqueue_event_head));
 
 // kthread ringbuf 记录与通道元素尺寸同样锁定在编译期。
-static_assert(sizeof(struct kthread_event_head) == 112,
+static_assert(sizeof(struct kthread_event_head) == 120,
               "kthread_event_head size change breaks ringbuf record length");
 static_assert(offsetof(struct kthread_event_head, corr) == 80,
               "kthread_event_head.corr offset change breaks the kernel ABI");
-static_assert(offsetof(struct kthread_event_head, subtype) == 104,
+static_assert(offsetof(struct kthread_event_head, subtype) == 112,
               "kthread_event_head.subtype offset change breaks the kernel ABI");
 static_assert(sizeof(struct kthread_birth_event) == 40,
               "KTHREAD_BIRTH payload size change alters ringbuf record length");
 static_assert(sizeof(struct kthread_exit_event) == 24,
               "KTHREAD_EXIT payload size change alters ringbuf record length");
-static_assert(sizeof(struct kthread_rename_event) == 24,
+static_assert(sizeof(struct kthread_rename_event) == 16,
               "KTHREAD_RENAME payload size change alters ringbuf record length");
-static_assert(sizeof(struct kthread_event) == 152,
+static_assert(sizeof(struct kthread_event) == 160,
               "user channel element must hold the largest kthread payload");
 static_assert(offsetof(kthread_event, birth_event) ==
               sizeof(struct kthread_event_head));
@@ -278,17 +279,17 @@ static_assert(offsetof(kthread_event, rename_event) ==
               sizeof(struct kthread_event_head));
 
 // net ringbuf 记录与通道元素尺寸同样锁定在编译期。
-static_assert(sizeof(struct net_event_head) == 112,
+static_assert(sizeof(struct net_event_head) == 120,
               "net_event_head size change breaks ringbuf record length");
 static_assert(offsetof(struct net_event_head, corr) == 80,
               "net_event_head.corr offset change breaks the kernel ABI");
-static_assert(offsetof(struct net_event_head, subtype) == 104,
+static_assert(offsetof(struct net_event_head, subtype) == 112,
               "net_event_head.subtype offset change breaks the kernel ABI");
-static_assert(sizeof(struct net_socket_create_event) == 32,
+static_assert(sizeof(struct net_socket_create_event) == 16,
               "SOCKET_CREATE payload size change alters ringbuf record length");
 static_assert(sizeof(struct net_kernel_send_event) == 64,
               "KERNEL_SEND payload size change alters ringbuf record length");
-static_assert(sizeof(struct net_ctrl_change_event) == 104,
+static_assert(sizeof(struct net_ctrl_change_event) == 96,
               "CTRL_CHANGE payload size change alters ringbuf record length");
 static_assert(sizeof(struct net_event) == 216,
               "user channel element must hold the largest net payload");
@@ -300,17 +301,17 @@ static_assert(offsetof(net_event, ctrl_change_event) ==
               sizeof(struct net_event_head));
 
 // umh ringbuf 记录与通道元素尺寸同样锁定在编译期。
-static_assert(sizeof(struct umh_event_head) == 112,
+static_assert(sizeof(struct umh_event_head) == 120,
               "umh_event_head size change breaks ringbuf record length");
 static_assert(offsetof(struct umh_event_head, corr) == 80,
               "umh_event_head.corr offset change breaks the kernel ABI");
-static_assert(offsetof(struct umh_event_head, subtype) == 104,
+static_assert(offsetof(struct umh_event_head, subtype) == 112,
               "umh_event_head.subtype offset change breaks the kernel ABI");
 static_assert(sizeof(struct umh_request_event) == 64,
               "UMH_REQUEST payload size change alters ringbuf record length");
 static_assert(sizeof(struct umh_exec_event) == 24,
               "UMH_EXEC payload size change alters ringbuf record length");
-static_assert(sizeof(struct umh_event) == 176,
+static_assert(sizeof(struct umh_event) == 184,
               "user channel element must hold the largest umh payload");
 static_assert(offsetof(umh_event, request_event) ==
               sizeof(struct umh_event_head));

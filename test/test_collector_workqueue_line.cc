@@ -193,18 +193,15 @@ workqueue_event make_event(uint32_t subtype)
     switch (subtype) {
         case WORKQUEUE_ENQUEUE:
             std::memcpy(event.enqueue_event.wq_name, "kblockd", 7);
-            event.enqueue_event.func_id = 0x1234;
             event.enqueue_event.req_cpu = 1;
             event.enqueue_event.cpu     = 2;
             event.enqueue_event.flags   = HNG_WQ_F_FROM_TIMER;
             break;
         case WORKQUEUE_EXECUTE_START:
             std::memcpy(event.execute_start_event.wq_name, "kblockd", 7);
-            event.execute_start_event.func_id = 0x1234;
-            event.execute_start_event.cpu     = 2;
+            event.execute_start_event.cpu = 2;
             break;
         case WORKQUEUE_EXECUTE_END:
-            event.execute_end_event.func_id     = 0x1234;
             event.execute_end_event.duration_ns = 1000;
             break;
         default:

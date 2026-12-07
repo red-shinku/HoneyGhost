@@ -49,13 +49,10 @@ void verify_socket_create()
     struct net_event raw{};
     fill_head(raw, NET_SOCKET_CREATE);
     std::memcpy(raw.hdr.head.comm, "rpciod", 6);
-    raw.socket_create_event.creator_start_time = 12345;
-    raw.socket_create_event.sk_uid             = 0;
-    raw.socket_create_event.fd                 = -1;
-    raw.socket_create_event.family             = 2;
-    raw.socket_create_event.type               = 1;
-    raw.socket_create_event.protocol           = 6;
-    raw.socket_create_event.flags = HNG_NET_F_KERN_SOCK | HNG_NET_F_SKC_COOKIE;
+    raw.socket_create_event.sk_uid   = 0;
+    raw.socket_create_event.family   = 2;
+    raw.socket_create_event.type     = 1;
+    raw.socket_create_event.protocol = 6;
 
     hng::net_semantic_data out;
     Semantic_net tool;
@@ -74,13 +71,10 @@ void verify_socket_create()
     const auto* data =
         std::get_if<hng::net_socket_create_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
-    REQUIRE(data->creator_start_time() == 12345);
     REQUIRE(data->sk_uid() == 0);
-    REQUIRE(data->fd() == -1);
     REQUIRE(data->family() == 2);
     REQUIRE(data->type() == 1);
     REQUIRE(data->protocol() == 6);
-    REQUIRE(data->flags() == (HNG_NET_F_KERN_SOCK | HNG_NET_F_SKC_COOKIE));
 }
 
 void verify_kernel_send()
@@ -127,7 +121,6 @@ void verify_ctrl_change()
     raw.hdr.corr.match_type             = CORR_MATCH_NONE;
     raw.hdr.corr.initiator_pid          = 0;
     raw.hdr.corr.initiator_start_time   = 0;
-    raw.ctrl_change_event.payload_hash  = 0xdeadbeef;
     raw.ctrl_change_event.source        = HNG_NET_CTRL_SRC_NETLINK;
     raw.ctrl_change_event.socket_family = 16;
     raw.ctrl_change_event.protocol      = 12;
@@ -146,7 +139,6 @@ void verify_ctrl_change()
     REQUIRE(out.head.subtype == hng::Subtype::CONTROL);
     REQUIRE(out.head.corr.id == 0);
     REQUIRE(out.head.corr.kind == hng::CorrKind::NONE);
-    REQUIRE(data->payload_hash() == 0xdeadbeef);
     REQUIRE(data->source() == HNG_NET_CTRL_SRC_NETLINK);
     REQUIRE(data->socket_family() == 16);
     REQUIRE(data->protocol() == 12);

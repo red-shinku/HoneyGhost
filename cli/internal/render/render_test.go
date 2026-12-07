@@ -562,7 +562,7 @@ func newFieldEvent() model.Event {
 			Kind: model.SubtypeExecStart,
 			Fields: map[string]any{
 				"wq_name": "xfs-buf/nvme0n1",
-				"func_id": uint64(0x2b1c9d4e77a3),
+				"func":    "xfs_buf_ioend",
 				"req_cpu": uint32(3),
 				"cpu":     uint32(3),
 				"flags":   uint32(2),
@@ -1116,11 +1116,10 @@ func TestEventDetail(t *testing.T) {
 		{
 			name: "net_sock_create",
 			payload: model.Payload{Kind: model.SubtypeSockCreate, Fields: map[string]any{
-				"creator_start_time": uint64(1), "sk_uid": uint32(0),
-				"fd": int32(-1), "family": uint32(2), "type": uint32(1),
-				"protocol": uint32(6), "flags": uint32(1),
+				"sk_uid": uint32(0), "family": uint32(2), "type": uint32(1),
+				"protocol": uint32(6),
 			}},
-			want: "sock_create family=2 type=1 protocol=6 fd=-1 sk_uid=0 flags=0x1",
+			want: "sock_create family=2 type=1 protocol=6 sk_uid=0",
 		},
 		{
 			name: "net_send",
@@ -1162,18 +1161,16 @@ func TestEventDetail(t *testing.T) {
 			name: "umh_request",
 			payload: model.Payload{Kind: model.SubtypeRequest, Fields: map[string]any{
 				"wait_mode": uint32(2), "flags": uint32(10),
-				"path_hash": uint64(0xa1b2c3d4e5f6), "argv0": "modprobe",
-				"argv1": "nf_conntrack",
+				"argv0": "modprobe", "argv1": "nf_conntrack",
 			}},
 			want: "request argv0=modprobe argv1=nf_conntrack wait_mode=2 flags=0xa",
 		},
 		{
 			name: "umh_land",
 			payload: model.Payload{Kind: model.SubtypeLand, Fields: map[string]any{
-				"exec_pid": uint32(4411), "old_pid": uint32(4400),
-				"path_hash": uint64(0xa1b2c3d4e5f6), "latency_ns": uint64(3456789),
+				"old_pid": uint32(4400), "latency_ns": uint64(3456789),
 			}},
-			want: "land exec_pid=4411 old_pid=4400 latency_ns=3456789",
+			want: "land old_pid=4400 latency_ns=3456789",
 		},
 		{
 			name: "kernel_ptrace",
@@ -1378,10 +1375,9 @@ func TestIoUringEventDetail(t *testing.T) {
 		{
 			name: "async_start",
 			payload: model.Payload{Kind: model.SubtypeAsyncStart, Fields: map[string]any{
-				"opcode": uint32(22), "worker_tid": uint32(3312),
-				"work_flags": uint32(4), "issue_ts_ns": uint64(999),
+				"opcode": uint32(22), "work_flags": uint32(4),
 			}},
-			want: "async_start op=22 worker_tid=3312 work_flags=0x4 issue_ts_ns=999 RET=0 TID=3312 KIND=iowq",
+			want: "async_start op=22 work_flags=0x4 RET=0 TID=3312 KIND=iowq",
 		},
 		{
 			name: "complete",

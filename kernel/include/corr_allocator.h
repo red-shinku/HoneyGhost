@@ -53,12 +53,15 @@ enum corr_state {
 
 /**
  * @brief 子系统局部关联表项。
- * @details 不出内核；id 在链起点分配一次，后续各跳只读。
+ * @details 不出内核；workqueue 每个工作项分配自己的 id，其余链在起点分配一次，
+ *          后续各跳只读。
+ * @note parent_id 是直接父项的 corr.id，0 表示无父项；不是进程 ppid。
  * @note submit_ts 是 ktime 纳秒；expire_ts 对普通队列是 ktime 截止时刻，
  *       0 表示不按时间淘汰。
  */
 struct corr_entry {
     __u64 id;                    ///< 关联令牌
+    __u64 parent_id;             ///< 直接父项的 corr.id；0 表示无父项
     __u64 submit_ts;             ///< 写入表项时的 ktime
     __u64 expire_ts;             ///< 普通队列的 ktime 截止时刻；0 表示无
     __u64 initiator_start_time;  ///< 发起者组长启动时间（USER_HZ）
@@ -72,19 +75,21 @@ struct corr_entry {
 
 HNG_STATIC_ASSERT(sizeof(struct hng_corr_config) == 8,
                   "hng_corr_config must stay 8 bytes");
-HNG_STATIC_ASSERT(sizeof(struct corr_entry) == 48,
-                  "corr_entry must stay 48 bytes");
+HNG_STATIC_ASSERT(sizeof(struct corr_entry) == 56,
+                  "corr_entry must stay 56 bytes");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, parent_id) == 8,
+                  "corr_entry.parent_id must stay at offset 8");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, initiator_start_time) ==
-                      24,
-                  "corr_entry.initiator_start_time must stay at offset 24");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, state) == 44,
-                  "corr_entry.state must stay at offset 44");
+                      32,
+                  "corr_entry.initiator_start_time must stay at offset 32");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, state) == 52,
+                  "corr_entry.state must stay at offset 52");
 
 /**
  * @brief 乘法混合，生成辅助标识。
  * @param x 输入值。
  * @return 混合后的 64 位值。
- * @note 只服务 ring_token/path_hash/func_id 等辅助标识；令牌唯一性不依赖它。
+ * @note 只服务 path_hash/func_id 等辅助标识；令牌唯一性不依赖它。
  */
 static inline __u64 hng_corr_mix64(__u64 x)
 {
@@ -108,7 +113,7 @@ static inline __u64 hng_corr_make_token(__u8 epoch, __u8 cpu, __u64 seq)
 
 /**
  * @brief 任务本地令牌栈。
- * @details 用于异步交接后的嵌套执行；帧直接复用 event_corr 的 24 B 布局。
+ * @details 用于异步交接后的嵌套执行；帧直接复用 event_corr 的 32 B 布局。
  */
 struct hng_corr_task_stack {
     __u32 depth;  ///< 当前帧数，0..HNG_CORR_STACK_DEPTH
@@ -116,7 +121,7 @@ struct hng_corr_task_stack {
     struct event_corr frames[HNG_CORR_STACK_DEPTH];  ///< 由内到外的帧
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_corr_task_stack) == 104,
-                  "hng_corr_task_stack must stay 104 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_corr_task_stack) == 136,
+                  "hng_corr_task_stack must stay 136 bytes");
 
 #endif  // HNG_CORR_ALLOCATOR_H_

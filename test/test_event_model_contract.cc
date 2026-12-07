@@ -215,24 +215,34 @@ void check_to_corr()
 
 void check_io_uring_abi()
 {
-    CHECK(sizeof(struct io_uring_event_head) == 112,
-          "io_uring_event_head must stay 112 bytes");
+    CHECK(sizeof(struct io_uring_event_head) == 120,
+          "io_uring_event_head must stay 120 bytes");
     CHECK(__builtin_offsetof(struct io_uring_event_head, corr) == 80,
           "io_uring_event_head.corr must stay at offset 80");
-    CHECK(__builtin_offsetof(struct io_uring_event_head, subtype) == 104,
-          "io_uring_event_head.subtype must stay at offset 104");
-    CHECK(sizeof(struct io_uring_ring_create_event) == 32,
-          "RING_CREATE payload must stay 32 bytes");
+    CHECK(__builtin_offsetof(struct io_uring_event_head, subtype) == 112,
+          "io_uring_event_head.subtype must stay at offset 112");
+    CHECK(sizeof(struct io_uring_ring_create_event) == 24,
+          "RING_CREATE payload must stay 24 bytes");
     CHECK(sizeof(struct io_uring_register_event) == 24,
           "REGISTER payload must stay 24 bytes");
-    CHECK(sizeof(struct io_uring_submit_event) == 40,
-          "SUBMIT payload must stay 40 bytes");
-    CHECK(sizeof(struct io_uring_async_start_event) == 40,
-          "ASYNC_START payload must stay 40 bytes");
-    CHECK(sizeof(struct io_uring_complete_event) == 32,
-          "COMPLETE payload must stay 32 bytes");
+    CHECK(sizeof(struct io_uring_submit_event) == 32,
+          "SUBMIT payload must stay 32 bytes");
+    CHECK(sizeof(struct io_uring_async_start_event) == 24,
+          "ASYNC_START payload must stay 24 bytes");
+    CHECK(sizeof(struct io_uring_complete_event) == 24,
+          "COMPLETE payload must stay 24 bytes");
     CHECK(sizeof(struct io_uring_event) == 152,
-          "io_uring_event must hold the largest 40 B payload");
+          "io_uring_event must hold the largest 32 B payload");
+    CHECK(__builtin_offsetof(struct io_uring_event, ring_create_event) == 120,
+          "io_uring ring_create payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct io_uring_event, register_event) == 120,
+          "io_uring register payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct io_uring_event, submit_event) == 120,
+          "io_uring submit payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct io_uring_event, async_start_event) == 120,
+          "io_uring async_start payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct io_uring_event, complete_event) == 120,
+          "io_uring complete payload must stay at offset 120");
     CHECK(static_cast<int>(IO_URING_RING_CREATE) == 64,
           "RING_CREATE subtype must stay 64");
     CHECK(static_cast<int>(IO_URING_REGISTER) == 65,
@@ -246,71 +256,68 @@ void check_io_uring_abi()
 
 void check_net_abi()
 {
-    CHECK(sizeof(struct net_event_head) == 112,
-          "net_event_head must stay 112 bytes");
+    CHECK(sizeof(struct net_event_head) == 120,
+          "net_event_head must stay 120 bytes");
     CHECK(__builtin_offsetof(struct net_event_head, corr) == 80,
           "net_event_head.corr must stay at offset 80");
-    CHECK(__builtin_offsetof(struct net_event_head, subtype) == 104,
-          "net_event_head.subtype must stay at offset 104");
-    CHECK(sizeof(struct net_socket_create_event) == 32,
-          "SOCKET_CREATE payload must stay 32 bytes");
+    CHECK(__builtin_offsetof(struct net_event_head, subtype) == 112,
+          "net_event_head.subtype must stay at offset 112");
+    CHECK(sizeof(struct net_socket_create_event) == 16,
+          "SOCKET_CREATE payload must stay 16 bytes");
     CHECK(sizeof(struct net_kernel_send_event) == 64,
           "KERNEL_SEND payload must stay 64 bytes");
-    CHECK(sizeof(struct net_ctrl_change_event) == 104,
-          "CTRL_CHANGE payload must stay 104 bytes");
+    CHECK(sizeof(struct net_ctrl_change_event) == 96,
+          "CTRL_CHANGE payload must stay 96 bytes");
     CHECK(sizeof(struct net_event) == 216,
-          "net_event must hold the largest 104 B payload");
+          "net_event must hold the largest 96 B payload");
     CHECK(
         sizeof(struct net_event_head) + sizeof(struct net_socket_create_event) ==
-            144,
-        "SOCKET_CREATE record must stay 144 bytes");
+            136,
+        "SOCKET_CREATE record must stay 136 bytes");
     CHECK(sizeof(struct net_event_head) + sizeof(struct net_kernel_send_event) ==
-              176,
-          "KERNEL_SEND record must stay 176 bytes");
+              184,
+          "KERNEL_SEND record must stay 184 bytes");
     CHECK(sizeof(struct net_event_head) + sizeof(struct net_ctrl_change_event) ==
               216,
           "CTRL_CHANGE record must stay 216 bytes");
-    CHECK(__builtin_offsetof(struct net_event, socket_create_event) == 112,
-          "net socket_create payload must stay at offset 112");
-    CHECK(__builtin_offsetof(struct net_event, kernel_send_event) == 112,
-          "net kernel_send payload must stay at offset 112");
-    CHECK(__builtin_offsetof(struct net_event, ctrl_change_event) == 112,
-          "net ctrl_change payload must stay at offset 112");
+    CHECK(__builtin_offsetof(struct net_event, socket_create_event) == 120,
+          "net socket_create payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct net_event, kernel_send_event) == 120,
+          "net kernel_send payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct net_event, ctrl_change_event) == 120,
+          "net ctrl_change payload must stay at offset 120");
     CHECK(static_cast<int>(NET_SOCKET_CREATE) == 128,
           "SOCKET_CREATE subtype must stay 128");
     CHECK(static_cast<int>(NET_KERNEL_SEND) == 129,
           "KERNEL_SEND subtype must stay 129");
     CHECK(static_cast<int>(NET_CTRL_CHANGE) == 130,
           "CTRL_CHANGE subtype must stay 130");
-    CHECK(HNG_NET_F_KERN_SOCK == 1 && HNG_NET_F_SKC_COOKIE == 2 &&
-              HNG_NET_F_OWNER_PID == 4,
-          "net flags must stay 1/2/4");
     CHECK(HNG_NET_SOCK_VALUE_SIZE == 96, "net socket value must stay 96 bytes");
     CHECK(HNG_NET_CREATE_VALUE_SIZE == 32, "net create value must stay 32 bytes");
 }
 
 void check_umh_abi()
 {
-    CHECK(sizeof(struct umh_event_head) == 112,
-          "umh_event_head must stay 112 bytes");
+    CHECK(sizeof(struct umh_event_head) == 120,
+          "umh_event_head must stay 120 bytes");
     CHECK(__builtin_offsetof(struct umh_event_head, corr) == 80,
           "umh_event_head.corr must stay at offset 80");
-    CHECK(__builtin_offsetof(struct umh_event_head, subtype) == 104,
-          "umh_event_head.subtype must stay at offset 104");
+    CHECK(__builtin_offsetof(struct umh_event_head, subtype) == 112,
+          "umh_event_head.subtype must stay at offset 112");
     CHECK(sizeof(struct umh_request_event) == 64,
           "UMH_REQUEST payload must stay 64 bytes");
     CHECK(sizeof(struct umh_exec_event) == 24,
           "UMH_EXEC payload must stay 24 bytes");
-    CHECK(sizeof(struct umh_event) == 176,
+    CHECK(sizeof(struct umh_event) == 184,
           "umh_event must hold the largest 64 B payload");
-    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_request_event) == 176,
-          "UMH_REQUEST record must stay 176 bytes");
-    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_exec_event) == 136,
-          "UMH_EXEC record must stay 136 bytes");
-    CHECK(__builtin_offsetof(struct umh_event, request_event) == 112,
-          "umh request payload must stay at offset 112");
-    CHECK(__builtin_offsetof(struct umh_event, exec_event) == 112,
-          "umh exec payload must stay at offset 112");
+    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_request_event) == 184,
+          "UMH_REQUEST record must stay 184 bytes");
+    CHECK(sizeof(struct umh_event_head) + sizeof(struct umh_exec_event) == 144,
+          "UMH_EXEC record must stay 144 bytes");
+    CHECK(__builtin_offsetof(struct umh_event, request_event) == 120,
+          "umh request payload must stay at offset 120");
+    CHECK(__builtin_offsetof(struct umh_event, exec_event) == 120,
+          "umh exec payload must stay at offset 120");
     CHECK(static_cast<int>(UMH_REQUEST) == 192,
           "UMH_REQUEST subtype must stay 192");
     CHECK(static_cast<int>(UMH_EXEC) == 193, "UMH_EXEC subtype must stay 193");
@@ -318,8 +325,8 @@ void check_umh_abi()
               HNG_UMH_F_NO_WAIT == 4 && HNG_UMH_F_MODPROBE == 8 &&
               HNG_UMH_F_ARGV_TRUNCATED == 16,
           "umh flags must stay 1/2/4/8/16");
-    CHECK(HNG_UMH_REQ_VALUE_SIZE == 112, "umh request value must stay 112 bytes");
-    CHECK(HNG_UMH_CHILD_VALUE_SIZE == 72, "umh child value must stay 72 bytes");
+    CHECK(HNG_UMH_REQ_VALUE_SIZE == 120, "umh request value must stay 120 bytes");
+    CHECK(HNG_UMH_CHILD_VALUE_SIZE == 80, "umh child value must stay 80 bytes");
     CHECK(HNG_UMH_ARGV_LEN == 24, "umh argv element must stay 24 bytes");
     CHECK(HNG_UMH_PATH_HASH_LEN == 128,
           "umh path hash limit must stay 128 bytes");
@@ -329,6 +336,7 @@ void check_event_corr_defaults()
 {
     const hng::EventCorr corr{};
     CHECK(corr.id == 0, "EventCorr id should default to 0");
+    CHECK(corr.parentId == 0, "EventCorr parentId should default to 0");
     CHECK(corr.kind == hng::CorrKind::NONE,
           "EventCorr kind should default to NONE");
     CHECK(corr.matchType == hng::CorrMatchType::NONE,

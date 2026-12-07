@@ -9,16 +9,16 @@ package hng;
 // 字段是内核探针给出的原始事实，不在用户态补造。
 // ============================================================
 
-// 套接字创建
+// 套接字创建；创建者身份与时刻在事件头，本线只挂内核创建路径，无 fd
 message net_socket_create_data
 {
-    uint64 creator_start_time = 1;  // 创建者组长启动时间（USER_HZ）
-    uint32 sk_uid             = 2;  // sk->sk_uid
-    int32 fd                  = 3;  // 套接字 fd；内核创建为 -1
-    uint32 family             = 4;  // 地址族
-    uint32 type               = 5;  // SOCK_* 类型
-    uint32 protocol           = 6;  // 协议号
-    uint32 flags              = 7;  // HNG_NET_F_* 来源标志
+    reserved 1, 3, 7;
+    reserved "creator_start_time", "fd", "flags";
+
+    uint32 sk_uid   = 2;  // sk->sk_uid
+    uint32 family   = 4;  // 地址族
+    uint32 type     = 5;  // SOCK_* 类型
+    uint32 protocol = 6;  // 协议号
 }
 
 // 内核发送与连接状态跃迁
@@ -39,7 +39,9 @@ message net_kernel_send_data
 // 控制面变更
 message net_ctrl_change_data
 {
-    uint64 payload_hash  = 1;   // 消息内容的混合值；无法读取时为 0
+    reserved 1;
+    reserved "payload_hash";
+
     uint32 source        = 2;   // HNG_NET_CTRL_SRC_*
     uint32 socket_family = 3;   // 套接字地址族
     uint32 socket_type   = 4;   // 套接字类型

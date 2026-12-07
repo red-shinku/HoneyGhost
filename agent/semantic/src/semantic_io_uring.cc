@@ -23,7 +23,6 @@ void ring_create_to_semantic(const struct io_uring_event& raw,
     d.set_flags(raw.ring_create_event.flags);
     d.set_sq_thread_idle(raw.ring_create_event.sq_thread_idle);
     d.set_sq_thread_pid(raw.ring_create_event.sq_thread_pid);
-    d.set_submitter_pid(raw.ring_create_event.submitter_pid);
 }
 
 /// @brief 注册载荷 → io_uring_register_data。
@@ -45,7 +44,6 @@ void submit_to_semantic(const struct io_uring_event& raw,
     auto& d = out.data.emplace<hng::io_uring_submit_semantic_data>();
     d.set_user_data(raw.submit_event.user_data);
     d.set_req_flags(raw.submit_event.req_flags);
-    d.set_req_token(raw.submit_event.req_token);
     d.set_opcode(raw.submit_event.opcode);
     d.set_ring_flags(raw.submit_event.ring_flags);
     d.set_submitter_pid(raw.submit_event.submitter_pid);
@@ -57,12 +55,9 @@ void async_start_to_semantic(const struct io_uring_event& raw,
                              hng::io_uring_semantic_data& out)
 {
     auto& d = out.data.emplace<hng::io_uring_async_start_semantic_data>();
-    d.set_req_token(raw.async_start_event.req_token);
-    d.set_issue_ts_ns(raw.async_start_event.issue_ts_ns);
     d.set_user_data(raw.async_start_event.user_data);
     d.set_opcode(raw.async_start_event.opcode);
     d.set_work_flags(raw.async_start_event.work_flags);
-    d.set_worker_tid(raw.async_start_event.worker_tid);
     d.set_rw(raw.async_start_event.rw);
 }
 
@@ -71,7 +66,6 @@ void complete_to_semantic(const struct io_uring_event& raw,
                           hng::io_uring_semantic_data& out)
 {
     auto& d = out.data.emplace<hng::io_uring_complete_semantic_data>();
-    d.set_req_token(raw.complete_event.req_token);
     d.set_latency_ns(raw.complete_event.latency_ns);
     d.set_result(raw.complete_event.result);
     d.set_cflags(raw.complete_event.cflags);
@@ -109,6 +103,7 @@ void Semantic_io_uring::transform_one(const struct io_uring_event& raw,
         hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN);
 
     out.head.corr.id            = raw.hdr.corr.id;
+    out.head.corr.parentId      = raw.hdr.corr.parent_id;
     out.head.corr.kind          = hng::ToCorrKind(raw.hdr.corr.kind);
     out.head.corr.matchType     = hng::ToCorrMatchType(raw.hdr.corr.match_type);
     out.head.corr.initiator.pid = raw.hdr.corr.initiator_pid;

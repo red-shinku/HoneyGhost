@@ -100,13 +100,13 @@ inline hng_test_map_spec hng_test_io_uring_watch_map_spec()
 
 inline hng_test_map_spec hng_test_io_uring_rings_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 88,
+    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 96,
                              1024};
 }
 
 inline hng_test_map_spec hng_test_io_uring_reqs_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 88,
+    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 96,
                              4096};
 }
 
@@ -141,23 +141,23 @@ inline hng_test_map_spec hng_test_wq_page_watch_map_spec()
 
 inline hng_test_map_spec hng_test_wq_pending_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 112, 8192};
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 120, 8192};
 }
 
 inline hng_test_map_spec hng_test_wq_timer_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 72, 4096};
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 80, 4096};
 }
 
 inline hng_test_map_spec hng_test_wq_running_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t), 104, 1024};
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t), 112, 1024};
 }
 
 inline hng_test_map_spec hng_test_corr_task_stack_map_spec()
 {
     return hng_test_map_spec{BPF_MAP_TYPE_TASK_STORAGE, sizeof(std::uint32_t),
-                             104, 0};
+                             136, 0};
 }
 
 inline hng_test_map_spec hng_test_net_events_map_spec()
@@ -196,19 +196,19 @@ inline hng_test_map_spec hng_test_umh_counters_map_spec()
 
 inline hng_test_map_spec hng_test_umh_req_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 112,
+    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 120,
                              256};
 }
 
 inline hng_test_map_spec hng_test_umh_child_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint32_t), 72,
+    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint32_t), 80,
                              256};
 }
 
 inline hng_test_map_spec hng_test_umh_soft_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 72,
+    return hng_test_map_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t), 80,
                              256};
 }
 

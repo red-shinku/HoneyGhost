@@ -177,13 +177,10 @@ net_event make_event(uint32_t subtype)
     std::memcpy(event.hdr.head.comm, "rpciod/3311", 12);
     switch (subtype) {
         case NET_SOCKET_CREATE:
-            event.socket_create_event.creator_start_time = 12345;
-            event.socket_create_event.sk_uid             = 0;
-            event.socket_create_event.fd                 = -1;
-            event.socket_create_event.family             = 2;
-            event.socket_create_event.type               = 1;
-            event.socket_create_event.protocol           = 6;
-            event.socket_create_event.flags              = HNG_NET_F_KERN_SOCK;
+            event.socket_create_event.sk_uid   = 0;
+            event.socket_create_event.family   = 2;
+            event.socket_create_event.type     = 1;
+            event.socket_create_event.protocol = 6;
             break;
         case NET_KERNEL_SEND:
             event.kernel_send_event.saddr[0]   = 0x0100007f;

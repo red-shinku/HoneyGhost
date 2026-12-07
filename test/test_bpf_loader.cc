@@ -609,7 +609,7 @@ void verify_io_uring_lifecycle()
         REQUIRE(maps.watch_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
         REQUIRE(maps.watch_map().spec().max_entries == 4096);
         REQUIRE(maps.rings_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
-        REQUIRE(maps.rings_map().spec().value_size == 88);
+        REQUIRE(maps.rings_map().spec().value_size == 96);
         REQUIRE(maps.reqs_map().spec().max_entries == 4096);
 
         REQUIRE(loader->attach());
@@ -776,12 +776,12 @@ void verify_umh_lifecycle()
         REQUIRE(maps.corr_config_map().spec().type == BPF_MAP_TYPE_ARRAY);
         REQUIRE(maps.counters_map().spec().max_entries == 16);
         REQUIRE(maps.requests_map().spec().type == BPF_MAP_TYPE_LRU_HASH);
-        REQUIRE(maps.requests_map().spec().value_size == 112);
+        REQUIRE(maps.requests_map().spec().value_size == 120);
         REQUIRE(maps.requests_map().spec().max_entries == 256);
         REQUIRE(maps.children_map().spec().key_size == sizeof(std::uint32_t));
-        REQUIRE(maps.children_map().spec().value_size == 72);
+        REQUIRE(maps.children_map().spec().value_size == 80);
         REQUIRE(maps.soft_match_map().spec().key_size == sizeof(std::uint64_t));
-        REQUIRE(maps.soft_match_map().spec().value_size == 72);
+        REQUIRE(maps.soft_match_map().spec().value_size == 80);
 
         REQUIRE(loader->attach());
         REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);

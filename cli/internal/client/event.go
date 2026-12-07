@@ -321,7 +321,6 @@ func convertIoUringPayload(in *clisv.IoUringEventData) (model.Payload, error) {
 			"flags":          value.GetFlags(),
 			"sq_thread_idle": value.GetSqThreadIdle(),
 			"sq_thread_pid":  value.GetSqThreadPid(),
-			"submitter_pid":  value.GetSubmitterPid(),
 		}), nil
 
 	case *clisv.IoUringEventData_RegisterData:
@@ -339,7 +338,6 @@ func convertIoUringPayload(in *clisv.IoUringEventData) (model.Payload, error) {
 		return payload(model.SubtypeSubmit, map[string]any{
 			"user_data":     value.GetUserData(),
 			"req_flags":     value.GetReqFlags(),
-			"req_token":     value.GetReqToken(),
 			"opcode":        value.GetOpcode(),
 			"ring_flags":    value.GetRingFlags(),
 			"submitter_pid": value.GetSubmitterPid(),
@@ -349,19 +347,15 @@ func convertIoUringPayload(in *clisv.IoUringEventData) (model.Payload, error) {
 	case *clisv.IoUringEventData_AsyncStartData:
 		value := data.AsyncStartData
 		return payload(model.SubtypeAsyncStart, map[string]any{
-			"req_token":   value.GetReqToken(),
-			"issue_ts_ns": value.GetIssueTsNs(),
-			"user_data":   value.GetUserData(),
-			"opcode":      value.GetOpcode(),
-			"work_flags":  value.GetWorkFlags(),
-			"worker_tid":  value.GetWorkerTid(),
-			"rw":          value.GetRw(),
+			"user_data":  value.GetUserData(),
+			"opcode":     value.GetOpcode(),
+			"work_flags": value.GetWorkFlags(),
+			"rw":         value.GetRw(),
 		}), nil
 
 	case *clisv.IoUringEventData_CompleteData:
 		value := data.CompleteData
 		return payload(model.SubtypeComplete, map[string]any{
-			"req_token":  value.GetReqToken(),
 			"latency_ns": value.GetLatencyNs(),
 			"result":     value.GetResult(),
 			"cflags":     value.GetCflags(),
@@ -383,9 +377,7 @@ func convertKthreadPayload(in *clisv.KthreadEventData) (model.Payload, error) {
 			"task_flags":        value.GetTaskFlags(),
 			"creator_tid":       value.GetCreatorTid(),
 			"creator_task_kind": value.GetCreatorTaskKind(),
-			"real_parent_pid":   value.GetRealParentPid(),
 			"creator_source":    value.GetCreatorSource(),
-			"umh_hint":          value.GetUmhHint(),
 			"creator_comm":      value.GetCreatorComm(),
 		}), nil
 
@@ -401,9 +393,7 @@ func convertKthreadPayload(in *clisv.KthreadEventData) (model.Payload, error) {
 	case *clisv.KthreadEventData_RenameData:
 		value := data.RenameData
 		return payload(model.SubtypeRename, map[string]any{
-			"old_comm":          value.GetOldComm(),
-			"renamer_tid":       value.GetRenamerTid(),
-			"renamer_task_kind": value.GetRenamerTaskKind(),
+			"old_comm": value.GetOldComm(),
 		}), nil
 
 	default:
@@ -418,7 +408,6 @@ func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error
 		value := data.EnqueueData
 		return payload(model.SubtypeEnqueue, map[string]any{
 			"wq_name": value.GetWqName(),
-			"func_id": value.GetFuncId(),
 			"func":    value.GetFunc(),
 			"req_cpu": value.GetReqCpu(),
 			"cpu":     value.GetCpu(),
@@ -429,7 +418,6 @@ func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error
 		value := data.ExecStartData
 		return payload(model.SubtypeExecStart, map[string]any{
 			"wq_name": value.GetWqName(),
-			"func_id": value.GetFuncId(),
 			"func":    value.GetFunc(),
 			"req_cpu": value.GetReqCpu(),
 			"cpu":     value.GetCpu(),
@@ -439,7 +427,6 @@ func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error
 	case *clisv.WorkqueueEventData_ExecEndData:
 		value := data.ExecEndData
 		return payload(model.SubtypeExecEnd, map[string]any{
-			"func_id":     value.GetFuncId(),
 			"func":        value.GetFunc(),
 			"duration_ns": value.GetDurationNs(),
 			"flags":       value.GetFlags(),
@@ -456,13 +443,10 @@ func convertNetPayload(in *clisv.NetEventData) (model.Payload, error) {
 	case *clisv.NetEventData_SocketCreateData:
 		value := data.SocketCreateData
 		return payload(model.SubtypeSockCreate, map[string]any{
-			"creator_start_time": value.GetCreatorStartTime(),
-			"sk_uid":             value.GetSkUid(),
-			"fd":                 value.GetFd(),
-			"family":             value.GetFamily(),
-			"type":               value.GetType(),
-			"protocol":           value.GetProtocol(),
-			"flags":              value.GetFlags(),
+			"sk_uid":   value.GetSkUid(),
+			"family":   value.GetFamily(),
+			"type":     value.GetType(),
+			"protocol": value.GetProtocol(),
 		}), nil
 
 	case *clisv.NetEventData_KernelSendData:
@@ -491,7 +475,6 @@ func convertNetPayload(in *clisv.NetEventData) (model.Payload, error) {
 	case *clisv.NetEventData_CtrlChangeData:
 		value := data.CtrlChangeData
 		return payload(model.SubtypeControl, map[string]any{
-			"payload_hash":  value.GetPayloadHash(),
 			"source":        value.GetSource(),
 			"socket_family": value.GetSocketFamily(),
 			"socket_type":   value.GetSocketType(),
@@ -530,7 +513,6 @@ func convertUmhPayload(in *clisv.UmhEventData) (model.Payload, error) {
 		return payload(model.SubtypeRequest, map[string]any{
 			"wait_mode": value.GetWaitMode(),
 			"flags":     value.GetFlags(),
-			"path_hash": value.GetPathHash(),
 			"argv0":     value.GetArgv0(),
 			"argv1":     value.GetArgv1(),
 		}), nil
@@ -538,9 +520,7 @@ func convertUmhPayload(in *clisv.UmhEventData) (model.Payload, error) {
 	case *clisv.UmhEventData_ExecData:
 		value := data.ExecData
 		return payload(model.SubtypeLand, map[string]any{
-			"exec_pid":   value.GetExecPid(),
 			"old_pid":    value.GetOldPid(),
-			"path_hash":  value.GetPathHash(),
 			"latency_ns": value.GetLatencyNs(),
 		}), nil
 
@@ -554,15 +534,20 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 		return model.Head{}
 	}
 	var corr *model.Corr
-	if in.GetCorrId() != 0 ||
+	if in.GetCorrId() != 0 || in.GetCorrParentId() != 0 ||
 		in.GetCorrMatchType() != clisv.CorrMatchType_CORR_MATCH_NONE {
 		id := ""
 		if in.GetCorrId() != 0 {
 			id = fmt.Sprintf("0x%x", in.GetCorrId())
 		}
+		parentID := ""
+		if in.GetCorrParentId() != 0 {
+			parentID = fmt.Sprintf("0x%x", in.GetCorrParentId())
+		}
 		corr = &model.Corr{
 			Kind:               corrKindFromProto(in.GetCorrKind()),
 			ID:                 id,
+			ParentID:           parentID,
 			MatchType:          corrMatchFromProto(in.GetCorrMatchType()),
 			InitiatorPID:       in.GetCorrInitiatorPid(),
 			InitiatorStartTime: in.GetCorrInitiatorStartTime(),

@@ -96,9 +96,7 @@ struct hng_net_sock_value {
     __u32 sk_uid;            ///< 创建时的 sk_uid
     __u32 family;            ///< 地址族
     __u32 protocol;          ///< sk_protocol
-    __u32 flags;             ///< @see enum hng_net_flags
     __u32 generation;        ///< 同一键复用代次
-    __u32 pad;               ///< 显式填充，恒 0
 };
 
 HNG_STATIC_ASSERT(sizeof(struct hng_net_sock_value) == HNG_NET_SOCK_VALUE_SIZE,
@@ -164,6 +162,7 @@ static __always_inline void hng_net_corr_from_sock(
         return;
     }
     corr->id                   = entry->corr.id;
+    corr->parent_id            = entry->corr.parent_id;
     corr->initiator_pid        = entry->corr.initiator_pid;
     corr->initiator_start_time = entry->corr.initiator_start_time;
     corr->match_type           = match_type;

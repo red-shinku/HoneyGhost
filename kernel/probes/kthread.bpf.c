@@ -91,18 +91,14 @@ int trace_kthread_birth(struct pt_regs *ctx)
     }
 
     hng_kthread_init_head(&event->hdr, child, KTHREAD_BIRTH);
+    init_event_head_parent(&event->hdr.head, parent);
     __u64 corr_id = hng_corr_alloc(CORR_KIND_KTASK);
     hng_kthread_init_birth_corr(&event->hdr, creator_pid, creator_start, corr_id);
 
     event->birth_event.task_flags        = BPF_CORE_READ(child, flags);
     event->birth_event.creator_tid       = creator_tid;
     event->birth_event.creator_task_kind = creator_kind;
-    event->birth_event.real_parent_pid   = 0;
-    if (parent) {
-        event->birth_event.real_parent_pid = BPF_CORE_READ(parent, tgid);
-    }
-    event->birth_event.creator_source = creator_source;
-    event->birth_event.umh_hint       = 0;
+    event->birth_event.creator_source    = creator_source;
     __builtin_memcpy(event->birth_event.creator_comm, creator_comm,
                      sizeof(event->birth_event.creator_comm));
 
@@ -231,8 +227,6 @@ int trace_kthread_rename(void *ctx)
     hng_kthread_init_head(&event->hdr, task, KTHREAD_RENAME);
     hng_read_trace_string(event->rename_event.old_comm,
                           sizeof(event->rename_event.old_comm), ctx, 12);
-    event->rename_event.renamer_tid       = BPF_CORE_READ(task, pid);
-    event->rename_event.renamer_task_kind = TASK_KTHREAD;
 
     hng_kthread_submit(event);
     return 0;

@@ -392,7 +392,6 @@ int trace_umh_exec(struct trace_event_raw_sched_process_exec *ctx)
     hng_umh_init_head(&event->hdr, task, UMH_EXEC);
     hng_umh_corr_from_entry(&event->hdr.corr, &use->corr,
                             use->corr.id == 0 ? CORR_MATCH_ORPHAN : match_type);
-    event->exec_event.exec_pid  = pid;
     event->exec_event.old_pid   = old_pid;
     event->exec_event.path_hash = path_hash;
     if (have && now > matched.request_ts) {

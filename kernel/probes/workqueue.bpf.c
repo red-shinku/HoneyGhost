@@ -51,28 +51,28 @@ static __always_inline __u64 hng_wq_function(const struct work_struct *work)
 }
 
 /**
- * @brief 用当前任务或栈帧初始化一个 QUEUED 表项。
+ * @brief 用已分配的令牌与父帧初始化一个 QUEUED 表项。
  * @param[out] entry 待填写表项。
- * @param[in] id 已确定令牌；0 表示分配失败。
+ * @param[in] id 已分配的令牌；分配失败时传父帧令牌。
  * @param[in] now 当前 ktime。
- * @param[in] frame 非空时从该栈帧继承发起者；否则取 current。
+ * @param[in] frame 非空的父帧时继承发起者身份并记录父令牌；否则取 current。
  * @param[in] match_type 关联依据。
+ * @note 父令牌只在 entry 令牌与帧令牌不同时写入，故分配失败退回帧令牌时
+ *       不会产生 parent_id == id 的自指边。
  */
 static __always_inline void hng_wq_init_queued_entry(
     struct corr_entry *entry, __u64 id, __u64 now, const struct event_corr *frame,
     __u8 match_type)
 {
-    if (frame && frame->id != 0) {
-        __builtin_memset(entry, 0, sizeof(*entry));
-        entry->id                   = frame->id;
-        entry->initiator_pid        = frame->initiator_pid;
-        entry->initiator_start_time = frame->initiator_start_time;
-        entry->submit_ts            = now;
-        entry->state                = CORR_S_QUEUED;
-        entry->match_type           = match_type;
+    hng_corr_entry_init(entry, id, now, CORR_S_QUEUED, match_type);
+    if (!frame || frame->id == 0) {
         return;
     }
-    hng_corr_entry_init(entry, id, now, CORR_S_QUEUED, match_type);
+    entry->initiator_pid        = frame->initiator_pid;
+    entry->initiator_start_time = frame->initiator_start_time;
+    if (entry->id != frame->id) {
+        entry->parent_id = frame->id;
+    }
 }
 
 /**
@@ -136,7 +136,8 @@ static __always_inline void hng_wq_emit_enqueue(
     }
     hng_wq_init_head(&event->hdr, task, WORKQUEUE_ENQUEUE);
     hng_wq_corr_from_entry(&event->hdr.corr, entry,
-                           entry->id == 0 ? CORR_MATCH_ORPHAN : CORR_MATCH_PTR);
+                           entry->id == 0 ? CORR_MATCH_ORPHAN
+                                          : entry->match_type);
 
     __builtin_memcpy(event->enqueue_event.wq_name, wq_name,
                      sizeof(event->enqueue_event.wq_name));
@@ -200,7 +201,13 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
         struct event_corr frame;
         if (hng_corr_stack_peek(current, &frame) && frame.id != 0) {
             flags |= HNG_WQ_F_CHAIN_TASK;
-            hng_wq_init_queued_entry(&entry, 0, now, &frame, CORR_MATCH_TASK);
+            __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
+            if (id == 0) {
+                // 分配失败退回父令牌，不建自指边
+                hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
+                id = frame.id;
+            }
+            hng_wq_init_queued_entry(&entry, id, now, &frame, CORR_MATCH_TASK);
         }
         else {
             if (!hng_wq_admit(wq_name, function, &flags)) {
@@ -260,7 +267,13 @@ static __always_inline int hng_wq_arm_delayed(struct workqueue_struct *wq,
     __u64 id = 0;
     if (hng_corr_stack_peek(current, &frame) && frame.id != 0) {
         flags |= HNG_WQ_F_CHAIN_TASK;
-        hng_wq_init_queued_entry(&entry, 0, bpf_ktime_get_ns(), &frame,
+        __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
+        if (id == 0) {
+            // 分配失败退回父令牌，不建自指边
+            hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
+            id = frame.id;
+        }
+        hng_wq_init_queued_entry(&entry, id, bpf_ktime_get_ns(), &frame,
                                  CORR_MATCH_TASK);
     }
     else {

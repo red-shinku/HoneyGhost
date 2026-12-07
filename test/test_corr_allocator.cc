@@ -22,9 +22,9 @@ int checks = 0;
 void verify_layout()
 {
     REQUIRE(sizeof(struct hng_corr_config) == 8);
-    REQUIRE(sizeof(struct corr_entry) == 48);
-    REQUIRE(sizeof(struct event_corr) == 24);
-    REQUIRE(sizeof(struct hng_corr_task_stack) == 104);
+    REQUIRE(sizeof(struct corr_entry) == 56);
+    REQUIRE(sizeof(struct event_corr) == 32);
+    REQUIRE(sizeof(struct hng_corr_task_stack) == 136);
     REQUIRE(HNG_CORR_STACK_DEPTH == 4);
     REQUIRE(HNG_CORR_EPOCH_SHIFT == 56);
     REQUIRE(HNG_CORR_CPU_SHIFT == 48);

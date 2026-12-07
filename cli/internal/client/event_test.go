@@ -36,6 +36,7 @@ func testHead() *clisv.Eventhead {
 		Tid:           2200,
 		TaskKind:      clisv.TaskKind_TASK_KIND_KTHREAD,
 		CorrId:        0x2a,
+		CorrParentId:  0x2b,
 		CorrKind:      clisv.CorrKind_CORR_KIND_WORK_ITEM,
 		CorrMatchType: clisv.CorrMatchType_CORR_MATCH_PTR,
 	}
@@ -134,6 +135,7 @@ func TestConvertEventHead(t *testing.T) {
 		Corr: &model.Corr{
 			Kind:               model.CorrKindWorkItem,
 			ID:                 "0x2a",
+			ParentID:           "0x2b",
 			MatchType:          model.CorrMatchPtr,
 			InitiatorPID:       4321,
 			InitiatorStartTime: 987654321,
@@ -261,6 +263,9 @@ func TestConvertEventHeadCorr(t *testing.T) {
 	if got.Corr.Kind != model.CorrKindWorkItem {
 		t.Errorf("Corr.Kind = %q, want work_item", got.Corr.Kind)
 	}
+	if got.Corr.ParentID != "0x2b" {
+		t.Errorf("Corr.ParentID = %q, want 0x2b", got.Corr.ParentID)
+	}
 	if got.Corr.MatchType != model.CorrMatchPtr {
 		t.Errorf("Corr.MatchType = %q, want ptr", got.Corr.MatchType)
 	}
@@ -272,6 +277,7 @@ func TestConvertEventHeadCorr(t *testing.T) {
 
 	noCorr := testHead()
 	noCorr.CorrId = 0
+	noCorr.CorrParentId = 0
 	noCorr.CorrKind = clisv.CorrKind_CORR_KIND_NONE
 	noCorr.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_NONE
 	if got := convertEventHead(noCorr); got.Corr != nil {
@@ -280,6 +286,7 @@ func TestConvertEventHeadCorr(t *testing.T) {
 
 	orphan := testHead()
 	orphan.CorrId = 0
+	orphan.CorrParentId = 0
 	orphan.CorrKind = clisv.CorrKind_CORR_KIND_NONE
 	orphan.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_ORPHAN
 	if got := convertEventHead(orphan); got.Corr == nil {
@@ -321,7 +328,6 @@ func TestConvertIoUringPayloads(t *testing.T) {
 				RingCreateData: &hng.IoUringRingCreateData{
 					RingFd: 8, SqEntries: 64, CqEntries: 128,
 					Flags: 2, SqThreadIdle: 1000, SqThreadPid: 3311,
-					SubmitterPid: 1234,
 				},
 			}},
 			kind: model.SubtypeRingCreate,
@@ -329,7 +335,7 @@ func TestConvertIoUringPayloads(t *testing.T) {
 				"ring_fd": int32(8), "sq_entries": uint32(64),
 				"cq_entries": uint32(128), "flags": uint32(2),
 				"sq_thread_idle": uint32(1000),
-				"sq_thread_pid":  uint32(3311), "submitter_pid": uint32(1234),
+				"sq_thread_pid":  uint32(3311),
 			},
 		},
 		{
@@ -350,14 +356,14 @@ func TestConvertIoUringPayloads(t *testing.T) {
 			name: "submit",
 			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_SubmitData{
 				SubmitData: &hng.IoUringSubmitData{
-					UserData: 0xdeadbeef, ReqFlags: 0x10, ReqToken: 0x5678,
+					UserData: 0xdeadbeef, ReqFlags: 0x10,
 					Opcode: 22, RingFlags: 2, SubmitterPid: 1234, SqThread: 1,
 				},
 			}},
 			kind: model.SubtypeSubmit,
 			fields: map[string]any{
 				"user_data": uint64(0xdeadbeef), "req_flags": uint64(0x10),
-				"req_token": uint64(0x5678), "opcode": uint32(22),
+				"opcode":     uint32(22),
 				"ring_flags": uint32(2), "submitter_pid": uint32(1234),
 				"sq_thread": uint32(1),
 			},
@@ -366,30 +372,27 @@ func TestConvertIoUringPayloads(t *testing.T) {
 			name: "async_start",
 			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_AsyncStartData{
 				AsyncStartData: &hng.IoUringAsyncStartData{
-					ReqToken: 0x5678, IssueTsNs: 999, UserData: 0x55,
-					Opcode: 1, WorkFlags: 4, WorkerTid: 3312, Rw: 1,
+					UserData: 0x55, Opcode: 1, WorkFlags: 4, Rw: 1,
 				},
 			}},
 			kind: model.SubtypeAsyncStart,
 			fields: map[string]any{
-				"req_token": uint64(0x5678), "issue_ts_ns": uint64(999),
 				"user_data": uint64(0x55), "opcode": uint32(1),
-				"work_flags": uint32(4), "worker_tid": uint32(3312),
-				"rw": uint32(1),
+				"work_flags": uint32(4), "rw": uint32(1),
 			},
 		},
 		{
 			name: "complete",
 			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_CompleteData{
 				CompleteData: &hng.IoUringCompleteData{
-					ReqToken: 0x5678, LatencyNs: 4321, Result: -5,
+					LatencyNs: 4321, Result: -5,
 					Cflags: 2, Opcode: 23,
 				},
 			}},
 			kind: model.SubtypeComplete,
 			fields: map[string]any{
-				"req_token": uint64(0x5678), "latency_ns": uint64(4321),
-				"result": int32(-5), "cflags": uint32(2),
+				"latency_ns": uint64(4321),
+				"result":     int32(-5), "cflags": uint32(2),
 				"opcode": uint32(23),
 			},
 		},
@@ -425,15 +428,13 @@ func TestConvertNetPayloads(t *testing.T) {
 			name: "socket_create",
 			data: &clisv.NetEventData{NetData: &clisv.NetEventData_SocketCreateData{
 				SocketCreateData: &hng.NetSocketCreateData{
-					CreatorStartTime: 12345, SkUid: 0, Fd: -1,
-					Family: 2, Type: 1, Protocol: 6, Flags: 3,
+					SkUid: 0, Family: 2, Type: 1, Protocol: 6,
 				},
 			}},
 			kind: model.SubtypeSockCreate,
 			fields: map[string]any{
-				"creator_start_time": uint64(12345), "sk_uid": uint32(0),
-				"fd": int32(-1), "family": uint32(2), "type": uint32(1),
-				"protocol": uint32(6), "flags": uint32(3),
+				"sk_uid": uint32(0), "family": uint32(2), "type": uint32(1),
+				"protocol": uint32(6),
 			},
 		},
 		{
@@ -458,7 +459,7 @@ func TestConvertNetPayloads(t *testing.T) {
 			name: "ctrl_change",
 			data: &clisv.NetEventData{NetData: &clisv.NetEventData_CtrlChangeData{
 				CtrlChangeData: &hng.NetCtrlChangeData{
-					PayloadHash: 0xdeadbeef, Source: 1, SocketFamily: 16,
+					Source: 1, SocketFamily: 16,
 					SocketType: 3, Protocol: 12, NlmsgType: 0x0a06,
 					NlmsgFlags: 1, NlmsgLen: 64, NlmsgSeq: 7, NlmsgPid: 0,
 					NlmsgCount: 3, NfgenFamily: 2, NfgenVersion: 0,
@@ -469,7 +470,7 @@ func TestConvertNetPayloads(t *testing.T) {
 			}},
 			kind: model.SubtypeControl,
 			fields: map[string]any{
-				"payload_hash": uint64(0xdeadbeef), "source": uint32(1),
+				"source":        uint32(1),
 				"socket_family": uint32(16), "socket_type": uint32(3),
 				"protocol": uint32(12), "nlmsg_type": uint32(0x0a06),
 				"nlmsg_flags": uint32(1), "nlmsg_len": uint32(64),
@@ -516,7 +517,7 @@ func TestConvertUmhPayloads(t *testing.T) {
 			name: "request",
 			data: &clisv.UmhEventData{UmhData: &clisv.UmhEventData_RequestData{
 				RequestData: &hng.UmhRequestData{
-					WaitMode: 2, Flags: 10, PathHash: 0xa1b2c3d4e5f6,
+					WaitMode: 2, Flags: 10,
 					Argv0: "modprobe", Argv1: "nf_conntrack",
 				},
 			}},
@@ -524,23 +525,20 @@ func TestConvertUmhPayloads(t *testing.T) {
 			kind:   model.SubtypeRequest,
 			fields: map[string]any{
 				"wait_mode": uint32(2), "flags": uint32(10),
-				"path_hash": uint64(0xa1b2c3d4e5f6), "argv0": "modprobe",
-				"argv1": "nf_conntrack",
+				"argv0": "modprobe", "argv1": "nf_conntrack",
 			},
 		},
 		{
 			name: "exec",
 			data: &clisv.UmhEventData{UmhData: &clisv.UmhEventData_ExecData{
 				ExecData: &hng.UmhExecData{
-					ExecPid: 4411, OldPid: 4400, PathHash: 0xa1b2c3d4e5f6,
-					LatencyNs: 3456789,
+					OldPid: 4400, LatencyNs: 3456789,
 				},
 			}},
 			subyet: clisv.Subtype_SUBTYPE_LAND,
 			kind:   model.SubtypeLand,
 			fields: map[string]any{
-				"exec_pid": uint32(4411), "old_pid": uint32(4400),
-				"path_hash":  uint64(0xa1b2c3d4e5f6),
+				"old_pid":    uint32(4400),
 				"latency_ns": uint64(3456789),
 			},
 		},
@@ -958,9 +956,7 @@ func TestConvertKthreadPayloads(t *testing.T) {
 					TaskFlags:       0x400,
 					CreatorTid:      4242,
 					CreatorTaskKind: 0,
-					RealParentPid:   1,
 					CreatorSource:   1,
-					UmhHint:         1,
 					CreatorComm:     "systemd",
 				},
 			}},
@@ -969,9 +965,7 @@ func TestConvertKthreadPayloads(t *testing.T) {
 				"task_flags":        uint64(0x400),
 				"creator_tid":       uint32(4242),
 				"creator_task_kind": uint32(0),
-				"real_parent_pid":   uint32(1),
 				"creator_source":    uint32(1),
-				"umh_hint":          uint32(1),
 				"creator_comm":      "systemd",
 			},
 		},
@@ -997,16 +991,12 @@ func TestConvertKthreadPayloads(t *testing.T) {
 			name: "rename",
 			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_RenameData{
 				RenameData: &hng.KthreadRenameData{
-					OldComm:         "kworker/0:0",
-					RenamerTid:      2211,
-					RenamerTaskKind: 1,
+					OldComm: "kworker/0:0",
 				},
 			}},
 			kind: model.SubtypeRename,
 			fields: map[string]any{
-				"old_comm":          "kworker/0:0",
-				"renamer_tid":       uint32(2211),
-				"renamer_task_kind": uint32(1),
+				"old_comm": "kworker/0:0",
 			},
 		},
 	}
@@ -1117,37 +1107,37 @@ func TestConvertWorkqueuePayloads(t *testing.T) {
 		name     string
 		data     *clisv.WorkqueueEventData
 		subtype  model.Subtype
-		wantFunc uint64
+		wantFunc string
 	}{
 		{
 			name: "enqueue",
 			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_EnqueueData{
 				EnqueueData: &hng.WorkqueueEnqueueData{
-					WqName: "kblockd", FuncId: 0x1234, ReqCpu: 1, Cpu: 2, Flags: 3,
+					WqName: "kblockd", Func: "schedule_work", ReqCpu: 1, Cpu: 2, Flags: 3,
 				},
 			}},
 			subtype:  model.SubtypeEnqueue,
-			wantFunc: 0x1234,
+			wantFunc: "schedule_work",
 		},
 		{
 			name: "exec_start",
 			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecStartData{
 				ExecStartData: &hng.WorkqueueExecStartData{
-					WqName: "xfs-buf", FuncId: 0x2345, ReqCpu: 3, Cpu: 4, Flags: 5,
+					WqName: "xfs-buf", Func: "xfs_buf_ioend", ReqCpu: 3, Cpu: 4, Flags: 5,
 				},
 			}},
 			subtype:  model.SubtypeExecStart,
-			wantFunc: 0x2345,
+			wantFunc: "xfs_buf_ioend",
 		},
 		{
 			name: "exec_end",
 			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecEndData{
 				ExecEndData: &hng.WorkqueueExecEndData{
-					FuncId: 0x3456, DurationNs: 77, Flags: 6,
+					Func: "xfs_buf_ioend", DurationNs: 77, Flags: 6,
 				},
 			}},
 			subtype:  model.SubtypeExecEnd,
-			wantFunc: 0x3456,
+			wantFunc: "xfs_buf_ioend",
 		},
 	}
 	for _, tt := range tests {
@@ -1162,8 +1152,8 @@ func TestConvertWorkqueuePayloads(t *testing.T) {
 			if event.Payload.Kind != tt.subtype {
 				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.subtype)
 			}
-			if got := event.Payload.Fields["func_id"]; got != tt.wantFunc {
-				t.Errorf("func_id = %v, want %#x", got, tt.wantFunc)
+			if got := event.Payload.Fields["func"]; got != tt.wantFunc {
+				t.Errorf("func = %v, want %q", got, tt.wantFunc)
 			}
 		})
 	}

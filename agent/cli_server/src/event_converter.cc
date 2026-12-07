@@ -522,6 +522,7 @@ void ToProto(hng::RuntimeEvent& event, hng::clisv::eventrecord& out)
     head->set_tid(info.tid);
     head->set_task_kind(ToProtoTaskKind(info.taskKind));
     head->set_corr_id(info.corr.id);
+    head->set_corr_parent_id(info.corr.parentId);
     head->set_corr_kind(ToProtoCorrKind(info.corr.kind));
     head->set_corr_match_type(ToProtoCorrMatchType(info.corr.matchType));
     head->set_corr_initiator_pid(info.corr.initiator.pid);

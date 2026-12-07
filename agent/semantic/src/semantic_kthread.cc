@@ -39,9 +39,7 @@ void birth_to_semantic(const struct kthread_event& raw,
     d.set_task_flags(raw.birth_event.task_flags);
     d.set_creator_tid(raw.birth_event.creator_tid);
     d.set_creator_task_kind(task_kind_to_wire(raw.birth_event.creator_task_kind));
-    d.set_real_parent_pid(raw.birth_event.real_parent_pid);
     d.set_creator_source(raw.birth_event.creator_source);
-    d.set_umh_hint(raw.birth_event.umh_hint);
     d.set_creator_comm(hng::sanitize_utf8(raw.birth_event.creator_comm,
                                           sizeof(raw.birth_event.creator_comm)));
 }
@@ -62,8 +60,7 @@ void exit_to_semantic(const struct kthread_event& raw,
 
 /**
  * @brief 内核线程改名事件 → kthread_rename_data。
- * @details 新 comm 在事件头，旧 comm 收敛为合法 UTF-8 后搬运；改名执行者
- * 的 tid 与类别原样透传。
+ * @details 新 comm 在事件头，旧 comm 收敛为合法 UTF-8 后搬运。
  */
 void rename_to_semantic(const struct kthread_event& raw,
                         hng::kthread_semantic_data& out)
@@ -71,9 +68,6 @@ void rename_to_semantic(const struct kthread_event& raw,
     auto& d = out.data.emplace<hng::kthread_rename_semantic_data>();
     d.set_old_comm(hng::sanitize_utf8(raw.rename_event.old_comm,
                                       sizeof(raw.rename_event.old_comm)));
-    d.set_renamer_tid(raw.rename_event.renamer_tid);
-    d.set_renamer_task_kind(
-        task_kind_to_wire(raw.rename_event.renamer_task_kind));
 }
 
 }  // namespace
@@ -112,6 +106,7 @@ void Semantic_kthread::transform_one(const struct kthread_event& raw,
         hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN);
 
     out.head.corr.id            = raw.hdr.corr.id;
+    out.head.corr.parentId      = raw.hdr.corr.parent_id;
     out.head.corr.kind          = hng::ToCorrKind(raw.hdr.corr.kind);
     out.head.corr.matchType     = hng::ToCorrMatchType(raw.hdr.corr.match_type);
     out.head.corr.initiator.pid = raw.hdr.corr.initiator_pid;

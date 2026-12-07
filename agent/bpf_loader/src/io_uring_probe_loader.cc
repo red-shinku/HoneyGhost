@@ -83,9 +83,9 @@ struct IoUringProbeLoader::Impl {
         const BpfMapSpec watch_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t),
                                     16, 4096};
         const BpfMapSpec rings_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t),
-                                    88, 1024};
+                                    96, 1024};
         const BpfMapSpec reqs_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t),
-                                   88, 4096};
+                                   96, 4096};
         const BpfMapSpec task_stack_spec{BPF_MAP_TYPE_TASK_STORAGE,
                                          sizeof(std::uint32_t),
                                          sizeof(struct hng_corr_task_stack), 0};

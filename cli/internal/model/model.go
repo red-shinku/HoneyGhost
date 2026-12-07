@@ -263,9 +263,12 @@ const (
 )
 
 // Corr 是事件头的关联令牌与发起者快照；无关联时整个字段为 nil。
+//
+// ParentID 是直接父项的令牌，不是进程 ppid；无父项时为空串。
 type Corr struct {
 	Kind               CorrKind  `json:"kind"`
 	ID                 string    `json:"id"`
+	ParentID           string    `json:"parent_id"`
 	MatchType          CorrMatch `json:"match_type"`
 	InitiatorPID       uint32    `json:"initiator_pid"`
 	InitiatorStartTime uint64    `json:"initiator_start_time"`

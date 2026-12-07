@@ -4,14 +4,14 @@
  * @details SUBTYPE 全局唯一，本 TYPE 独占 32 槽（128..159），区间由
  *          HNG_STATIC_ASSERT 守住。取值同时出现在 proto 的 Subtype 字段。
  *
- *          最终记录布局（偏移 112 起）：
- *          - SOCKET_CREATE：creator_start_time/sk_uid/fd/family/type/protocol/
- *            flags，共 32 B；sock_create_kern 不分配 fd，fd 恒为 -1；
+ *          最终记录布局（偏移 120 起）：
+ *          - SOCKET_CREATE：sk_uid/family/type/protocol，共 16 B；创建者身份
+ *            与时刻在事件头；
  *          - KERNEL_SEND：saddr[4]/daddr[4]/count/sport/dport/protocol/state/
  *            sk_uid/family/addr_known/pad，共 64 B；sendmsg 与
  *            inet_sock_set_state 共用本载荷，状态跃迁的 count 为 0；
- *          - CTRL_CHANGE：payload_hash 与 24 个 u32 事实字段，共 104 B；
- *            netlink 与 setsockopt 两条控制面路径共用，corr 恒为空。
+ *          - CTRL_CHANGE：24 个 u32 事实字段，共 96 B；netlink 与 setsockopt
+ *            两条控制面路径共用，corr 恒为空。
  *
  *          netlink 路径依赖当前任务的 fd 表走查与用户 nlmsghdr 读取；任一
  *          环节失败时不产出事件，不以指针或猜测字段填充。
@@ -45,12 +45,14 @@ struct net_event_head {
     __u32 pad;               ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct net_event_head) == 112,
-                  "net_event_head must stay 112 bytes");
+HNG_STATIC_ASSERT(sizeof(struct net_event_head) == 120,
+                  "net_event_head must stay 120 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event_head, corr) == 80,
                   "net_event_head.corr must stay at offset 80");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event_head, subtype) == 104,
-                  "net_event_head.subtype must stay at offset 104");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event_head, subtype) == 112,
+                  "net_event_head.subtype must stay at offset 112");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event_head, pad) == 116,
+                  "net_event_head.pad must stay at offset 116");
 HNG_STATIC_ASSERT(NET_SOCKET_CREATE >= 128 && NET_CTRL_CHANGE <= 159,
                   "net subtypes must stay in 128..159");
 
@@ -60,33 +62,19 @@ HNG_STATIC_ASSERT(NET_SOCKET_CREATE >= 128 && NET_CTRL_CHANGE <= 159,
 #define HNG_NET_CREATE_VALUE_SIZE 32
 
 /**
- * @brief 网络事件的来源标志。
- * @note 位值与 proto 载荷的 flags 字段一致，只增不改。
- */
-enum hng_net_flags {
-    HNG_NET_F_KERN_SOCK  = 1,  ///< sk_kern_sock 为 1，内核创建的套接字
-    HNG_NET_F_SKC_COOKIE = 2,  ///< corr.id 直接使用 skc_cookie
-    HNG_NET_F_OWNER_PID  = 4,  ///< 命中了 file->f_owner 的 SIGIO 属主
-};
-
-/**
  * @brief 套接字创建事件载荷。
- * @details family/type/protocol 来自 sock_create_kern 的入参；sk_uid 与
- *          creator_start_time 来自返回时的套接字与创建线程。fd 只对用户态
- *          创建有意义，内核创建恒为 -1。
+ * @details family/type/protocol 来自 sock_create_kern 的入参；sk_uid 来自
+ *          返回时的套接字。本线只挂 sock_create_kern，套接字没有 fd。
  */
 struct net_socket_create_event {
-    __u64 creator_start_time;  ///< 创建者组长启动时间（USER_HZ）
-    __u32 sk_uid;              ///< sk->sk_uid
-    __s32 fd;                  ///< 套接字 fd；内核创建为 -1
-    __u32 family;              ///< 地址族
-    __u32 type;                ///< SOCK_* 类型
-    __u32 protocol;            ///< 协议号
-    __u32 flags;               ///< @see enum hng_net_flags
+    __u32 sk_uid;    ///< sk->sk_uid
+    __u32 family;    ///< 地址族
+    __u32 type;      ///< SOCK_* 类型
+    __u32 protocol;  ///< 协议号
 };
 
-HNG_STATIC_ASSERT(sizeof(struct net_socket_create_event) == 32,
-                  "net_socket_create_event must stay 32 bytes");
+HNG_STATIC_ASSERT(sizeof(struct net_socket_create_event) == 16,
+                  "net_socket_create_event must stay 16 bytes");
 
 /**
  * @brief 内核发送与连接状态跃迁事件载荷。
@@ -134,11 +122,8 @@ enum hng_net_ctrl_flags {
  * @brief 网络控制面变更事件载荷。
  * @details 两条路径共用本布局：netlink 路径填 nlmsg_* 与 nfgen_* 字段，
  *          setsockopt 路径填 level/optname/optlen 字段；未使用字段恒 0。
- *          payload_hash 是消息头、nfgenmsg 与可用载荷前缀的混合值，只作
- *          离线去重提示，不承担身份判据。
  */
 struct net_ctrl_change_event {
-    __u64 payload_hash;   ///< 消息内容的混合值；无法读取时为 0
     __u32 source;         ///< @see enum hng_net_ctrl_source
     __u32 socket_family;  ///< 套接字地址族（AF_NETLINK 或 AF_INET/AF_INET6）
     __u32 socket_type;    ///< 套接字类型
@@ -165,16 +150,16 @@ struct net_ctrl_change_event {
     __u32 pad;            ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct net_ctrl_change_event) == 104,
-                  "net_ctrl_change_event must stay 104 bytes");
+HNG_STATIC_ASSERT(sizeof(struct net_ctrl_change_event) == 96,
+                  "net_ctrl_change_event must stay 96 bytes");
 
 /**
  * @brief 网络事件的完整记录：定长头 + 三种载荷的联合体。
  * @details 记录长度 = sizeof(net_event_head) + 对应载荷，内核 reserve 与
- *          采集侧长度表同源；载荷恒在偏移 112。
+ *          采集侧长度表同源；载荷恒在偏移 120。
  */
 struct net_event {
-    struct net_event_head hdr;  ///< 定长 112 B 事件头
+    struct net_event_head hdr;  ///< 定长 120 B 事件头
     union {
         struct net_socket_create_event socket_create_event;  ///< SOCKET_CREATE
         struct net_kernel_send_event kernel_send_event;      ///< KERNEL_SEND
@@ -185,11 +170,11 @@ struct net_event {
 HNG_STATIC_ASSERT(sizeof(struct net_event) == 216,
                   "net_event must stay 216 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event, socket_create_event) ==
-                      112,
-                  "net_event.socket_create_event must stay at offset 112");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event, kernel_send_event) == 112,
-                  "net_event.kernel_send_event must stay at offset 112");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event, ctrl_change_event) == 112,
-                  "net_event.ctrl_change_event must stay at offset 112");
+                      120,
+                  "net_event.socket_create_event must stay at offset 120");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event, kernel_send_event) == 120,
+                  "net_event.kernel_send_event must stay at offset 120");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct net_event, ctrl_change_event) == 120,
+                  "net_event.ctrl_change_event must stay at offset 120");
 
 #endif  // NET_EVENT_H_

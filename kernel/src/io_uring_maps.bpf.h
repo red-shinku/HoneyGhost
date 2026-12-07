@@ -125,8 +125,8 @@ struct hng_iou_ring_value {
     __u32 pad;               ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_iou_ring_value) == 88,
-                  "hng_iou_ring_value must stay 88 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_iou_ring_value) == 96,
+                  "hng_iou_ring_value must stay 96 bytes");
 
 /**
  * @brief 请求表项。
@@ -143,8 +143,8 @@ struct hng_iou_req_value {
     __u32 pad;               ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_iou_req_value) == 88,
-                  "hng_iou_req_value must stay 88 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_iou_req_value) == 96,
+                  "hng_iou_req_value must stay 96 bytes");
 
 /**
  * @brief 关注 ring 表；key 是 io_ring_ctx 指针。
@@ -201,6 +201,7 @@ static __always_inline void hng_iou_corr_from_ring(
         return;
     }
     corr->id                   = ring->corr.id;
+    corr->parent_id            = ring->corr.parent_id;
     corr->initiator_pid        = ring->corr.initiator_pid;
     corr->kind                 = CORR_KIND_IO_URING_RING;
     corr->match_type           = match_type;

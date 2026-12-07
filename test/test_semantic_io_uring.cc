@@ -37,8 +37,8 @@ void fill_head(struct io_uring_event& raw, uint32_t subtype)
     raw.hdr.head.task_kind            = TASK_IO_WORKER;
     raw.hdr.head.ret                  = 0;
     raw.hdr.subtype                   = subtype;
-    raw.hdr.ring_token                = 0x12345678U;
     raw.hdr.corr.id                   = 0x1f3a9c07e4b2ULL;
+    raw.hdr.corr.parent_id            = 0x2b2b2b2bULL;
     raw.hdr.corr.initiator_pid        = 1234;
     raw.hdr.corr.kind                 = CORR_KIND_IO_URING_REQ;
     raw.hdr.corr.match_type           = CORR_MATCH_PTR;
@@ -56,7 +56,6 @@ void verify_ring_create()
     raw.ring_create_event.flags          = 2;
     raw.ring_create_event.sq_thread_idle = 1000;
     raw.ring_create_event.sq_thread_pid  = 4321;
-    raw.ring_create_event.submitter_pid  = 1234;
 
     hng::io_uring_semantic_data out;
     Semantic_io_uring tool;
@@ -71,6 +70,7 @@ void verify_ring_create()
     REQUIRE(out.head.corr.kind == hng::CorrKind::IO_URING_REQ);
     REQUIRE(out.head.corr.matchType == hng::CorrMatchType::PTR);
     REQUIRE(out.head.corr.initiator.pid == 1234);
+    REQUIRE(out.head.corr.parentId == 0x2b2b2b2bULL);
 
     const auto* data =
         std::get_if<hng::io_uring_ring_create_semantic_data>(&out.data);
@@ -81,7 +81,6 @@ void verify_ring_create()
     REQUIRE(data->flags() == 2);
     REQUIRE(data->sq_thread_idle() == 1000);
     REQUIRE(data->sq_thread_pid() == 4321);
-    REQUIRE(data->submitter_pid() == 1234);
 }
 
 void verify_register()
@@ -114,7 +113,6 @@ void verify_submit()
     fill_head(raw, IO_URING_SUBMIT);
     raw.submit_event.user_data     = 0xdeadbeefULL;
     raw.submit_event.req_flags     = 0x10;
-    raw.submit_event.req_token     = 0x1234;
     raw.submit_event.opcode        = 22;
     raw.submit_event.ring_flags    = 2;
     raw.submit_event.submitter_pid = 1234;
@@ -128,7 +126,6 @@ void verify_submit()
     REQUIRE(out.head.subtype == hng::Subtype::SUBMIT);
     REQUIRE(data->user_data() == 0xdeadbeefULL);
     REQUIRE(data->req_flags() == 0x10);
-    REQUIRE(data->req_token() == 0x1234);
     REQUIRE(data->opcode() == 22);
     REQUIRE(data->ring_flags() == 2);
     REQUIRE(data->submitter_pid() == 1234);
@@ -139,13 +136,10 @@ void verify_async_start()
 {
     struct io_uring_event raw{};
     fill_head(raw, IO_URING_ASYNC_START);
-    raw.async_start_event.req_token   = 0x1234;
-    raw.async_start_event.issue_ts_ns = 999;
-    raw.async_start_event.user_data   = 0x55;
-    raw.async_start_event.opcode      = 1;
-    raw.async_start_event.work_flags  = 4;
-    raw.async_start_event.worker_tid  = 3312;
-    raw.async_start_event.rw          = 1;
+    raw.async_start_event.user_data  = 0x55;
+    raw.async_start_event.opcode     = 1;
+    raw.async_start_event.work_flags = 4;
+    raw.async_start_event.rw         = 1;
 
     hng::io_uring_semantic_data out;
     Semantic_io_uring tool;
@@ -154,12 +148,9 @@ void verify_async_start()
         std::get_if<hng::io_uring_async_start_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
     REQUIRE(out.head.subtype == hng::Subtype::ASYNC_START);
-    REQUIRE(data->req_token() == 0x1234);
-    REQUIRE(data->issue_ts_ns() == 999);
     REQUIRE(data->user_data() == 0x55);
     REQUIRE(data->opcode() == 1);
     REQUIRE(data->work_flags() == 4);
-    REQUIRE(data->worker_tid() == 3312);
     REQUIRE(data->rw() == 1);
 }
 
@@ -167,7 +158,6 @@ void verify_complete()
 {
     struct io_uring_event raw{};
     fill_head(raw, IO_URING_COMPLETE);
-    raw.complete_event.req_token  = 0x1234;
     raw.complete_event.latency_ns = 5000;
     raw.complete_event.result     = -5;
     raw.complete_event.cflags     = 2;
@@ -180,7 +170,6 @@ void verify_complete()
         std::get_if<hng::io_uring_complete_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
     REQUIRE(out.head.subtype == hng::Subtype::COMPLETE);
-    REQUIRE(data->req_token() == 0x1234);
     REQUIRE(data->latency_ns() == 5000);
     REQUIRE(data->result() == -5);
     REQUIRE(data->cflags() == 2);

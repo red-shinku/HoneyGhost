@@ -88,11 +88,11 @@ struct WorkqueueProbeLoader::Impl {
         const BpfMapSpec page_watch_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t),
                                          sizeof(std::uint32_t), 8192};
         const BpfMapSpec pending_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t),
-                                      112, 8192};
-        const BpfMapSpec timer_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 72,
+                                      120, 8192};
+        const BpfMapSpec timer_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 80,
                                     4096};
         const BpfMapSpec running_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t),
-                                      104, 1024};
+                                      112, 1024};
         const BpfMapSpec task_stack_spec{BPF_MAP_TYPE_TASK_STORAGE,
                                          sizeof(std::uint32_t),
                                          sizeof(struct hng_corr_task_stack), 0};

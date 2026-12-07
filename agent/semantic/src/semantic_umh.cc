@@ -18,7 +18,6 @@ void request_to_semantic(const struct umh_event& raw, hng::umh_semantic_data& ou
     auto& d = out.data.emplace<hng::umh_request_semantic_data>();
     d.set_wait_mode(raw.request_event.wait_mode);
     d.set_flags(raw.request_event.flags);
-    d.set_path_hash(raw.request_event.path_hash);
     d.set_argv0(hng::sanitize_utf8(raw.request_event.argv0,
                                    sizeof(raw.request_event.argv0)));
     d.set_argv1(hng::sanitize_utf8(raw.request_event.argv1,
@@ -29,9 +28,7 @@ void request_to_semantic(const struct umh_event& raw, hng::umh_semantic_data& ou
 void exec_to_semantic(const struct umh_event& raw, hng::umh_semantic_data& out)
 {
     auto& d = out.data.emplace<hng::umh_exec_semantic_data>();
-    d.set_exec_pid(raw.exec_event.exec_pid);
     d.set_old_pid(raw.exec_event.old_pid);
-    d.set_path_hash(raw.exec_event.path_hash);
     d.set_latency_ns(raw.exec_event.latency_ns);
 }
 
@@ -66,6 +63,7 @@ void Semantic_umh::transform_one(const struct umh_event& raw,
         hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN);
 
     out.head.corr.id            = raw.hdr.corr.id;
+    out.head.corr.parentId      = raw.hdr.corr.parent_id;
     out.head.corr.kind          = hng::ToCorrKind(raw.hdr.corr.kind);
     out.head.corr.matchType     = hng::ToCorrMatchType(raw.hdr.corr.match_type);
     out.head.corr.initiator.pid = raw.hdr.corr.initiator_pid;

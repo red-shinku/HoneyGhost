@@ -168,7 +168,6 @@ io_uring_event make_event(uint32_t subtype)
     event.hdr.head.tid                  = 3312;
     event.hdr.head.task_kind            = TASK_IO_WORKER;
     event.hdr.subtype                   = subtype;
-    event.hdr.ring_token                = 0x1234;
     event.hdr.corr.id                   = 0x1f3a9c07e4b2ULL;
     event.hdr.corr.kind                 = CORR_KIND_IO_URING_REQ;
     event.hdr.corr.match_type           = CORR_MATCH_PTR;
@@ -193,18 +192,13 @@ io_uring_event make_event(uint32_t subtype)
         case IO_URING_SUBMIT:
             event.submit_event.user_data     = 0xdeadbeef;
             event.submit_event.req_flags     = 0x10;
-            event.submit_event.req_token     = 0x1f3a9c07e4b2ULL;
             event.submit_event.opcode        = 22;
             event.submit_event.ring_flags    = 2;
             event.submit_event.submitter_pid = 1234;
             break;
         case IO_URING_ASYNC_START:
-            event.async_start_event.req_token   = 0x1f3a9c07e4b2ULL;
-            event.async_start_event.issue_ts_ns = 111;
-            event.async_start_event.worker_tid  = 3312;
             break;
         case IO_URING_COMPLETE:
-            event.complete_event.req_token  = 0x1f3a9c07e4b2ULL;
             event.complete_event.latency_ns = 1234;
             event.complete_event.result     = 512;
             event.complete_event.opcode     = 22;

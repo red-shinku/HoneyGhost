@@ -80,9 +80,7 @@ void verify_birth()
     raw.birth_event.task_flags        = 0x400000ULL;
     raw.birth_event.creator_tid       = 777;
     raw.birth_event.creator_task_kind = TASK_KTHREAD;
-    raw.birth_event.real_parent_pid   = 2;
     raw.birth_event.creator_source    = 1;
-    raw.birth_event.umh_hint          = 0;
     std::memcpy(raw.birth_event.creator_comm, "kthreadd", 8);
     raw.birth_event.creator_comm[8] = static_cast<char>(0xFF);
 
@@ -97,9 +95,7 @@ void verify_birth()
     REQUIRE(data->task_flags() == 0x400000ULL);
     REQUIRE(data->creator_tid() == 777);
     REQUIRE(data->creator_task_kind() == static_cast<uint32_t>(TASK_KTHREAD));
-    REQUIRE(data->real_parent_pid() == 2);
     REQUIRE(data->creator_source() == 1);
-    REQUIRE(data->umh_hint() == 0);
     REQUIRE(data->creator_comm() == "kthreadd?");
 }
 
@@ -135,10 +131,8 @@ void verify_rename()
     std::memcpy(raw.hdr.head.comm, "hng-kt-new", 10);
     // 旧 comm 含非法 UTF-8，应被收敛
     std::memcpy(raw.rename_event.old_comm, "old", 3);
-    raw.rename_event.old_comm[3]       = static_cast<char>(0xFF);
-    raw.rename_event.old_comm[4]       = static_cast<char>(0xFE);
-    raw.rename_event.renamer_tid       = 555;
-    raw.rename_event.renamer_task_kind = TASK_KTHREAD;
+    raw.rename_event.old_comm[3] = static_cast<char>(0xFF);
+    raw.rename_event.old_comm[4] = static_cast<char>(0xFE);
 
     hng::kthread_semantic_data out;
     Semantic_kthread tool;
@@ -149,8 +143,6 @@ void verify_rename()
     const auto* data = std::get_if<hng::kthread_rename_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
     REQUIRE(data->old_comm() == "old??");
-    REQUIRE(data->renamer_tid() == 555);
-    REQUIRE(data->renamer_task_kind() == static_cast<uint32_t>(TASK_KTHREAD));
 }
 
 /// @brief 零关联块（EXIT/RENAME 的 C1 形态）原样透传，不在语义层回填

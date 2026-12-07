@@ -544,6 +544,8 @@ message eventhead
     uint32 origin_context_id         = 25;
     // 关联依据；corr_id 为 0 时为 CORR_MATCH_NONE
     CorrMatchType corr_match_type = 26;
+    // 直接父项的 corr.id；0 表示无父项。父项与本事件同 TYPE
+    uint64 corr_parent_id = 27;
 }
 
 // 本流丢弃事件的累计计数，可多次上报

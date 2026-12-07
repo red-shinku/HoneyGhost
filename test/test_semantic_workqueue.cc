@@ -38,6 +38,7 @@ void fill_head(struct workqueue_event& raw, uint32_t subtype)
     raw.hdr.head.ret             = 0;
     raw.hdr.subtype              = static_cast<workqueue_event_type>(subtype);
     raw.hdr.corr.id              = 0x1f3a9c07e4b2ULL;
+    raw.hdr.corr.parent_id       = 0x515051505150ULL;
     raw.hdr.corr.initiator_pid   = 1234;
     raw.hdr.corr.kind            = CORR_KIND_WORK_ITEM;
     raw.hdr.corr.match_type      = CORR_MATCH_PTR;
@@ -66,6 +67,7 @@ void verify_enqueue()
     REQUIRE(out.head.task_kind == hng::TaskKind::KTHREAD);
     REQUIRE(out.head.comm == "kworker/0:1");
     REQUIRE(out.head.corr.id == 0x1f3a9c07e4b2ULL);
+    REQUIRE(out.head.corr.parentId == 0x515051505150ULL);
     REQUIRE(out.head.corr.kind == hng::CorrKind::WORK_ITEM);
     REQUIRE(out.head.corr.matchType == hng::CorrMatchType::PTR);
     REQUIRE(out.head.corr.initiator.pid == 1234);
@@ -75,7 +77,7 @@ void verify_enqueue()
         std::get_if<hng::workqueue_enqueue_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
     REQUIRE(data->wq_name() == "xfs-buf/nvme0n1?");
-    REQUIRE(data->func_id() == 0x2b1c9d4e77a3ULL);
+    REQUIRE(data->func() == "unknown");
     REQUIRE(data->req_cpu() == 3);
     REQUIRE(data->cpu() == 4);
     REQUIRE(data->flags() == (HNG_WQ_F_FROM_TIMER | HNG_WQ_F_WQ_WATCHED));
@@ -100,11 +102,10 @@ void verify_exec_start()
     REQUIRE(data != nullptr);
     REQUIRE(out.head.subtype == hng::Subtype::EXEC_START);
     REQUIRE(data->wq_name() == "kblockd");
-    REQUIRE(data->func_id() == 0xabcdef);
     REQUIRE(data->req_cpu() == 1);
     REQUIRE(data->cpu() == 7);
     REQUIRE(data->flags() == HNG_WQ_F_CHAIN_TASK);
-    REQUIRE(!data->func().empty());
+    REQUIRE(data->func() == "unknown");
 }
 
 void verify_exec_end()
@@ -123,10 +124,9 @@ void verify_exec_end()
         std::get_if<hng::workqueue_exec_end_semantic_data>(&out.data);
     REQUIRE(data != nullptr);
     REQUIRE(out.head.subtype == hng::Subtype::EXEC_END);
-    REQUIRE(data->func_id() == 0x123456);
     REQUIRE(data->duration_ns() == 9999);
     REQUIRE(data->flags() == HNG_WQ_F_FUNC_WATCHED);
-    REQUIRE(!data->func().empty());
+    REQUIRE(data->func() == "unknown");
 }
 
 void verify_invalid_wire_values()

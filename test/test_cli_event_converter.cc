@@ -447,9 +447,7 @@ void run_kthread_payload_mapping()
              d.set_task_flags(0x400);
              d.set_creator_tid(kCorrInitiatorPID);
              d.set_creator_task_kind(0);
-             d.set_real_parent_pid(1);
              d.set_creator_source(1);
-             d.set_umh_hint(0);
              d.set_creator_comm("systemd");
          },
          hng::clisv::kthread_event_data::kBirthData,
@@ -472,8 +470,6 @@ void run_kthread_payload_mapping()
          [](hng::kthread_semantic_data& s) {
              auto& d = s.data.emplace<hng::kthread_rename_semantic_data>();
              d.set_old_comm("kworker/0:0");
-             d.set_renamer_tid(2211);
-             d.set_renamer_task_kind(1);
          },
          hng::clisv::kthread_event_data::kRenameData,
          [](const hng::clisv::kthread_event_data& d) {
@@ -502,9 +498,7 @@ void run_kthread_payload_mapping()
     birth.set_task_flags(0x400);
     birth.set_creator_tid(kCorrInitiatorPID);
     birth.set_creator_task_kind(0);
-    birth.set_real_parent_pid(1);
     birth.set_creator_source(1);
-    birth.set_umh_hint(1);
     birth.set_creator_comm("systemd");
 
     hng::clisv::eventrecord msg;
@@ -513,9 +507,7 @@ void run_kthread_payload_mapping()
     CHECK(packed.task_flags() == 0x400, "任务标志应被搬运");
     CHECK(packed.creator_tid() == kCorrInitiatorPID, "创建者 tid 应被搬运");
     CHECK(packed.creator_task_kind() == 0, "创建者类别按内核裸值搬运");
-    CHECK(packed.real_parent_pid() == 1, "real_parent 应被搬运");
     CHECK(packed.creator_source() == 1, "创建者来源应被搬运");
-    CHECK(packed.umh_hint() == 1, "umh 提示应被搬运");
     CHECK(packed.creator_comm() == "systemd", "创建者进程名应被搬运");
 }
 
@@ -564,39 +556,38 @@ void run_workqueue_payload_mapping()
         hng::Subtype subtype;
         std::function<void(hng::workqueue_semantic_data&)> fill;
         WqDataCase expected;
-        std::function<std::uint64_t(const hng::clisv::workqueue_event_data&)>
-            read;
+        std::function<std::string(const hng::clisv::workqueue_event_data&)> read;
     };
     const std::vector<Case> table{
         {hng::Subtype::ENQUEUE,
          [](hng::workqueue_semantic_data& s) {
              auto& d = s.data.emplace<hng::workqueue_enqueue_semantic_data>();
              d.set_wq_name("kblockd");
-             d.set_func_id(0x1234);
+             d.set_func("schedule_work");
          },
          hng::clisv::workqueue_event_data::kEnqueueData,
          [](const hng::clisv::workqueue_event_data& d) {
-             return d.enqueue_data().func_id();
+             return d.enqueue_data().func();
          }},
         {hng::Subtype::EXEC_START,
          [](hng::workqueue_semantic_data& s) {
              auto& d = s.data.emplace<hng::workqueue_exec_start_semantic_data>();
              d.set_wq_name("kblockd");
-             d.set_func_id(0x2345);
+             d.set_func("schedule_work");
          },
          hng::clisv::workqueue_event_data::kExecStartData,
          [](const hng::clisv::workqueue_event_data& d) {
-             return d.exec_start_data().func_id();
+             return d.exec_start_data().func();
          }},
         {hng::Subtype::EXEC_END,
          [](hng::workqueue_semantic_data& s) {
              auto& d = s.data.emplace<hng::workqueue_exec_end_semantic_data>();
-             d.set_func_id(0x3456);
+             d.set_func("schedule_work");
              d.set_duration_ns(77);
          },
          hng::clisv::workqueue_event_data::kExecEndData,
          [](const hng::clisv::workqueue_event_data& d) {
-             return d.exec_end_data().func_id();
+             return d.exec_end_data().func();
          }},
     };
 
@@ -612,14 +603,14 @@ void run_workqueue_payload_mapping()
               "workqueue 事件应走 workqueue_ev");
         CHECK(msg.workqueue_ev().wq_data_case() == c.expected,
               "变体备选应落到对应的 workqueue oneof 成员");
-        CHECK(c.read(msg.workqueue_ev()) != 0, "载荷字段不应丢");
+        CHECK(!c.read(msg.workqueue_ev()).empty(), "载荷字段不应丢");
     }
 
     hng::RuntimeEvent event = make_workqueue();
     auto& data =
         std::get<hng::workqueue_enqueue_semantic_data>(workqueue_of(event).data);
     data.set_wq_name("xfs-buf/nvme0n1");
-    data.set_func_id(0x2b1c9d4e77a3ULL);
+    data.set_func("xfs_buf_ioend");
     data.set_req_cpu(3);
     data.set_cpu(4);
     data.set_flags(6);
@@ -628,7 +619,7 @@ void run_workqueue_payload_mapping()
     hng::cli::ToProto(event, msg);
     const hng::workqueue_enqueue_data& packed = msg.workqueue_ev().enqueue_data();
     CHECK(packed.wq_name() == "xfs-buf/nvme0n1", "队列名应被搬运");
-    CHECK(packed.func_id() == 0x2b1c9d4e77a3ULL, "func_id 应被搬运");
+    CHECK(packed.func() == "xfs_buf_ioend", "函数符号名应被搬运");
     CHECK(packed.req_cpu() == 3, "请求 CPU 应被搬运");
     CHECK(packed.cpu() == 4, "实际 CPU 应被搬运");
     CHECK(packed.flags() == 6, "来源标志应被搬运");
@@ -708,27 +699,26 @@ void run_io_uring_payload_mapping()
         {hng::Subtype::SUBMIT,
          [](hng::io_uring_semantic_data& s) {
              auto& d = s.data.emplace<hng::io_uring_submit_semantic_data>();
-             d.set_req_token(0x5678);
+             d.set_user_data(0x5678);
              d.set_opcode(22);
          },
          hng::clisv::io_uring_event_data::kSubmitData,
          [](const hng::clisv::io_uring_event_data& d) {
-             return d.submit_data().req_token();
+             return d.submit_data().user_data();
          }},
         {hng::Subtype::ASYNC_START,
          [](hng::io_uring_semantic_data& s) {
              auto& d = s.data.emplace<hng::io_uring_async_start_semantic_data>();
-             d.set_req_token(0x5678);
-             d.set_worker_tid(3312);
+             d.set_user_data(0x5678);
+             d.set_rw(1);
          },
          hng::clisv::io_uring_event_data::kAsyncStartData,
          [](const hng::clisv::io_uring_event_data& d) {
-             return d.async_start_data().req_token();
+             return d.async_start_data().user_data();
          }},
         {hng::Subtype::COMPLETE,
          [](hng::io_uring_semantic_data& s) {
              auto& d = s.data.emplace<hng::io_uring_complete_semantic_data>();
-             d.set_req_token(0x5678);
              d.set_latency_ns(4321);
          },
          hng::clisv::io_uring_event_data::kCompleteData,
@@ -757,7 +747,6 @@ void run_io_uring_payload_mapping()
         io_uring_of(event).data.emplace<hng::io_uring_submit_semantic_data>();
     data.set_user_data(0xdeadbeef);
     data.set_req_flags(0x10);
-    data.set_req_token(0x5678);
     data.set_opcode(22);
     data.set_ring_flags(2);
     data.set_submitter_pid(kPid);
@@ -774,7 +763,6 @@ void run_io_uring_payload_mapping()
           "io_uring iowq 类别应进报文头");
     CHECK(packed.user_data() == 0xdeadbeef, "user_data 应被搬运");
     CHECK(packed.req_flags() == 0x10, "req_flags 应被搬运");
-    CHECK(packed.req_token() == 0x5678, "req_token 应被搬运");
     CHECK(packed.opcode() == 22, "opcode 应被搬运");
     CHECK(packed.ring_flags() == 2, "ring_flags 应被搬运");
     CHECK(packed.submitter_pid() == kPid, "submitter_pid 应被搬运");
@@ -964,17 +952,15 @@ void run_umh_payload_mapping()
              auto& d = s.data.emplace<hng::umh_request_semantic_data>();
              d.set_wait_mode(2);
              d.set_flags(2);
-             d.set_path_hash(0x99);
              d.set_argv0("modprobe");
          },
          hng::clisv::umh_event_data::kRequestData,
          [](const hng::clisv::umh_event_data& d) {
-             return d.request_data().path_hash();
+             return d.request_data().wait_mode();
          }},
         {hng::Subtype::LAND,
          [](hng::umh_semantic_data& s) {
              auto& d = s.data.emplace<hng::umh_exec_semantic_data>();
-             d.set_exec_pid(4411);
              d.set_old_pid(4400);
              d.set_latency_ns(1234);
          },
@@ -1003,7 +989,6 @@ void run_umh_payload_mapping()
     auto& data = umh_of(event).data.emplace<hng::umh_request_semantic_data>();
     data.set_wait_mode(2);
     data.set_flags(2);
-    data.set_path_hash(0x99);
     data.set_argv0("modprobe");
     data.set_argv1("nf_conntrack");
 
@@ -1018,7 +1003,6 @@ void run_umh_payload_mapping()
           "umh 关联种类应进报文头");
     CHECK(packed.wait_mode() == 2 && packed.flags() == 2,
           "wait_mode 与 flags 应被搬运");
-    CHECK(packed.path_hash() == 0x99, "path_hash 应被搬运");
     CHECK(packed.argv0() == "modprobe" && packed.argv1() == "nf_conntrack",
           "argv 应被搬运");
     CHECK(msg.head().comm() == "kworker/u8:1", "comm 应取自 umh 事件头");

@@ -93,8 +93,8 @@ struct hng_wq_timer_value {
     __u64 expire_jiffies;    ///< 到期 jiffies
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_wq_timer_value) == 72,
-                  "hng_wq_timer_value must stay 72 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_timer_value) == 80,
+                  "hng_wq_timer_value must stay 80 bytes");
 
 /**
  * @brief 已入队工作项表项。
@@ -110,8 +110,8 @@ struct hng_wq_pending_value {
     char wq_name[32];        ///< 队列名
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_wq_pending_value) == 112,
-                  "hng_wq_pending_value must stay 112 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_pending_value) == 120,
+                  "hng_wq_pending_value must stay 120 bytes");
 
 /**
  * @brief 正在执行的工作项表项。
@@ -126,8 +126,8 @@ struct hng_wq_running_value {
     __u32 pad;               ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_wq_running_value) == 104,
-                  "hng_wq_running_value must stay 104 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_running_value) == 112,
+                  "hng_wq_running_value must stay 112 bytes");
 
 /**
  * @brief work 指针 → 已入队表项；普通 HASH 跨 CPU。

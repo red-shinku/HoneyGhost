@@ -8,12 +8,11 @@
 #include "agent/util/include/log.hpp"
 #include "agent/util/include/utf8_sanitize.hpp"
 
-#include <cstdio>
 #include <utility>
 
 namespace {
 
-/// @brief 把 func_id 转成符号名；字典未命中时退回十六进制。
+/// @brief 把 func_id 转成符号名；字典未命中时输出 unknown。
 std::string function_name(const hng::FunctionSymbolizer& symbolizer,
                           std::uint64_t func_id)
 {
@@ -21,10 +20,7 @@ std::string function_name(const hng::FunctionSymbolizer& symbolizer,
     if (!symbol.empty()) {
         return symbol;
     }
-    char fallback[32];
-    std::snprintf(fallback, sizeof(fallback), "0x%llx",
-                  static_cast<unsigned long long>(func_id));
-    return fallback;
+    return "unknown";
 }
 
 /// @brief 入队载荷 → workqueue_enqueue_data。
@@ -35,7 +31,6 @@ void enqueue_to_semantic(const struct workqueue_event& raw,
     auto& d = out.data.emplace<hng::workqueue_enqueue_semantic_data>();
     d.set_wq_name(hng::sanitize_utf8(raw.enqueue_event.wq_name,
                                      sizeof(raw.enqueue_event.wq_name)));
-    d.set_func_id(raw.enqueue_event.func_id);
     d.set_req_cpu(raw.enqueue_event.req_cpu);
     d.set_cpu(raw.enqueue_event.cpu);
     d.set_flags(raw.enqueue_event.flags);
@@ -50,7 +45,6 @@ void exec_start_to_semantic(const struct workqueue_event& raw,
     auto& d = out.data.emplace<hng::workqueue_exec_start_semantic_data>();
     d.set_wq_name(hng::sanitize_utf8(raw.execute_start_event.wq_name,
                                      sizeof(raw.execute_start_event.wq_name)));
-    d.set_func_id(raw.execute_start_event.func_id);
     d.set_req_cpu(raw.execute_start_event.req_cpu);
     d.set_cpu(raw.execute_start_event.cpu);
     d.set_flags(raw.execute_start_event.flags);
@@ -63,7 +57,6 @@ void exec_end_to_semantic(const struct workqueue_event& raw,
                           const hng::FunctionSymbolizer& symbolizer)
 {
     auto& d = out.data.emplace<hng::workqueue_exec_end_semantic_data>();
-    d.set_func_id(raw.execute_end_event.func_id);
     d.set_duration_ns(raw.execute_end_event.duration_ns);
     d.set_flags(raw.execute_end_event.flags);
     d.set_func(function_name(symbolizer, raw.execute_end_event.func_id));
@@ -102,6 +95,7 @@ void Semantic_workqueue::transform_one(const struct workqueue_event& raw,
         hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN);
 
     out.head.corr.id            = raw.hdr.corr.id;
+    out.head.corr.parentId      = raw.hdr.corr.parent_id;
     out.head.corr.kind          = hng::ToCorrKind(raw.hdr.corr.kind);
     out.head.corr.matchType     = hng::ToCorrMatchType(raw.hdr.corr.match_type);
     out.head.corr.initiator.pid = raw.hdr.corr.initiator_pid;

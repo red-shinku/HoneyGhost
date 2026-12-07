@@ -40,7 +40,7 @@ struct {
  * @brief 乘法混合，生成辅助标识。
  * @param x 输入值。
  * @return 混合后的 64 位值。
- * @note 只服务 ring_token/path_hash/func_id；令牌唯一性不依赖它。
+ * @note 只服务 path_hash/func_id；令牌唯一性不依赖它。
  */
 static __always_inline __u64 hng_mix64(__u64 x) { return hng_corr_mix64(x); }
 

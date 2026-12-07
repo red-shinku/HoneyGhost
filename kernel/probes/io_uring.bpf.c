@@ -255,8 +255,7 @@ int trace_io_uring_create(struct trace_event_raw_io_uring_create *ctx)
     if (!event) {
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_RING_CREATE,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_RING_CREATE);
     hng_iou_corr_from_ring_entry(&event->hdr.corr, &ring, CORR_MATCH_PTR);
     event->ring_create_event.ring_fd        = fd;
     event->ring_create_event.sq_entries     = sq_entries;
@@ -264,7 +263,6 @@ int trace_io_uring_create(struct trace_event_raw_io_uring_create *ctx)
     event->ring_create_event.flags          = flags;
     event->ring_create_event.sq_thread_idle = sq_thread_idle;
     event->ring_create_event.sq_thread_pid  = sq_thread_pid;
-    event->ring_create_event.submitter_pid  = ring.submitter_pid;
     hng_iou_submit(event);
     return 0;
 }
@@ -301,8 +299,7 @@ int trace_io_uring_register(struct trace_event_raw_io_uring_register *ctx)
     if (!event) {
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_REGISTER,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_REGISTER);
     hng_iou_corr_from_ring_entry(&event->hdr.corr, &ring, CORR_MATCH_PTR);
     event->register_event.opcode      = opcode;
     event->register_event.nr_files    = nr_files;
@@ -385,12 +382,10 @@ int trace_io_uring_submit(struct trace_event_raw_io_uring_submit_req *ctx)
     if (!event) {
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_SUBMIT,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_SUBMIT);
     event->hdr.corr                   = corr;
     event->submit_event.user_data     = user_data;
     event->submit_event.req_flags     = req_flags;
-    event->submit_event.req_token     = corr.id;
     event->submit_event.opcode        = opcode;
     event->submit_event.ring_flags    = ring.flags;
     event->submit_event.submitter_pid = ring.corr.initiator_pid;
@@ -468,15 +463,11 @@ int trace_io_uring_async_start(
     if (!event) {
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_ASYNC_START,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_ASYNC_START);
     event->hdr.corr                      = frame;
-    event->async_start_event.req_token   = frame.id;
-    event->async_start_event.issue_ts_ns = now;
     event->async_start_event.user_data   = BPF_CORE_READ(ctx, user_data);
     event->async_start_event.opcode      = opcode;
     event->async_start_event.work_flags  = (__u32)BPF_CORE_READ(ctx, flags);
-    event->async_start_event.worker_tid  = BPF_CORE_READ(task, pid);
     event->async_start_event.rw          = BPF_CORE_READ(ctx, rw);
     hng_iou_submit(event);
     return 0;
@@ -537,10 +528,8 @@ int trace_io_uring_complete(struct trace_event_raw_io_uring_complete *ctx)
         hng_iou_pop_req_frame(task, value.corr.id);
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE);
     event->hdr.corr                  = corr;
-    event->complete_event.req_token  = corr.id;
     event->complete_event.latency_ns = latency;
     event->complete_event.result     = BPF_CORE_READ(ctx, res);
     event->complete_event.cflags     = BPF_CORE_READ(ctx, cflags);
@@ -608,10 +597,8 @@ int trace_io_uring_req_failed(struct trace_event_raw_io_uring_req_failed *ctx)
         hng_iou_pop_req_frame(task, value.corr.id);
         return 0;
     }
-    hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE,
-                      (__u32)hng_mix64(ring_key));
+    hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE);
     event->hdr.corr                  = corr;
-    event->complete_event.req_token  = corr.id;
     event->complete_event.latency_ns = latency;
     event->complete_event.result     = BPF_CORE_READ(ctx, error);
     event->complete_event.cflags     = 0;

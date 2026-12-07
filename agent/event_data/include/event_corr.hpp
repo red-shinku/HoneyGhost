@@ -48,8 +48,7 @@ static_assert(static_cast<int>(CorrKind::NONE) == CORR_KIND_NONE,
               "CorrKind::NONE must equal CORR_KIND_NONE");
 static_assert(static_cast<int>(CorrKind::WORK_ITEM) == CORR_KIND_WORK_ITEM,
               "CorrKind::WORK_ITEM must equal CORR_KIND_WORK_ITEM");
-static_assert(static_cast<int>(CorrKind::IO_URING_REQ) ==
-                  CORR_KIND_IO_URING_REQ,
+static_assert(static_cast<int>(CorrKind::IO_URING_REQ) == CORR_KIND_IO_URING_REQ,
               "CorrKind::IO_URING_REQ must equal CORR_KIND_IO_URING_REQ");
 static_assert(static_cast<int>(CorrKind::IO_URING_RING) ==
                   CORR_KIND_IO_URING_RING,
@@ -72,8 +71,7 @@ static_assert(static_cast<int>(CorrMatchType::GENERATION) ==
               "CorrMatchType::GENERATION must equal CORR_MATCH_GENERATION");
 static_assert(static_cast<int>(CorrMatchType::TASK) == CORR_MATCH_TASK,
               "CorrMatchType::TASK must equal CORR_MATCH_TASK");
-static_assert(static_cast<int>(CorrMatchType::SOFT_TIME) ==
-                  CORR_MATCH_SOFT_TIME,
+static_assert(static_cast<int>(CorrMatchType::SOFT_TIME) == CORR_MATCH_SOFT_TIME,
               "CorrMatchType::SOFT_TIME must equal CORR_MATCH_SOFT_TIME");
 static_assert(static_cast<int>(CorrMatchType::ORPHAN) == CORR_MATCH_ORPHAN,
               "CorrMatchType::ORPHAN must equal CORR_MATCH_ORPHAN");
@@ -134,10 +132,13 @@ constexpr CorrMatchType ToCorrMatchType(uint8_t value)
  * @brief 事件与发起者之间的关联块。
  * @details id 为 0 表示无关联；initiator 是发起者身份快照，{0,0} 表示
  * 未知；令牌不透明，用户态只当 join 键使用，不解析其内部结构。
+ * @note parentId 是直接父项的 corr.id，不是进程 ppid，0 表示无父项；
+ *       父项与本事件同 TYPE。
  */
 struct EventCorr {
-    uint64_t id             = 0;                  ///< 关联令牌；0 表示无关联
-    CorrKind kind           = CorrKind::NONE;     ///< 令牌种类
+    uint64_t id             = 0;  ///< 关联令牌；0 表示无关联
+    uint64_t parentId       = 0;  ///< 直接父项的 corr.id；0 表示无父项
+    CorrKind kind           = CorrKind::NONE;       ///< 令牌种类
     CorrMatchType matchType = CorrMatchType::NONE;  ///< 关联依据
     hng::Process initiator{};  ///< 发起者身份快照；{0,0} 表示未知
 };

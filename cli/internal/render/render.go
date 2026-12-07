@@ -481,10 +481,8 @@ func payloadDetail(p model.Payload) string {
 			uintField(fields, "opcode"), uintField(fields, "user_data"),
 			uintField(fields, "req_flags"), uintField(fields, "sq_thread"))
 	case model.SubtypeAsyncStart:
-		return fmt.Sprintf(
-			"async_start op=%d worker_tid=%d work_flags=0x%x issue_ts_ns=%d",
-			uintField(fields, "opcode"), uintField(fields, "worker_tid"),
-			uintField(fields, "work_flags"), uintField(fields, "issue_ts_ns"))
+		return fmt.Sprintf("async_start op=%d work_flags=0x%x",
+			uintField(fields, "opcode"), uintField(fields, "work_flags"))
 	case model.SubtypeComplete:
 		result, _ := signedField(fields, "result")
 		return fmt.Sprintf("complete op=%d res=%d cflags=0x%x latency_ns=%d",
@@ -504,11 +502,9 @@ func payloadDetail(p model.Payload) string {
 			funcField(fields), uintField(fields, "duration_ns"),
 			uintField(fields, "flags"))
 	case model.SubtypeSockCreate:
-		return fmt.Sprintf(
-			"sock_create family=%d type=%d protocol=%d fd=%d sk_uid=%d flags=0x%x",
+		return fmt.Sprintf("sock_create family=%d type=%d protocol=%d sk_uid=%d",
 			uintField(fields, "family"), uintField(fields, "type"),
-			uintField(fields, "protocol"), int32(uintField(fields, "fd")),
-			uintField(fields, "sk_uid"), uintField(fields, "flags"))
+			uintField(fields, "protocol"), uintField(fields, "sk_uid"))
 	case model.SubtypeSend:
 		detail := fmt.Sprintf("send count=%d sport=%d dport=%d protocol=%d state=%d",
 			uintField(fields, "count"), uintField(fields, "sport"),
@@ -540,9 +536,8 @@ func payloadDetail(p model.Payload) string {
 			stringField(fields, "argv0"), stringField(fields, "argv1"),
 			uintField(fields, "wait_mode"), uintField(fields, "flags"))
 	case model.SubtypeLand:
-		return fmt.Sprintf("land exec_pid=%d old_pid=%d latency_ns=%d",
-			uintField(fields, "exec_pid"), uintField(fields, "old_pid"),
-			uintField(fields, "latency_ns"))
+		return fmt.Sprintf("land old_pid=%d latency_ns=%d",
+			uintField(fields, "old_pid"), uintField(fields, "latency_ns"))
 	case model.SubtypeCredential:
 		return credentialDetail(name, fields)
 	case model.SubtypeNamespace:
@@ -906,13 +901,8 @@ func unresolvedPathPrefix(flags uint64) string {
 	return ""
 }
 
-// funcField 返回符号名；旧载荷没有 func 时回退为 func_id 十六进制。
-func funcField(fields map[string]any) string {
-	if name := stringField(fields, "func"); name != "" {
-		return name
-	}
-	return fmt.Sprintf("0x%x", uintField(fields, "func_id"))
-}
+// funcField 返回函数符号名；载荷只输出符号，未命中时语义层给出 "unknown"。
+func funcField(fields map[string]any) string { return stringField(fields, "func") }
 
 func stringField(fields map[string]any, key string) string {
 	value, _ := fields[key].(string)

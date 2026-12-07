@@ -17,13 +17,10 @@ void socket_create_to_semantic(const struct net_event& raw,
                                hng::net_semantic_data& out)
 {
     auto& d = out.data.emplace<hng::net_socket_create_semantic_data>();
-    d.set_creator_start_time(raw.socket_create_event.creator_start_time);
     d.set_sk_uid(raw.socket_create_event.sk_uid);
-    d.set_fd(raw.socket_create_event.fd);
     d.set_family(raw.socket_create_event.family);
     d.set_type(raw.socket_create_event.type);
     d.set_protocol(raw.socket_create_event.protocol);
-    d.set_flags(raw.socket_create_event.flags);
 }
 
 /// @brief 发送/状态跃迁载荷 → net_kernel_send_data。
@@ -50,7 +47,6 @@ void ctrl_change_to_semantic(const struct net_event& raw,
                              hng::net_semantic_data& out)
 {
     auto& d = out.data.emplace<hng::net_ctrl_change_semantic_data>();
-    d.set_payload_hash(raw.ctrl_change_event.payload_hash);
     d.set_source(raw.ctrl_change_event.source);
     d.set_socket_family(raw.ctrl_change_event.socket_family);
     d.set_socket_type(raw.ctrl_change_event.socket_type);
@@ -107,6 +103,7 @@ void Semantic_net::transform_one(const struct net_event& raw,
         hng::ToSubtype(raw.hdr.subtype).value_or(hng::Subtype::UNKNOWN);
 
     out.head.corr.id            = raw.hdr.corr.id;
+    out.head.corr.parentId      = raw.hdr.corr.parent_id;
     out.head.corr.kind          = hng::ToCorrKind(raw.hdr.corr.kind);
     out.head.corr.matchType     = hng::ToCorrMatchType(raw.hdr.corr.match_type);
     out.head.corr.initiator.pid = raw.hdr.corr.initiator_pid;

@@ -33,12 +33,14 @@ struct workqueue_event_head {
     __u32 pad;                          ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct workqueue_event_head) == 112,
-                  "workqueue_event_head must stay 112 bytes");
+HNG_STATIC_ASSERT(sizeof(struct workqueue_event_head) == 120,
+                  "workqueue_event_head must stay 120 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event_head, corr) == 80,
                   "workqueue_event_head.corr must stay at offset 80");
-HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event_head, subtype) == 104,
-                  "workqueue_event_head.subtype must stay at offset 104");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event_head, subtype) == 112,
+                  "workqueue_event_head.subtype must stay at offset 112");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event_head, pad) == 116,
+                  "workqueue_event_head.pad must stay at offset 116");
 HNG_STATIC_ASSERT(WORKQUEUE_ENQUEUE >= 96 && WORKQUEUE_EXECUTE_END <= 127,
                   "workqueue subtypes must stay in 96..127");
 
@@ -88,10 +90,10 @@ HNG_STATIC_ASSERT(sizeof(struct workqueue_execute_end_event) == 24,
 /**
  * @brief workqueue 事件的完整记录：定长头 + 三种载荷的联合体。
  * @details 记录长度 = sizeof(workqueue_event_head) + 对应载荷，内核 reserve
- *          与采集侧长度表同源；载荷恒在偏移 112。
+ *          与采集侧长度表同源；载荷恒在偏移 120。
  */
 struct workqueue_event {
-    struct workqueue_event_head hdr;  ///< 定长 112 B 事件头
+    struct workqueue_event_head hdr;  ///< 定长 120 B 事件头
     union {
         struct workqueue_lifecycle_event enqueue_event;  ///< WORKQUEUE_ENQUEUE
         struct workqueue_lifecycle_event
@@ -101,17 +103,17 @@ struct workqueue_event {
     };
 };
 
-HNG_STATIC_ASSERT(sizeof(struct workqueue_event) == 168,
-                  "workqueue_event must stay 168 bytes");
+HNG_STATIC_ASSERT(sizeof(struct workqueue_event) == 176,
+                  "workqueue_event must stay 176 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event, enqueue_event) ==
-                      112,
-                  "workqueue_event.enqueue_event must stay at offset 112");
+                      120,
+                  "workqueue_event.enqueue_event must stay at offset 120");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event,
-                                     execute_start_event) == 112,
-                  "workqueue_event.execute_start_event must stay at offset 112");
+                                     execute_start_event) == 120,
+                  "workqueue_event.execute_start_event must stay at offset 120");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct workqueue_event, execute_end_event) ==
-                      112,
-                  "workqueue_event.execute_end_event must stay at offset 112");
+                      120,
+                  "workqueue_event.execute_end_event must stay at offset 120");
 
 /**
  * @brief workqueue 入队与执行事件的来源标志。

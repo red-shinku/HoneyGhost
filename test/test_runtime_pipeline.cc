@@ -389,7 +389,7 @@ hng::workqueue_semantic_data make_workqueue(uint32_t tid, uint64_t tstart,
     ev.head.corr.initiator = mk(initiator_pid, initiator_start);
     auto& payload = ev.data.emplace<hng::workqueue_exec_start_semantic_data>();
     payload.set_wq_name("kblockd");
-    payload.set_func_id(0x99);
+    payload.set_func("schedule_work");
     payload.set_cpu(3);
     return ev;
 }
@@ -436,14 +436,11 @@ hng::umh_semantic_data make_umh(uint32_t pid, uint64_t pstart, uint32_t ppid,
         auto& payload = ev.data.emplace<hng::umh_request_semantic_data>();
         payload.set_wait_mode(HNG_UMH_WAIT_PROC);
         payload.set_flags(HNG_UMH_F_WAIT_PROC);
-        payload.set_path_hash(0x99ULL);
         payload.set_argv0("modprobe");
     }
     else {
         auto& payload = ev.data.emplace<hng::umh_exec_semantic_data>();
-        payload.set_exec_pid(pid);
         payload.set_old_pid(pid);
-        payload.set_path_hash(0x99ULL);
         payload.set_latency_ns(1000);
     }
     return ev;
@@ -1187,8 +1184,7 @@ hng::io_uring_semantic_data make_io_uring(uint32_t pid, uint64_t pstart,
     ev.head.corr.matchType = hng::CorrMatchType::PTR;
     ev.head.corr.initiator = mk(initiator_pid, initiator_start);
     auto& payload = ev.data.emplace<hng::io_uring_async_start_semantic_data>();
-    payload.set_req_token(0x5678);
-    payload.set_worker_tid(tid);
+    payload.set_user_data(0x5678);
     return ev;
 }
 

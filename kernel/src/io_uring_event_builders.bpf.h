@@ -98,12 +98,10 @@ static __always_inline struct io_uring_event *hng_iou_reserve_complete(void)
  * @param[out] hdr 待填写的事件头。
  * @param[in] subject 事件主体任务。
  * @param[in] subtype 事件 SUBTYPE。
- * @param[in] ring_token 辅助环标识。
  */
 static __always_inline void hng_iou_init_head(struct io_uring_event_head *hdr,
                                               struct task_struct *subject,
-                                              enum io_uring_event_type subtype,
-                                              __u32 ring_token)
+                                              enum io_uring_event_type subtype)
 {
     if (!hdr || !subject) {
         return;
@@ -111,10 +109,10 @@ static __always_inline void hng_iou_init_head(struct io_uring_event_head *hdr,
     init_event_head_self(&hdr->head, subject);
     struct task_struct *parent = BPF_CORE_READ(subject, real_parent);
     init_event_head_parent(&hdr->head, parent);
-    hdr->head.type  = HNG_EVENT_IO_URING;
-    hdr->head.ret   = 0;
-    hdr->subtype    = (__u32)subtype;
-    hdr->ring_token = ring_token;
+    hdr->head.type = HNG_EVENT_IO_URING;
+    hdr->head.ret  = 0;
+    hdr->subtype   = (__u32)subtype;
+    hdr->pad       = 0;
     __builtin_memset(&hdr->corr, 0, sizeof(hdr->corr));
 }
 
@@ -149,6 +147,7 @@ static __always_inline void hng_iou_corr_from_req(
         return;
     }
     corr->id                   = entry->corr.id;
+    corr->parent_id            = entry->corr.parent_id;
     corr->initiator_pid        = entry->corr.initiator_pid;
     corr->kind                 = CORR_KIND_IO_URING_REQ;
     corr->match_type           = match_type;

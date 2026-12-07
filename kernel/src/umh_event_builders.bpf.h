@@ -78,6 +78,7 @@ static __always_inline void hng_umh_corr_from_entry(
         return;
     }
     corr->id                   = entry->id;
+    corr->parent_id            = entry->parent_id;
     corr->initiator_pid        = entry->initiator_pid;
     corr->kind                 = CORR_KIND_UMH;
     corr->match_type           = match_type;

@@ -329,9 +329,7 @@ void run_kthread_identity_and_type()
     birth.set_task_flags(0x400);
     birth.set_creator_tid(1234);
     birth.set_creator_task_kind(0);
-    birth.set_real_parent_pid(2);
     birth.set_creator_source(1);
-    birth.set_umh_hint(0);
     birth.set_creator_comm("systemd");
 
     const hng::RuntimeEvent event = RuntimePackaging::pack(
@@ -372,9 +370,7 @@ void run_kthread_identity_and_type()
     CHECK(birth_packed.creator_tid() == 1234, "创建者 tid 应被搬运");
     CHECK(birth_packed.creator_task_kind() == 0,
           "创建者类别是内核裸值，按 0..2 原样搬运");
-    CHECK(birth_packed.real_parent_pid() == 2 &&
-              birth_packed.creator_source() == 1 && birth_packed.umh_hint() == 0,
-          "其余数值字段应被搬运");
+    CHECK(birth_packed.creator_source() == 1, "创建者来源应被搬运");
     CHECK(birth_packed.creator_comm() == "systemd", "创建者进程名应被搬运");
 }
 
@@ -412,18 +408,13 @@ void run_kthread_payload_kinds()
     src.head.subtype     = hng::Subtype::RENAME;
     auto& rename_payload = src.data.emplace<hng::kthread_rename_semantic_data>();
     rename_payload.set_old_comm("kworker/0:0");
-    rename_payload.set_renamer_tid(2211);
-    rename_payload.set_renamer_task_kind(1);
     event =
         RuntimePackaging::pack(src, AttributionSnapshot{}, AttributionSnapshot{});
     CHECK(event.runtimeInfo.subtype == hng::Subtype::RENAME,
           "第 3 个载荷应为 RENAME");
     const hng::kthread_rename_semantic_data& rename_packed =
         std::get<hng::kthread_rename_semantic_data>(kthread_of(event).data);
-    CHECK(rename_packed.old_comm() == "kworker/0:0" &&
-              rename_packed.renamer_tid() == 2211 &&
-              rename_packed.renamer_task_kind() == 1,
-          "改名载荷内容应被搬运");
+    CHECK(rename_packed.old_comm() == "kworker/0:0", "改名载荷内容应被搬运");
 }
 
 /// @brief subtype 与变体故意错位：产物必须原样保留头里的值
@@ -459,11 +450,11 @@ void run_io_uring_packaging()
     src.head.corr.id        = 0x5678;
     src.head.corr.kind      = hng::CorrKind::IO_URING_REQ;
     src.head.corr.matchType = hng::CorrMatchType::PTR;
+    src.head.corr.parentId  = 0x9abc;
     src.head.corr.initiator = hng::Process{1234, 12340};
     auto& payload = src.data.emplace<hng::io_uring_submit_semantic_data>();
     payload.set_user_data(0xdeadbeef);
     payload.set_opcode(22);
-    payload.set_req_token(0x5678);
 
     const hng::RuntimeEvent event = RuntimePackaging::pack(
         std::move(src), make_subject(7, "nginx:1.25", 33, "/usr/sbin/nginx"),
@@ -477,6 +468,7 @@ void run_io_uring_packaging()
               event.runtimeInfo.taskKind == hng::TaskKind::IO_WORKER,
           "io_uring 执行线程与 iowq 类别应取事件头");
     CHECK(event.runtimeInfo.corr.id == 0x5678 &&
+              event.runtimeInfo.corr.parentId == 0x9abc &&
               event.runtimeInfo.corr.kind == hng::CorrKind::IO_URING_REQ &&
               event.runtimeInfo.corr.matchType == hng::CorrMatchType::PTR,
           "io_uring 关联块应原样取事件头");
@@ -489,8 +481,7 @@ void run_io_uring_packaging()
           "io_uring 提交载荷应保持为第 3 个变体");
     const auto& submit =
         std::get<hng::io_uring_submit_semantic_data>(packed->data);
-    CHECK(submit.user_data() == 0xdeadbeef && submit.opcode() == 22 &&
-              submit.req_token() == 0x5678,
+    CHECK(submit.user_data() == 0xdeadbeef && submit.opcode() == 22,
           "io_uring 载荷内容应被搬运");
 }
 
@@ -561,9 +552,7 @@ void run_umh_packaging()
     src.head.corr.matchType  = hng::CorrMatchType::GENERATION;
     src.head.corr.initiator  = hng::Process{1234, 12340};
     auto& payload            = src.data.emplace<hng::umh_exec_semantic_data>();
-    payload.set_exec_pid(4411);
     payload.set_old_pid(4411);
-    payload.set_path_hash(0x99ULL);
     payload.set_latency_ns(1234);
 
     const hng::RuntimeEvent event = RuntimePackaging::pack(
@@ -593,7 +582,7 @@ void run_umh_packaging()
     CHECK(packed != nullptr && packed->data.index() == 1,
           "umh 落地载荷应保持为第 2 个变体");
     const auto& exec = std::get<hng::umh_exec_semantic_data>(packed->data);
-    CHECK(exec.exec_pid() == 4411 && exec.latency_ns() == 1234,
+    CHECK(exec.old_pid() == 4411 && exec.latency_ns() == 1234,
           "umh 载荷内容应被搬运");
 }
 

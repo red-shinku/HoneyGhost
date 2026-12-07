@@ -9,16 +9,17 @@ package hng;
 // 字段按内核事实重新定义，不组合任何 eBPF 侧数据结构。
 // ============================================================
 
-// 内核线程诞生事件：创建者身份同时出现在事件头的关联块里。
+// 内核线程诞生事件：创建者身份在关联块，新线程的父进程身份在事件头
 message kthread_birth_data
 {
+    reserved 4, 6;
+    reserved "real_parent_pid", "umh_hint";
+
     uint64 task_flags       = 1;  // 新内核线程的 task_struct.flags
     uint32 creator_tid      = 2;  // 创建线程的 tid
     // 创建者类别，取值同 kernel/include/task_kind_types.h；0=user 1=kthread
     uint32 creator_task_kind = 3;
-    uint32 real_parent_pid   = 4;  // 新线程 real_parent 的 TGID
     uint32 creator_source    = 5;  // 0=wake_up_new_task 直连 1=kthread_create 补正
-    uint32 umh_hint          = 6;  // 1=疑似 usermodehelper 子进程
     string creator_comm      = 7;  // 创建者进程名
 }
 
@@ -31,11 +32,11 @@ message kthread_exit_data
     uint64 task_flags  = 4;  // 退出线程的 task_struct.flags
 }
 
-// 内核线程改名事件；改名后的新 comm 在事件头
+// 内核线程改名事件；改名后的新 comm 在事件头，执行者恒为该内核线程自身
 message kthread_rename_data
 {
-    string old_comm    = 1;  // 改名前的进程名
-    uint32 renamer_tid = 2;  // 执行改名的线程 tid
-    // 执行改名的任务类别，取值同上
-    uint32 renamer_task_kind = 3;
+    reserved 2, 3;
+    reserved "renamer_tid", "renamer_task_kind";
+
+    string old_comm = 1;  // 改名前的进程名
 }
