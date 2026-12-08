@@ -8,15 +8,15 @@
 ### Added
 
 - 47 个 tracepoint 探针；完善事件信息。  
+- 新增 workqueue、io_uring、kthread、net、umh(user mode helper) 类探针。
+  各为一类 TYPE。对于异步工作，可以建立子系统内的局部关联。
 
 ### Changed
 
 - 默认采集全部事件，写在 `role_filter.conf` 黑名单中的角色事件不采集，白名单只在
-  黑名单命中时作为例外生效。使用 `hghost role list -i/--ignored` 查看被忽略的角色。
-- 事件由 TYPE、SUBTYPE 标识。现状 TYPE 只有内核事件（现标为type=syscall）一种，分九个 SUBTYPE：
-  `process`、`exec`、`credential`、`namespace`、
-  `file`、`memory`、`network`、`kernel`、`signal`。
-  原顶层 type 的 file、network、ipc 被收敛到 SUBTYPE 下。
+  黑名单命中时作为例外生效。
+- 事件由 TYPE、SUBTYPE 分类。
+  原顶层 TYPE 的 file、network、ipc 被收敛到 syscalls 的 SUBTYPE 下。
 - `hghost events -t/--type` 改为按子类型过滤。
 
 ### Fixed

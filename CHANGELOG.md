@@ -8,15 +8,15 @@ Records user- and deployment-visible changes. The format follows Keep a Changelo
 ### Added
 
 - 47 tracepoint probes; improved event information.
+- Added workqueue, io_uring, kthread, net(kernel net subsystem), and umh (user mode helper) probe categories.
+  Each is a separate TYPE. For asynchronous work, local correlations within a subsystem can be established.
 
 ### Changed
 
-- All events are collected by default. Events for roles listed in the blacklist in `role_filter.conf` are not collected. The whitelist takes effect as an exception only when the blacklist is hit. Use `hghost role list -i/--ignored` to view ignored roles.
-- Events are identified by TYPE and SUBTYPE. Currently, TYPE has only one value: kernel events (now labeled `type=syscall`), which are divided into nine SUBTYPEs:
-  `process`, `exec`, `credential`, `namespace`,
-  `file`, `memory`, `network`, `kernel`, `signal`.
-  The former top-level type values `file`, `network`, and `ipc` have been consolidated under SUBTYPE.
-- `hghost events -t/--type` now filters by subtype.
+- All events are collected by default. Role events listed in the `role_filter.conf` blacklist are not collected, and the whitelist only takes effect as an exception when the blacklist is matched. 
+- Events are classified by TYPE and SUBTYPE.
+  The original top-level TYPEs file, network, and ipc have been consolidated under the syscalls SUBTYPE.
+- `hghost events -t/--type` has been changed to filter by subtype.
 
 ### Fixed
 
