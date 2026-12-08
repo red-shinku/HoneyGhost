@@ -124,7 +124,7 @@ struct io_uring_async_start_event {
     __u64 user_data;   ///< 用户提供的 user_data
     __u32 opcode;      ///< IORING_OP_*
     __u32 work_flags;  ///< tracepoint 的 flags 字段
-    __u32 rw;          ///< tracepoint 的 rw 字段
+    __u32 rw;          ///< tracepoint 的 rw 字段；目标内核没有该字段时为 0
 };
 
 HNG_STATIC_ASSERT(sizeof(struct io_uring_async_start_event) == 24,

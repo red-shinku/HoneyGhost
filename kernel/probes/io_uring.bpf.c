@@ -9,6 +9,8 @@
  */
 
 #include "kernel/include/vmlinux.h"
+#include "kernel/src/vmlinux_field.h"
+
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/corr_task_stack.bpf.h"
 #include "kernel/include/io_uring_event.h"
@@ -464,11 +466,16 @@ int trace_io_uring_async_start(
         return 0;
     }
     hng_iou_init_head(&event->hdr, task, IO_URING_ASYNC_START);
-    event->hdr.corr                      = frame;
-    event->async_start_event.user_data   = BPF_CORE_READ(ctx, user_data);
-    event->async_start_event.opcode      = opcode;
-    event->async_start_event.work_flags  = (__u32)BPF_CORE_READ(ctx, flags);
-    event->async_start_event.rw          = BPF_CORE_READ(ctx, rw);
+    event->hdr.corr = frame;
+    struct trace_event_raw_io_uring_queue_async_work___hng *async_ctx =
+        (struct trace_event_raw_io_uring_queue_async_work___hng *)ctx;
+    event->async_start_event.user_data  = BPF_CORE_READ(ctx, user_data);
+    event->async_start_event.opcode     = opcode;
+    event->async_start_event.work_flags = (__u32)BPF_CORE_READ(ctx, flags);
+    //! @note rw 自 Linux 6.9 起才有；旧目标内核跳过读取，载荷保持 0。
+    if (bpf_core_field_exists(async_ctx->rw)) {
+        event->async_start_event.rw = BPF_CORE_READ(async_ctx, rw);
+    }
     hng_iou_submit(event);
     return 0;
 }

@@ -57,7 +57,7 @@ message io_uring_async_start_data
     uint64 user_data  = 3;  // 用户提供的 user_data
     uint32 opcode     = 4;  // IORING_OP_*
     uint32 work_flags = 5;  // queue_async_work tracepoint 的 flags
-    uint32 rw         = 7;  // queue_async_work tracepoint 的 rw
+    uint32 rw         = 7;  // queue_async_work tracepoint 的 rw；旧内核无此字段时为 0
 }
 
 // 请求完成或失败
