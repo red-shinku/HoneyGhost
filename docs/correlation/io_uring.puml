@@ -18,9 +18,9 @@ participant "事件流" as U
 == 建 ring ==
 P -> C : io_uring_setup()
 C -> A : 取 ring 令牌
-A --> C : ring_token
-C -> RM : 写 {ring_token, 属主, flags(SQPOLL/IOPOLL), sq_thread_pid}
-C -> U : RING_CREATE 事件（corr.id = ring_token, kind=IO_URING_RING）
+A --> C : ring 令牌
+C -> RM : 写 {ring 令牌, 属主, flags(SQPOLL/IOPOLL), sq_thread_pid}
+C -> U : RING_CREATE 事件（corr.id = ring 令牌, kind=IO_URING_RING）
 
 == 注册（security 关注点） ==
 P -> C : io_uring_register(opcode, nr_args)

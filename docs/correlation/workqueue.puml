@@ -31,7 +31,7 @@ else 放行
   else delay > 0
     Q -> T : 按 &dwork->timer 写 {id, 发起者, expect_work=&dwork->work}
   end
-  Q -> U : ENQUEUE 事件 + event_corr{id, kind=WORK_ITEM, initiator}
+  Q -> U : ENQUEUE 事件 + event_corr{id, parent_id, kind=WORK_ITEM, initiator}
 end
 
 == 延迟工作：定时器回调入队（跳链） ==
@@ -40,7 +40,7 @@ TQ -> M : 先按 work* 查
 alt pending 未命中 且 in_softirq()
   TQ -> T : 按 work + offsetof(delayed_work, timer) 反推 timer* 查
   alt expect_work == work（认领成功）
-    T -> M : 提升为 pending 条目（继承 id 与发起者）
+    T -> M : 提升为 pending 条目（原样复制 id / parent_id 与发起者）
     TQ -> T : 删除 timer 条目
   else 认领失败
     TQ -> TQ : chain_reject++

@@ -18,7 +18,7 @@ participant "事件流" as U
 P -> R : call_usermodehelper_exec(sub_info, wait)
 R -> A : 取一个 id
 A --> R : id（链的起点）
-R -> M1 : 写 {id, 发起者, path_hash, wait, ts}
+R -> M1 : BPF_NOEXIST 写 {id, 发起者, path_hash, wait, state=CREATED}
 R -> U : UMH_REQUEST 事件（主体=发起者）
 
 == ② 子进程出生（子任务自己的上下文） ==
@@ -33,9 +33,9 @@ X -> M2 : 按 pid 查
 alt 命中
   M2 --> X : {id, path_hash}
   X -> M2 : 删除
-  X -> U : UMH_EXEC 事件（match_kind=0，主体=新用户进程）
+  X -> U : UMH_EXEC 事件（match_type=GENERATION，主体=新用户进程）
 else 未命中
-  X -> X : 时间窗 + path_hash 软匹配（match_kind=1）或 corr_orphan++
+  X -> X : 时间窗 + path_hash 软匹配（SOFT_TIME）或 corr_orphan++（ORPHAN）
   X -> U : UMH_EXEC 事件（仍提交，低频路径允许无发起者）
 end
 @enduml
