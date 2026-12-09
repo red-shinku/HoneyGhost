@@ -5,11 +5,13 @@
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-09
+
 ### Added
 
 - 47 个 tracepoint 探针；完善事件信息。  
 - 新增 workqueue、io_uring、kthread、net、umh(user mode helper) 类探针。
-  各为一类 TYPE。对于异步工作，可以建立子系统内的局部关联。
+  更全面地覆盖系统行为。可以建立子系统内的事件关联，还原网络连接、异步工作执行链。
 
 ### Changed
 
@@ -17,10 +19,11 @@
   黑名单命中时作为例外生效。
 - 事件由 TYPE、SUBTYPE 分类。
   原顶层 TYPE 的 file、network、ipc 被收敛到 syscalls 的 SUBTYPE 下。
-- `hghost events -t/--type` 改为按子类型过滤。
+- 将 MIT 许可证更换为 Apache-2.0。
 
 ### Fixed
 
+- fchmodat 探针对 args 的越界读。
 - 订阅事件流在持续过载时，CLI客户端无法收到丢事件计数。
 
 ## [v0.1.2] - 2026-11-16

@@ -4,23 +4,13 @@
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Go 1.26](https://img.shields.io/badge/-Go%201.26-00ADD8?logo=go&logoColor=white)
 ![eBPF](https://img.shields.io/badge/-eBPF-00AEEF?logo=ebpf&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-blue)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 [English](README.md) | **简体中文**
 
-HoneyGhost 是一个基于 eBPF 的 Linux 运行时可观测代理。它可以追踪用户程序的系统调用、从多个角度覆盖内核层面的行为——内核线程、部分内核子系统和模块，并为子系统内的异步工作建立关联。目前产出六类事件：
+HoneyGhost 是一个基于 eBPF 的 Linux 运行时可观测代理。它可以追踪用户程序的系统调用、从多个角度覆盖内核层面的行为——内核线程、部分内核子系统和模块，并为子系统内的异步工作建立关联。
 
-| 事件类型 | 覆盖 |
-| --- | --- |
-| `syscall` | 进程生命周期、exec、凭据、命名空间、文件、内存、网络、内核模块/BPF/kexec/reboot 等特权操作与信号 |
-| `kthread` | 内核线程诞生、退出、改名 |
-| `workqueue` | 工作项入队、开始执行、结束 |
-| `io_uring` | ring 创建/注册、请求提交、异步执行、完成 |
-| `net` | 内核 socket 创建、发送、控制面变更 |
-| `umh` | 内核请求执行用户态程序、exec 落地 |
-
-同一次异步操作产生的事件共享关联令牌与发起者身份；嵌套工作项还带父边，因此事件流
-可以按链阅读，而不是一组孤立记录。HoneyGhost 维护进程、角色（systemd 服务与
+HoneyGhost 维护进程、角色（systemd 服务与
 containerd 容器）和上下文（context）的实时视图，并通过本地 Unix socket 把这些视图和
 过滤后的关联事件流提供给 `hghost` 命令行客户端。
 
@@ -40,6 +30,17 @@ containerd 容器）和上下文（context）的实时视图，并通过本地 U
   以及按角色、上下文、PID/TID、任务类别、关联与发起者身份的过滤，支持布尔表达式。
 - **本地 CLI**：`hghost` 查询角色、上下文、进程、运行时统计与丢事件计数，或以表格 /
   JSON Lines 输出事件流。
+
+目前产出六类事件：
+
+| 事件类型 | 覆盖 |
+| --- | --- |
+| `syscall` | 进程生命周期、exec、凭据、命名空间、文件、内存、网络、内核模块/BPF/kexec/reboot 等特权操作与信号 |
+| `kthread` | 内核线程诞生、退出、改名 |
+| `workqueue` | 工作项入队、开始执行、结束 |
+| `io_uring` | ring 创建/注册、请求提交、异步执行、完成 |
+| `net` | 内核 socket 创建、发送、控制面变更 |
+| `umh` | 内核请求执行用户态程序、exec 落地 |
 
 ## 架构
 
@@ -246,4 +247,4 @@ scripts/test-cli-e2e.sh   # 与 C++ CLIServer 的端到端测试
 
 ## 致谢与许可
 
-[LINUX DO](https://linux.do/) ; [MIT](LICENSE)
+[LINUX DO](https://linux.do/) ; [Apache-2.0](LICENSE)

@@ -5,22 +5,25 @@ Records user- and deployment-visible changes. The format follows Keep a Changelo
 
 ## [Unreleased]
 
+## [v0.2.0] - 2026-12-09
+
 ### Added
 
 - 47 tracepoint probes; improved event information.
-- Added workqueue, io_uring, kthread, net(kernel net subsystem), and umh (user mode helper) probe categories.
-  Each is a separate TYPE. For asynchronous work, local correlations within a subsystem can be established.
+- Added workqueue, io_uring, kthread, net, and umh (user mode helper) probe categories.
+  More comprehensive coverage of system behavior. Event correlation within subsystems can be established to reconstruct network connections and asynchronous work execution chains.
 
 ### Changed
 
-- All events are collected by default. Role events listed in the `role_filter.conf` blacklist are not collected, and the whitelist only takes effect as an exception when the blacklist is matched. 
+- All events are collected by default. Role events written in the `role_filter.conf` blacklist are not collected. The whitelist takes effect as an exception only when the blacklist is matched.
 - Events are classified by TYPE and SUBTYPE.
-  The original top-level TYPEs file, network, and ipc have been consolidated under the syscalls SUBTYPE.
-- `hghost events -t/--type` has been changed to filter by subtype.
+  The original top-level TYPEs file, network, and ipc have been consolidated under the SUBTYPE of syscalls.
+- License changed from MIT to Apache-2.0.
 
 ### Fixed
 
-- When the subscribed event stream remains overloaded, the CLI client cannot receive the dropped event count.
+- Out-of-bounds read of args in the fchmodat probe.
+- When the subscribed event stream is continuously overloaded, the CLI client cannot receive the dropped event count.
 
 ## [v0.1.2] - 2026-11-16
 
