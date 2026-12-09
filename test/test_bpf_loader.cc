@@ -655,6 +655,8 @@ void verify_workqueue_lifecycle()
         REQUIRE(maps.counters_map().spec().max_entries == 16);
         REQUIRE(maps.name_watch_map().spec().type == BPF_MAP_TYPE_LPM_TRIE);
         REQUIRE(maps.func_watch_map().spec().max_entries == 8192);
+        REQUIRE(maps.page_watch_map().spec().type == BPF_MAP_TYPE_HASH);
+        REQUIRE(maps.page_watch_map().spec().max_entries == 8192);
 
         REQUIRE(loader->attach());
         REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);

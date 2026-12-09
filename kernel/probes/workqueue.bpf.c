@@ -2,7 +2,8 @@
  * @file workqueue.bpf.c
  * @brief workqueue 工作项生命周期探针（TYPE=HNG_EVENT_WORKQUEUE）
  * @details 入队侧建立关联表并分配令牌，执行侧只有命中关联表的工作项才提交；
- *          延迟工作按 timer 表反查，执行中再入队从 task storage 令牌栈继承。
+ *          延迟工作由定时器回调经交接表带入令牌，执行中再入队从 task
+ *          storage 令牌栈继承。
  * @author red_shinku
  * @date 2026.12.05
  */
@@ -76,19 +77,6 @@ static __always_inline void hng_wq_init_queued_entry(
 }
 
 /**
- * @brief 把 timer 项转成待入队项。
- */
-static __always_inline void hng_wq_claim_timer(
-    struct corr_entry *entry, const struct hng_wq_timer_value *tv, __u64 now)
-{
-    *entry            = tv->corr;
-    entry->submit_ts  = now;
-    entry->expire_ts  = 0;
-    entry->state      = CORR_S_QUEUED;
-    entry->match_type = CORR_MATCH_PTR;
-}
-
-/**
  * @brief 写入已入队表项；同键冲突按陈旧或拒绝处理。
  * @return 0 成功；-HNG_EEXIST 冲突；其它负数写入失败。
  */
@@ -159,6 +147,11 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
     if (!ctx) {
         return 0;
     }
+    //! @note 忽略名单先于所有路径生效，含链继承与定时器交接
+    if (!hng_should_collect()) {
+        hng_wq_count(HNG_WQ_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
     struct work_struct *work = (struct work_struct *)BPF_CORE_READ(ctx, work);
     if (!work) {
         return 0;
@@ -171,28 +164,37 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
     __builtin_memset(wq_name, 0, sizeof(wq_name));
     hng_read_trace_loc(wq_name, sizeof(wq_name), ctx, loc);
 
-    __u64 now       = bpf_ktime_get_ns();
-    __u64 work_key  = (__u64)work;
-    __u64 timer_key = hng_wq_timer_key(work);
-    __u32 flags     = 0;
+    __u64 now      = bpf_ktime_get_ns();
+    __u64 work_key = (__u64)work;
+    __u32 flags    = 0;
     struct corr_entry entry;
     __builtin_memset(&entry, 0, sizeof(entry));
 
-    struct hng_wq_timer_value *timer =
-        timer_key == 0 ? NULL : bpf_map_lookup_elem(&hng_wq_timer, &timer_key);
-    __u64 jiffies  = bpf_jiffies64();
     int from_timer = 0;
-    if (timer && timer->expect_work == work_key && timer->function == function &&
-        (timer->expire_jiffies == 0 || jiffies >= timer->expire_jiffies)) {
-        hng_wq_claim_timer(&entry, timer, now);
-        flags      |= HNG_WQ_F_FROM_TIMER;
-        from_timer  = 1;
-        bpf_map_delete_elem(&hng_wq_timer, &timer_key);
+    struct hng_wq_claimed_value *claimed =
+        bpf_map_lookup_elem(&hng_wq_claimed, &work_key);
+    if (claimed) {
+        if (claimed->function == function) {
+            entry             = claimed->corr;
+            entry.submit_ts   = now;
+            entry.expire_ts   = 0;
+            entry.state       = CORR_S_QUEUED;
+            entry.match_type  = CORR_MATCH_PTR;
+            flags            |= HNG_WQ_F_FROM_TIMER;
+            from_timer        = 1;
+        }
+        else {
+            hng_wq_count(HNG_WQ_CNT_FUNC_MISMATCH);
+        }
+        bpf_map_delete_elem(&hng_wq_claimed, &work_key);
     }
-    else if (timer && timer->expect_work == work_key) {
-        //! @note 同一 work 在 timer 到期前被直接入队：旧 ARM 生命周期作废
-        bpf_map_delete_elem(&hng_wq_timer, &timer_key);
-        hng_wq_count(HNG_WQ_CNT_CORR_ABORT);
+    else {
+        // 入队未经过定时器：残留的装载项作废
+        __u64 timer_key = hng_wq_timer_key(work);
+        if (timer_key && bpf_map_lookup_elem(&hng_wq_timer, &timer_key)) {
+            bpf_map_delete_elem(&hng_wq_timer, &timer_key);
+            hng_wq_count(HNG_WQ_CNT_CORR_ABORT);
+        }
     }
 
     if (!from_timer) {
@@ -224,12 +226,11 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
 
     struct hng_wq_pending_value pending;
     __builtin_memset(&pending, 0, sizeof(pending));
-    pending.corr        = entry;
-    pending.function    = function;
-    pending.expect_work = 0;
-    pending.queued_ts   = now;
-    pending.req_cpu     = req_cpu;
-    pending.flags       = flags;
+    pending.corr      = entry;
+    pending.function  = function;
+    pending.queued_ts = now;
+    pending.req_cpu   = req_cpu;
+    pending.flags     = flags;
     __builtin_memcpy(pending.wq_name, wq_name, sizeof(pending.wq_name));
 
     if (hng_wq_insert_pending(work_key, &pending, now) != 0) {
@@ -246,12 +247,19 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
  * @param[in] work 嵌入的 work_struct。
  * @param[in] delay 延迟 jiffies。
  * @return 始终返回 0。
+ * @note delay 为 0 时内核直接入队，不写 timer 表；被忽略进程不建表。
  */
 static __always_inline int hng_wq_arm_delayed(struct workqueue_struct *wq,
                                               struct work_struct *work,
                                               unsigned long delay)
 {
     if (!wq || !work) {
+        return 0;
+    }
+    if (!hng_should_collect()) {
+        return 0;
+    }
+    if (delay == 0) {
         return 0;
     }
     __u64 function = hng_wq_function(work);
@@ -300,10 +308,7 @@ static __always_inline int hng_wq_arm_delayed(struct workqueue_struct *wq,
     }
     struct hng_wq_timer_value value;
     __builtin_memset(&value, 0, sizeof(value));
-    value.corr           = entry;
-    value.expect_work    = (__u64)work;
-    value.function       = function;
-    value.expire_jiffies = bpf_jiffies64() + (__u64)delay;
+    value.corr = entry;
     if (bpf_map_update_elem(&hng_wq_timer, &timer_key, &value, BPF_ANY) != 0) {
         hng_wq_count(HNG_WQ_CNT_CORR_ORPHAN);
     }
@@ -334,6 +339,38 @@ int trace_workqueue_mod_delayed(struct pt_regs *ctx)
         return 0;
     }
     return hng_wq_arm_delayed(wq, &dwork->work, delay);
+}
+
+/**
+ * @brief 延迟工作定时器到期：把 timer 项交接给 claimed 表。
+ * @param[in] ctx kprobe 入口；PARM1 为 timer_list*。
+ * @return 始终返回 0。
+ * @note 只在 timer 表命中时交接；写入 claimed 后删除 timer 项。
+ */
+SEC("kprobe/delayed_work_timer_fn")
+int trace_workqueue_delayed_timer(struct pt_regs *ctx)
+{
+    __u64 timer_key = (__u64)PT_REGS_PARM1(ctx);
+    if (!timer_key) {
+        return 0;
+    }
+    struct hng_wq_timer_value *timer =
+        bpf_map_lookup_elem(&hng_wq_timer, &timer_key);
+    if (!timer) {
+        return 0;
+    }
+
+    __u64 work_key =
+        timer_key - bpf_core_field_offset(struct delayed_work, timer);
+    struct hng_wq_claimed_value claimed;
+    __builtin_memset(&claimed, 0, sizeof(claimed));
+    claimed.corr     = timer->corr;
+    claimed.function = hng_wq_function((struct work_struct *)work_key);
+    if (bpf_map_update_elem(&hng_wq_claimed, &work_key, &claimed, BPF_ANY)) {
+        hng_wq_count(HNG_WQ_CNT_CORR_ORPHAN);
+    }
+    bpf_map_delete_elem(&hng_wq_timer, &timer_key);
+    return 0;
 }
 
 /**

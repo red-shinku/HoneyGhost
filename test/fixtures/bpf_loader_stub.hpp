@@ -141,12 +141,12 @@ inline hng_test_map_spec hng_test_wq_page_watch_map_spec()
 
 inline hng_test_map_spec hng_test_wq_pending_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 120, 8192};
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 112, 8192};
 }
 
 inline hng_test_map_spec hng_test_wq_timer_map_spec()
 {
-    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 80, 4096};
+    return hng_test_map_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint64_t), 56, 4096};
 }
 
 inline hng_test_map_spec hng_test_wq_running_map_spec()

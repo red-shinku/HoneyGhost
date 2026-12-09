@@ -83,18 +83,26 @@ static __always_inline void count_workqueue_reserve_failure(void)
 
 /**
  * @brief 延迟工作的 timer 表项。
- * @details corr 的 expire_ts 不参与 timer 判旧；延迟参数以 jiffies 计，
- *          故单独保存 expire_jiffies。
+ * @details 只保存装载时的令牌；到期由 delayed_work_timer_fn 交接。
  */
 struct hng_wq_timer_value {
     struct corr_entry corr;  ///< 令牌与发起者快照
-    __u64 expect_work;       ///< 期望反推得到的 work 指针
-    __u64 function;          ///< 装载时读取的 work->func
-    __u64 expire_jiffies;    ///< 到期 jiffies
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_wq_timer_value) == 80,
-                  "hng_wq_timer_value must stay 80 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_timer_value) == 56,
+                  "hng_wq_timer_value must stay 56 bytes");
+
+/**
+ * @brief 定时器回调向入队侧交接的表项。
+ * @details 只在定时器回调与入队之间做一次性交接，入队命中即删。
+ */
+struct hng_wq_claimed_value {
+    struct corr_entry corr;  ///< 定时器装载时分配的令牌
+    __u64 function;          ///< 交接时读取的 work->func
+};
+
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_claimed_value) == 64,
+                  "hng_wq_claimed_value must stay 64 bytes");
 
 /**
  * @brief 已入队工作项表项。
@@ -103,15 +111,14 @@ HNG_STATIC_ASSERT(sizeof(struct hng_wq_timer_value) == 80,
 struct hng_wq_pending_value {
     struct corr_entry corr;  ///< 令牌与发起者快照
     __u64 function;          ///< work->func
-    __u64 expect_work;       ///< timer 认领时校验的 work 指针
     __u64 queued_ts;         ///< 入队时刻 ktime
     __u32 req_cpu;           ///< 请求 CPU
     __u32 flags;             ///< @see enum hng_wq_flags
     char wq_name[32];        ///< 队列名
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_wq_pending_value) == 120,
-                  "hng_wq_pending_value must stay 120 bytes");
+HNG_STATIC_ASSERT(sizeof(struct hng_wq_pending_value) == 112,
+                  "hng_wq_pending_value must stay 112 bytes");
 
 /**
  * @brief 正在执行的工作项表项。
@@ -149,6 +156,17 @@ struct {
     __type(key, __u64);
     __type(value, struct hng_wq_timer_value);
 } hng_wq_timer SEC(".maps");
+
+/**
+ * @brief work 指针 → 定时器交接表项；LRU，跨 CPU。
+ * @note 只在定时器回调与入队之间做一次性交接，命中即删。
+ */
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 4096);
+    __type(key, __u64);
+    __type(value, struct hng_wq_claimed_value);
+} hng_wq_claimed SEC(".maps");
 
 /**
  * @brief 执行线程 tid → 正在执行表项。
@@ -237,14 +255,21 @@ static __always_inline int hng_wq_name_watched(const char *name)
  * @param function work->func。
  * @param[out] flags 输出命中的来源标志。
  * @return 放行为 true。
- * @note 用户上下文且过角色过滤即可放行；其余需命中队列名或函数关注表。
+ * @note 先按忽略名单排除；用户上下文只记来源位，其余需命中队列名或函数
+ *       关注表。
  */
 static __always_inline int hng_wq_admit(const char *name, __u64 function,
                                         __u32 *flags)
 {
-    __u32 result             = 0;
+    __u32 result = 0;
+    if (!hng_should_collect()) {
+        if (flags) {
+            *flags = 0;
+        }
+        return 0;
+    }
     struct task_struct *task = (struct task_struct *)bpf_get_current_task();
-    if (task && hng_task_kind(task) == TASK_USER && hng_should_collect()) {
+    if (task && hng_task_kind(task) == TASK_USER) {
         result |= HNG_WQ_F_USER_CTX;
     }
     if (hng_wq_name_watched(name)) {

@@ -44,20 +44,24 @@ class WorkqueueProbeMaps {
     /// @brief 函数关注表 map
     BpfMapView func_watch_map() const noexcept { return func_watch_; }
 
+    /// @brief 模块 text 页关注表 map
+    BpfMapView page_watch_map() const noexcept { return page_watch_; }
+
    private:
     friend class WorkqueueProbeLoader;
 
     WorkqueueProbeMaps(BpfMapView events, BpfMapView reserve,
                        BpfMapView role_filter, BpfMapView corr_config,
                        BpfMapView counters, BpfMapView name_watch,
-                       BpfMapView func_watch) noexcept
+                       BpfMapView func_watch, BpfMapView page_watch) noexcept
         : events_(std::move(events)),
           reserve_(std::move(reserve)),
           role_filter_(std::move(role_filter)),
           corr_config_(std::move(corr_config)),
           counters_(std::move(counters)),
           name_watch_(std::move(name_watch)),
-          func_watch_(std::move(func_watch))
+          func_watch_(std::move(func_watch)),
+          page_watch_(std::move(page_watch))
     {
     }
 
@@ -68,6 +72,7 @@ class WorkqueueProbeMaps {
     BpfMapView counters_;
     BpfMapView name_watch_;
     BpfMapView func_watch_;
+    BpfMapView page_watch_;
 };
 
 }  // namespace hng
