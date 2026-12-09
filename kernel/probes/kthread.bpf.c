@@ -1,9 +1,9 @@
 /**
  * @file kthread.bpf.c
  * @brief 内核线程生命周期探针（TYPE=HNG_EVENT_KTHREAD）
- * @details 对 wake_up_new_task / kthread_create_on_node / sched_process_exit /
- *          task_rename 四个 hook 只处理内核线程；事件走 kthread_events，
- *          记录长度按 SUBTYPE 在编译期确定。
+ * @details 对 wake_up_new_task / kthread_create_on_node / kernel_thread /
+ *          sched_process_exit / __set_task_comm 五个 hook 只处理内核线程；
+ *          事件走 kthread_events，记录长度按 SUBTYPE 在编译期确定。
  * @author red_shinku
  * @date 2026.12.04
  */
@@ -16,19 +16,19 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
-#include "kernel/src/kernel_helpers.bpf.h"
 #include "kernel/src/kthread_maps.bpf.h"
 #include "kernel/src/kthread_event_builders.bpf.h"
 #include "kernel/src/kthread_event_commit.bpf.h"
 
 /**
  * @brief 内核线程诞生事件。
- * @details 主体是新线程自身；创建者优先取 kthread_create_on_node 登记的
- *          请求者，缺失时退回 current。
+ * @details 主体是新线程自身；创建者优先取 kernel_thread 按线程名登记的
+ *          请求者，缺失时区分 kthreadd 代办与 current 直连。
  * @param[in] ctx kprobe 寄存器上下文，PARM1 = struct task_struct *child。
  * @return 始终返回 0；非内核线程、线程与事件空间不足时跳过提交。
  * @note 只处理 pid == tgid 的内核线程；线程创建不在此提交。
- * @note 请求者表命中后即删除表项；未命中时 creator_source=0。
+ * @note 待诞生表命中后即删除表项；creator_source 见
+ *       struct kthread_birth_event。
  */
 SEC("kprobe/wake_up_new_task")
 int trace_kthread_birth(struct pt_regs *ctx)
@@ -51,8 +51,7 @@ int trace_kthread_birth(struct pt_regs *ctx)
         return 0;
     }
 
-    //! @note 创建者默认取 current；请求者表命中时改用登记的请求者身份
-    __u32 child_pid     = BPF_CORE_READ(child, pid);
+    //! @note 创建者先查待诞生表；命中才视为真实请求者
     __u32 creator_pid   = 0;
     __u32 creator_tid   = 0;
     __u32 creator_kind  = TASK_USER;
@@ -61,23 +60,29 @@ int trace_kthread_birth(struct pt_regs *ctx)
     char creator_comm[16];
     __builtin_memset(creator_comm, 0, sizeof(creator_comm));
 
-    struct hng_kthread_spawn_info *info =
-        bpf_map_lookup_elem(&hng_kthread_spawn, &child_pid);
-    if (info) {
-        //! @note 表项只存请求者组长身份，creator_tid 取同一标识
-        creator_pid   = info->requester_pid;
-        creator_tid   = info->requester_pid;
-        creator_kind  = info->requester_task_kind;
-        creator_start = info->requester_start_time;
-        __builtin_memcpy(creator_comm, info->requester_comm,
-                         sizeof(creator_comm));
+    char child_comm[16];
+    __builtin_memset(child_comm, 0, sizeof(child_comm));
+    BPF_CORE_READ_STR_INTO(&child_comm, child, comm);
+
+    struct hng_kthread_requester_info *pending =
+        bpf_map_lookup_elem(&hng_kthread_pending, &child_comm);
+    if (pending) {
+        creator_pid   = pending->pid;
+        creator_tid   = pending->tid;
+        creator_kind  = pending->task_kind;
+        creator_start = pending->start_time;
+        __builtin_memcpy(creator_comm, pending->comm, sizeof(creator_comm));
         creator_source = 1;
-        bpf_map_delete_elem(&hng_kthread_spawn, &child_pid);
+        bpf_map_delete_elem(&hng_kthread_pending, &child_comm);
     }
     else {
         struct task_struct *creator =
             (struct task_struct *)bpf_get_current_task();
-        if (creator) {
+        if (creator && BPF_CORE_READ(creator, pid) == HNG_KTHREADD_PID) {
+            //! @note kthreadd 代办创建，不是真实发起者，证据不足
+            creator_source = 2;
+        }
+        else if (creator) {
             creator_tid                = BPF_CORE_READ(creator, pid);
             creator_kind               = hng_task_kind(creator);
             struct task_struct *leader = BPF_CORE_READ(creator, group_leader);
@@ -108,44 +113,84 @@ int trace_kthread_birth(struct pt_regs *ctx)
 
 /**
  * @brief 登记 kthread_create_on_node 的真实请求者。
- * @param[in] ctx kretprobe 寄存器上下文，RC = struct task_struct *。
- * @return 始终返回 0；返回 NULL、ERR_PTR 或读取失败时跳过登记。
- * @note 键是新线程 tid；wake_up_new_task 侧的诞生探针消费并删除。
- * @note 表项只覆盖 kthread_create 路径的补正，未命中时由诞生探针退回 current。
+ * @param[in] ctx kprobe 寄存器上下文，PARM1 = 线程函数，
+ *            PARM2 = 线程函数入参。
+ * @return 始终返回 0。
+ * @note 按 (threadfn, data) 登记 current 的身份，由 kernel_thread 入口消费。
+ * @note 未消费的条目由 LRU 回收，容量 1024。
  */
-SEC("kretprobe/kthread_create_on_node")
-int trace_kthread_create_return(struct pt_regs *ctx)
+SEC("kprobe/kthread_create_on_node")
+int trace_kthread_create(struct pt_regs *ctx)
 {
-    __u64 ret = PT_REGS_RC(ctx);
-    if (!ret || ret > (__u64)-4096) {
-        return 0;
-    }
-
-    struct task_struct *child = (struct task_struct *)ret;
-    __u32 child_pid           = BPF_CORE_READ(child, pid);
-    if (!child_pid) {
-        return 0;
-    }
+    struct hng_kthread_requester_key key;
+    __builtin_memset(&key, 0, sizeof(key));
+    key.threadfn                  = (__u64)PT_REGS_PARM1(ctx);
+    key.data                      = (__u64)PT_REGS_PARM2(ctx);
 
     struct task_struct *requester = (struct task_struct *)bpf_get_current_task();
     if (!requester) {
         return 0;
     }
 
-    struct hng_kthread_spawn_info info;
+    struct hng_kthread_requester_info info;
     __builtin_memset(&info, 0, sizeof(info));
-    info.requester_pid         = BPF_CORE_READ(requester, tgid);
-    info.requester_tid         = BPF_CORE_READ(requester, pid);
-    info.requester_task_kind   = hng_task_kind(requester);
+    info.tid                   = BPF_CORE_READ(requester, pid);
+    info.task_kind             = hng_task_kind(requester);
 
     struct task_struct *leader = BPF_CORE_READ(requester, group_leader);
     if (leader) {
-        info.requester_start_time =
+        info.pid = BPF_CORE_READ(leader, tgid);
+        info.start_time =
             BPF_CORE_READ(leader, start_boottime) / NSEC_PER_USER_HZ;
     }
-    BPF_CORE_READ_STR_INTO(&info.requester_comm, requester, comm);
+    BPF_CORE_READ_STR_INTO(&info.comm, requester, comm);
 
-    bpf_map_update_elem(&hng_kthread_spawn, &child_pid, &info, BPF_ANY);
+    bpf_map_update_elem(&hng_kthread_requester, &key, &info, BPF_ANY);
+    return 0;
+}
+
+/**
+ * @brief 把 kthreadd 手上的创建请求转存为待诞生表项。
+ * @param[in] ctx kprobe 寄存器上下文，PARM1 = 线程函数，
+ *            PARM2 = struct kthread_create_info *，PARM3 = 线程名。
+ * @return 始终返回 0；非 kthreadd、参数为空或请求者未登记时跳过。
+ * @note 只处理全局 pid 为 2 的 kthreadd；其余任务的 kernel_thread 不归本线。
+ * @note 命中请求者表后删除表项；线程名按 comm 的 16 B 截断作键。
+ */
+SEC("kprobe/kernel_thread")
+int trace_kernel_thread(struct pt_regs *ctx)
+{
+    struct task_struct *kthreadd = (struct task_struct *)bpf_get_current_task();
+    if (!kthreadd || BPF_CORE_READ(kthreadd, pid) != HNG_KTHREADD_PID) {
+        return 0;
+    }
+
+    struct kthread_create_info *create =
+        (struct kthread_create_info *)PT_REGS_PARM2(ctx);
+    const char *name = (const char *)PT_REGS_PARM3(ctx);
+    if (!create || !name) {
+        return 0;
+    }
+
+    struct hng_kthread_requester_key key;
+    __builtin_memset(&key, 0, sizeof(key));
+    key.threadfn = (__u64)BPF_CORE_READ(create, threadfn);
+    key.data     = (__u64)BPF_CORE_READ(create, data);
+
+    struct hng_kthread_requester_info *info =
+        bpf_map_lookup_elem(&hng_kthread_requester, &key);
+    if (!info) {
+        return 0;
+    }
+
+    char thread_name[16];
+    __builtin_memset(thread_name, 0, sizeof(thread_name));
+    if (bpf_probe_read_kernel_str(thread_name, sizeof(thread_name), name) < 0) {
+        return 0;
+    }
+
+    bpf_map_update_elem(&hng_kthread_pending, thread_name, info, BPF_ANY);
+    bpf_map_delete_elem(&hng_kthread_requester, &key);
     return 0;
 }
 
@@ -196,26 +241,20 @@ int trace_kthread_exit(void *ctx)
 
 /**
  * @brief 内核线程改名事件。
- * @param[in] ctx tracepoint raw entry 上下文。
- * @return 始终返回 0；非内核线程、非当前任务改名或事件空间不足时跳过。
- * @note entry 布局：trace_entry(8) + pid(4) + oldcomm(16) + newcomm(16)。
- * @note head.comm 取 current->comm（新名）；old_comm 从 entry 偏移 12 读取。
+ * @param[in] ctx kprobe 寄存器上下文，PARM1 = struct task_struct *tsk，
+ *            PARM2 = const char *buf。
+ * @return 始终返回 0；非内核线程或事件空间不足时跳过。
+ * @note 钩在 __set_task_comm 入口：tsk->comm 仍是旧名，buf 是新名；改名可由
+ *       任意任务发起，事件主体恒为 tsk。
+ * @note 新名按 comm 的 16 B 截断写入 head.comm，buf 为空时写成空串。
  * @note 关联块全 0，发起者由用户态按 registry 回填。
  */
-SEC("tracepoint/task/task_rename")
-int trace_kthread_rename(void *ctx)
+SEC("kprobe/__set_task_comm")
+int trace_kthread_rename(struct pt_regs *ctx)
 {
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
-    if (hng_task_kind(task) != TASK_KTHREAD) {
-        return 0;
-    }
-
-    __u32 entry_pid = 0;
-    if (bpf_probe_read_kernel(&entry_pid, sizeof(entry_pid),
-                              (const char *)ctx + 8)) {
-        return 0;
-    }
-    if (entry_pid != BPF_CORE_READ(task, pid)) {
+    struct task_struct *task = (struct task_struct *)PT_REGS_PARM1(ctx);
+    const char *buf          = (const char *)PT_REGS_PARM2(ctx);
+    if (!task || hng_task_kind(task) != TASK_KTHREAD) {
         return 0;
     }
 
@@ -225,8 +264,15 @@ int trace_kthread_rename(void *ctx)
     }
 
     hng_kthread_init_head(&event->hdr, task, KTHREAD_RENAME);
-    hng_read_trace_string(event->rename_event.old_comm,
-                          sizeof(event->rename_event.old_comm), ctx, 12);
+    BPF_CORE_READ_STR_INTO(&event->rename_event.old_comm, task, comm);
+
+    char new_comm[16];
+    __builtin_memset(new_comm, 0, sizeof(new_comm));
+    if (buf) {
+        bpf_probe_read_kernel_str(new_comm, sizeof(new_comm), buf);
+    }
+    __builtin_memcpy(event->hdr.head.comm, new_comm,
+                     sizeof(event->hdr.head.comm));
 
     hng_kthread_submit(event);
     return 0;

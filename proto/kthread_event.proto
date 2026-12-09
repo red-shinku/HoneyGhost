@@ -19,7 +19,7 @@ message kthread_birth_data
     uint32 creator_tid      = 2;  // 创建线程的 tid
     // 创建者类别，取值同 kernel/include/task_kind_types.h；0=user 1=kthread
     uint32 creator_task_kind = 3;
-    uint32 creator_source    = 5;  // 0=wake_up_new_task 直连 1=kthread_create 补正
+    uint32 creator_source    = 5;  // 0=current 直连 1=请求者补正 2=kthreadd 代办
     string creator_comm      = 7;  // 创建者进程名
 }
 
@@ -32,7 +32,7 @@ message kthread_exit_data
     uint64 task_flags  = 4;  // 退出线程的 task_struct.flags
 }
 
-// 内核线程改名事件；改名后的新 comm 在事件头，执行者恒为该内核线程自身
+// 内核线程改名事件；改名后的新 comm 在事件头，发起者由控制面按 registry 回填
 message kthread_rename_data
 {
     reserved 2, 3;

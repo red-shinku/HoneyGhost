@@ -46,10 +46,12 @@ HNG_STATIC_ASSERT(KTHREAD_BIRTH >= 32 && KTHREAD_RENAME <= 63,
 
 /**
  * @brief 内核线程诞生事件的载荷。
- * @details 主体是新建的内核线程，创建者来自 wake_up_new_task 的 current 或
- *          kthread_create_on_node 返回时登记的请求者。
- * @note creator_tid 是创建线程的 tid；请求者表只有组长身份时取 requester_pid。
- * @note creator_source：0 = wake_up_new_task 直连，1 = kthread_create 补正。
+ * @details 主体是新建的内核线程，创建者来自 kernel_thread 入口登记的请求者；
+ *          缺失时退回 wake_up_new_task 的 current 或标为 kthreadd 代办。
+ * @note creator_tid 是发起请求的线程 tid；creator_pid/creator_start_time 取
+ *       其组长身份。
+ * @note creator_source：0 = current 直连，1 = 请求者补正，2 = kthreadd 代办且
+ *       发起者证据不足。
  * @note 新线程的 real_parent 身份落在事件头的 ppid/ppid_start_time。
  * @note pad 为显式填充，恒 0。
  */
@@ -87,7 +89,8 @@ HNG_STATIC_ASSERT(sizeof(struct kthread_exit_event) == 24,
 /**
  * @brief 内核线程改名事件的载荷。
  * @note 改名后的新 comm 在 head.comm；old_comm 是本载荷记录的原名。
- * @note 改名执行者恒为被改名的内核线程自身，其 tid 与类别在事件头。
+ * @note 改名的发起者由控制面按 registry 回填；事件主体与 head.tid 恒为被改名
+ *       的任务。
  */
 struct kthread_rename_event {
     char old_comm[16];  ///< 改名前的进程名
