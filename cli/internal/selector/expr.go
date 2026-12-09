@@ -17,7 +17,7 @@ const (
 	maxAtomValues = 4096
 )
 
-// subtypeOrder 是 subtype 取值的输出顺序，按内核 syscall_event_type 的语义顺序排列。
+// subtypeOrder 是 subtype 取值的输出顺序，按 wire 值升序排列。
 var subtypeOrder = map[model.Subtype]int{
 	model.SubtypeProcess:    0,
 	model.SubtypeExec:       1,
@@ -28,17 +28,58 @@ var subtypeOrder = map[model.Subtype]int{
 	model.SubtypeNetwork:    6,
 	model.SubtypeKernel:     7,
 	model.SubtypeSignal:     8,
+	model.SubtypeBirth:      9,
+	model.SubtypeExit:       10,
+	model.SubtypeRename:     11,
+	model.SubtypeRingCreate: 12,
+	model.SubtypeRegister:   13,
+	model.SubtypeSubmit:     14,
+	model.SubtypeAsyncStart: 15,
+	model.SubtypeComplete:   16,
+	model.SubtypeEnqueue:    17,
+	model.SubtypeExecStart:  18,
+	model.SubtypeExecEnd:    19,
+	model.SubtypeSockCreate: 20,
+	model.SubtypeSend:       21,
+	model.SubtypeControl:    22,
+	model.SubtypeRequest:    23,
+	model.SubtypeLand:       24,
+}
+
+// taskKindNumbers 是 taskKind 名对应的 wire 值。
+var taskKindNumbers = map[model.TaskKind]uint32{
+	model.TaskKindUser:    0,
+	model.TaskKindKthread: 1,
+	model.TaskKindIowq:    2,
+}
+
+// corrKindNumbers 是 corrKind 名对应的 wire 值；NONE 不开放给 -e。
+var corrKindNumbers = map[model.CorrKind]uint32{
+	model.CorrKindWorkItem:    1,
+	model.CorrKindIOUringReq:  2,
+	model.CorrKindIOUringRing: 3,
+	model.CorrKindKtask:       4,
+	model.CorrKindSocket:      5,
+	model.CorrKindUMH:         6,
 }
 
 // exprKeys 是 -e 允许的 key；key 大小写敏感。
 var exprKeys = map[string]model.FilterField{
-	"type":      model.FilterFieldType,
-	"subtype":   model.FilterFieldSubtype,
-	"pid":       model.FilterFieldPID,
-	"ppid":      model.FilterFieldPPID,
-	"roleID":    model.FilterFieldRoleID,
-	"role":      model.FilterFieldRoleLabel,
-	"contextID": model.FilterFieldContextID,
+	"type":            model.FilterFieldType,
+	"subtype":         model.FilterFieldSubtype,
+	"pid":             model.FilterFieldPID,
+	"ppid":            model.FilterFieldPPID,
+	"roleID":          model.FilterFieldRoleID,
+	"role":            model.FilterFieldRoleLabel,
+	"contextID":       model.FilterFieldContextID,
+	"tid":             model.FilterFieldTID,
+	"taskKind":        model.FilterFieldTaskKind,
+	"corrID":          model.FilterFieldCorrID,
+	"corrKind":        model.FilterFieldCorrKind,
+	"originPid":       model.FilterFieldOriginPID,
+	"originRoleID":    model.FilterFieldOriginRoleID,
+	"originRole":      model.FilterFieldOriginRoleLabel,
+	"originContextID": model.FilterFieldOriginContextID,
 }
 
 // ParseExpr 解析 -e 的取值并合并为单个表达式。
@@ -254,7 +295,9 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 	field, ok := exprKeys[key]
 	if !ok {
 		return nil, 0, p.errorf(start+1,
-			"unknown key %q (want type, subtype, pid, ppid, roleID, role, or contextID)", key)
+			"unknown key %q (want type, subtype, pid, ppid, roleID, role, "+
+				"contextID, tid, taskKind, corrID, corrKind, originPid, "+
+				"originRoleID, originRole, or originContextID)", key)
 	}
 
 	p.skipSpaces()
@@ -266,8 +309,11 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if compare == model.FilterComparePrefix && field != model.FilterFieldRoleLabel {
-		return nil, 0, p.errorf(compareColumn, "~= is only supported for role")
+	if compare == model.FilterComparePrefix &&
+		field != model.FilterFieldRoleLabel &&
+		field != model.FilterFieldOriginRoleLabel {
+		return nil, 0, p.errorf(compareColumn,
+			"~= is only supported for role or originRole")
 	}
 	if len(values) > maxAtomValues {
 		return nil, 0, p.errorf(start+1,
@@ -282,7 +328,8 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 			eventType, ok := parseExprEventType(value)
 			if !ok {
 				return nil, 0, p.errorf(columns[i],
-					"invalid type %q (want syscall)", value)
+					"invalid type %q (want syscall, kthread, io_uring, "+
+						"workqueue, net, or umh)", value)
 			}
 			set[eventType] = true
 		}
@@ -293,14 +340,50 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 			subtype, ok := parseExprSubtype(value)
 			if !ok {
 				return nil, 0, p.errorf(columns[i],
-					"invalid subtype %q (want process, exec, credential, namespace, "+
-						"file, memory, network, kernel, or signal)", value)
+					"invalid subtype %q (want process, exec, credential, "+
+						"namespace, file, memory, network, kernel, signal, "+
+						"birth, exit, rename, ring_create, register, submit, "+
+						"async_start, complete, enqueue, exec_start, exec_end, "+
+						"sock_create, send, control, request, or land)", value)
 			}
 			set[subtype] = true
 		}
 		atom.Subtypes = sortedExprSubtypes(set)
-	case model.FilterFieldRoleLabel:
+	case model.FilterFieldRoleLabel, model.FilterFieldOriginRoleLabel:
 		atom.Strings = sortedExprStrings(values)
+	case model.FilterFieldTaskKind:
+		set := make(map[uint32]bool, len(values))
+		for i, value := range values {
+			number, ok := parseExprTaskKind(value)
+			if !ok {
+				return nil, 0, p.errorf(columns[i],
+					"invalid taskKind %q (want user, kthread, or iowq)", value)
+			}
+			set[number] = true
+		}
+		atom.Numbers = sortedUint32s(set)
+	case model.FilterFieldCorrKind:
+		set := make(map[uint32]bool, len(values))
+		for i, value := range values {
+			number, ok := parseExprCorrKind(value)
+			if !ok {
+				return nil, 0, p.errorf(columns[i],
+					"invalid corrKind %q (want work_item, io_uring_req, "+
+						"io_uring_ring, ktask, socket, or umh)", value)
+			}
+			set[number] = true
+		}
+		atom.Numbers = sortedUint32s(set)
+	case model.FilterFieldCorrID:
+		set := make(map[uint64]bool, len(values))
+		for i, value := range values {
+			number, err := strconv.ParseUint(value, 0, 64)
+			if err != nil {
+				return nil, 0, p.errorf(columns[i], "%q is not a uint64", value)
+			}
+			set[number] = true
+		}
+		atom.Numbers64 = sortedUint64s(set)
 	default:
 		set := make(map[uint32]bool, len(values))
 		for i, value := range values {
@@ -308,7 +391,7 @@ func (p *exprParser) parseAtom() (*model.FilterExpr, int, error) {
 			if err != nil {
 				return nil, 0, p.errorf(columns[i], "%q is not a uint32", value)
 			}
-			if field == model.FilterFieldPID && number == 0 {
+			if number == 0 && exprFieldRequiresNonZero(field) {
 				return nil, 0, p.errorf(columns[i], "%q must be greater than 0", value)
 			}
 			set[uint32(number)] = true
@@ -517,6 +600,27 @@ func parseExprSubtype(value string) (model.Subtype, bool) {
 	return subtype, ok
 }
 
+func parseExprTaskKind(value string) (uint32, bool) {
+	kind := model.TaskKind(strings.ToLower(value))
+	number, ok := taskKindNumbers[kind]
+	return number, ok
+}
+
+func parseExprCorrKind(value string) (uint32, bool) {
+	kind := model.CorrKind(strings.ToLower(value))
+	number, ok := corrKindNumbers[kind]
+	return number, ok
+}
+
+func exprFieldRequiresNonZero(field model.FilterField) bool {
+	switch field {
+	case model.FilterFieldPID, model.FilterFieldTID, model.FilterFieldOriginPID:
+		return true
+	default:
+		return false
+	}
+}
+
 func sortedExprEventTypes(set map[model.EventType]bool) []model.EventType {
 	out := make([]model.EventType, 0, len(set))
 	for eventType := range set {
@@ -536,6 +640,18 @@ func sortedExprSubtypes(set map[model.Subtype]bool) []model.Subtype {
 	sort.Slice(out, func(i, j int) bool {
 		return subtypeOrder[out[i]] < subtypeOrder[out[j]]
 	})
+	return out
+}
+
+func sortedUint64s(set map[uint64]bool) []uint64 {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]uint64, 0, len(set))
+	for value := range set {
+		out = append(out, value)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
 

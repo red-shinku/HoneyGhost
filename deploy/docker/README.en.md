@@ -41,7 +41,7 @@ bin/hghost --socket /run/honeyghost/cli.sock <subcommand>
 
 | Prerequisite | Purpose | When Missing |
 | --- | --- | --- |
-| Host kernel ≥ 5.8 | ring buffer maps and other probe features | Startup preflight fails and reports the version |
+| Host kernel ≥ 5.11 | ring buffer maps (5.8) and task-local storage (5.11) | Startup preflight or probe load fails |
 | `/sys/kernel/btf/vmlinux` | CO-RE relocation | Agent fails at startup |
 | tracefs (`/sys/kernel/tracing`) | tracepoint IDs | Probe attach fails |
 | `/run/containerd/containerd.sock` | containerd role discovery | Bridge process exits |
@@ -74,16 +74,19 @@ Relative paths are based on the directory containing `agent.conf`, so references
 
 ## Permissions
 
-The agent container starts from `cap_drop: ALL` and adds four capabilities:
+The agent container starts from `cap_drop: ALL` and adds five capabilities:
 
 | Capability | Purpose |
 | --- | --- |
 | `CAP_BPF` | creating maps and loading probes |
 | `CAP_PERFMON` | loading tracing programs and `perf_event_open` attach |
 | `CAP_SYS_PTRACE` | reading `/proc/<pid>/exe` for the startup snapshot; processes owned by another uid also need AppArmor to allow ptrace, see below |
+| `CAP_SYSLOG` | reading symbol addresses from `/proc/kallsyms` during initialization (workqueue function names); the handle is opened then and kept |
 | `CAP_SETPCAP` | clearing the bounding set so capabilities cannot come back through `execve` |
 
-Once initialization finishes — probes attached and snapshot read — the process will drops every capability.
+Once initialization finishes — probes attached and snapshot read — the process drops every
+capability; it keeps re-reading the kallsyms handle opened before the drop (the kernel caches
+address visibility from the credentials at open time), so runtime needs no capability.
 
 ### AppArmor
 
@@ -136,7 +139,7 @@ Other container security settings remain at their defaults: the agent needs to w
 ## Known Limitations
 
 - **x86_64 only**: the probes in `kernel/CMakeLists.txt` hardcode `-D__TARGET_ARCH_x86`.
-- **Image is tied to the build machine's kernel**: `vmlinux.h` is generated from the build machine's BTF, so artifacts are not byte-identical across builds; probes relocate against the target host's BTF, so one image runs on any kernel 5.8 or newer.
+- **Image is tied to the build machine's kernel**: `vmlinux.h` is generated from the build machine's BTF, so artifacts are not byte-identical across builds; probes relocate against the target host's BTF, so one image runs on any kernel 5.11 or newer.
 - **CLI socket is owned by root**: the socket is created by root inside the container, so non-root host users need `sudo` to connect.
 - **Stale sockets**: after the container is force-killed, socket files remain under `/run/honeyghost`; before restarting,
   `sudo rm -f /run/honeyghost/*.sock`.

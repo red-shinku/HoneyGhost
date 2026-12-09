@@ -26,6 +26,12 @@ target_link_libraries(test_semantic_aggregate PRIVATE
     hng_semantic Threads::Threads)
 add_test(NAME test_semantic_aggregate COMMAND test_semantic_aggregate)
 
+# 语义聚合多线：真实双通道 + 测试线验证轮转、每线预算与停机排空
+add_executable(test_semantic_multiline test_semantic_multiline.cc)
+target_link_libraries(test_semantic_multiline PRIVATE
+    hng_semantic Threads::Threads)
+add_test(NAME test_semantic_multiline COMMAND test_semantic_multiline)
+
 add_executable(test_context_rule test_context_rule.cc)
 target_link_libraries(test_context_rule PRIVATE hng_context_rule)
 add_test(NAME test_context_rule COMMAND test_context_rule)
@@ -69,12 +75,29 @@ add_executable(test_process_store test_process_store.cc)
 target_link_libraries(test_process_store PRIVATE hng_process_manager)
 add_test(NAME test_process_store COMMAND test_process_store)
 
+# 内核线程分类：表驱动纯函数，无 IO / 无特权
+add_executable(test_kernel_task_class test_kernel_task_class.cc)
+target_link_libraries(test_kernel_task_class PRIVATE hng_kernel_task_registry)
+add_test(NAME test_kernel_task_class COMMAND test_kernel_task_class)
+
+# 内核线程存储层：单线程直调 + 读多写一并发，无 IO / 无特权
+add_executable(test_kernel_task_store test_kernel_task_store.cc)
+target_link_libraries(test_kernel_task_store PRIVATE
+    hng_kernel_task_registry Threads::Threads)
+add_test(NAME test_kernel_task_store COMMAND test_kernel_task_store)
+
+# 内核线程注册表：播种、过滤名单展开与创建者查询，无 IO / 无特权
+add_executable(test_kernel_task_registry test_kernel_task_registry.cc)
+target_link_libraries(test_kernel_task_registry PRIVATE
+    hng_kernel_task_registry)
+add_test(NAME test_kernel_task_registry COMMAND test_kernel_task_registry)
+
 # 进程树初始化 seed：单线程直调与临时消费线程，无 IO / 无特权
 add_executable(test_process_seed test_process_seed.cc)
 target_link_libraries(test_process_seed PRIVATE hng_process_manager)
 add_test(NAME test_process_seed COMMAND test_process_seed)
 
-# /proc 快照读取器：注入伪造的 /proc 根目录，并验证快照直接喂给 PM seed，无特权
+# /proc 快照读取器：伪造根目录验证用户进程与内核线程分流，无特权
 add_executable(test_proc_snapshot test_proc_snapshot.cc)
 target_link_libraries(test_proc_snapshot PRIVATE hng_assembly hng_process_manager)
 add_test(NAME test_proc_snapshot COMMAND test_proc_snapshot)
@@ -183,6 +206,16 @@ add_executable(test_runtime_info_filter test_runtime_info_filter.cc)
 target_link_libraries(test_runtime_info_filter PRIVATE hng_event_data)
 add_test(NAME test_runtime_info_filter COMMAND test_runtime_info_filter)
 
+# 事件模型契约：C↔C++ 枚举同值、窄化边界与 SUBTYPE 值域，无 proto / 无特权
+add_executable(test_event_model_contract test_event_model_contract.cc)
+target_link_libraries(test_event_model_contract PRIVATE hng_event_data)
+add_test(NAME test_event_model_contract COMMAND test_event_model_contract)
+
+# 归属快照服务：查询接口走替身，无 IO / 无特权
+add_executable(test_attribution_service test_attribution_service.cc)
+target_link_libraries(test_attribution_service PRIVATE hng_runtime_engine)
+add_test(NAME test_attribution_service COMMAND test_attribution_service)
+
 # 运行时引擎的包装器：纯转换，无 IO / 无特权
 add_executable(test_runtime_packaging test_runtime_packaging.cc)
 target_link_libraries(test_runtime_packaging PRIVATE hng_runtime_engine)
@@ -202,6 +235,12 @@ add_test(NAME test_runtime_event_dispatcher COMMAND test_runtime_event_dispatche
 add_executable(test_runtime_engine test_runtime_engine.cc)
 target_link_libraries(test_runtime_engine PRIVATE hng_runtime_engine)
 add_test(NAME test_runtime_engine COMMAND test_runtime_engine)
+
+# 运行时引擎多源：测试源验证轮转、每源预算与载荷变体，无特权
+add_executable(test_runtime_engine_sources test_runtime_engine_sources.cc)
+target_link_libraries(test_runtime_engine_sources PRIVATE
+    hng_runtime_engine Threads::Threads)
+add_test(NAME test_runtime_engine_sources COMMAND test_runtime_engine_sources)
 
 # ============================================================
 # CLI 服务端模块
@@ -416,7 +455,7 @@ endif()
 set(HNG_BPF_LOADER_MOCK_DIR ${CMAKE_CURRENT_BINARY_DIR}/bpf-loader-mocks)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/kernel)
 file(MAKE_DIRECTORY ${HNG_BPF_LOADER_MOCK_DIR}/bpf)
-foreach(probe syscalls)
+foreach(probe syscalls kthread io_uring workqueue net umh)
     configure_file(fixtures/bpf_loader_stub.hpp
         ${HNG_BPF_LOADER_MOCK_DIR}/kernel/${probe}.skel.h COPYONLY)
 endforeach()
@@ -430,8 +469,14 @@ configure_file(fixtures/libbpf_version_stub.h
 # 加载器生命周期：open/load、map ABI、跳过 tracepoint、attach/detach。
 add_executable(test_bpf_loader
     test_bpf_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc)
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/umh_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/workqueue_probe_loader.cc)
 target_include_directories(test_bpf_loader PRIVATE
     ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
 target_link_libraries(test_bpf_loader PRIVATE
@@ -466,6 +511,7 @@ add_executable(test_collector_syscall_line
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/collector/src/syscall_event_collector.cc)
 target_include_directories(test_collector_syscall_line PRIVATE
@@ -481,6 +527,156 @@ target_link_options(test_collector_syscall_line PRIVATE
     "LINKER:--wrap=libbpf_num_possible_cpus")
 add_test(NAME test_collector_syscall_line
     COMMAND test_collector_syscall_line)
+
+# 内核线程语义线：纯转换，无 IO / 无特权
+add_executable(test_semantic_kthread test_semantic_kthread.cc)
+target_link_libraries(test_semantic_kthread PRIVATE hng_semantic)
+add_test(NAME test_semantic_kthread COMMAND test_semantic_kthread)
+
+add_executable(test_semantic_workqueue test_semantic_workqueue.cc)
+target_link_libraries(test_semantic_workqueue PRIVATE hng_semantic)
+add_test(NAME test_semantic_workqueue COMMAND test_semantic_workqueue)
+
+add_executable(test_semantic_io_uring test_semantic_io_uring.cc)
+target_link_libraries(test_semantic_io_uring PRIVATE hng_semantic)
+add_test(NAME test_semantic_io_uring COMMAND test_semantic_io_uring)
+
+add_executable(test_semantic_net test_semantic_net.cc)
+target_link_libraries(test_semantic_net PRIVATE hng_semantic)
+add_test(NAME test_semantic_net COMMAND test_semantic_net)
+
+add_executable(test_semantic_umh test_semantic_umh.cc)
+target_link_libraries(test_semantic_umh PRIVATE hng_semantic)
+add_test(NAME test_semantic_umh COMMAND test_semantic_umh)
+
+add_executable(test_function_symbolizer test_function_symbolizer.cc)
+target_link_libraries(test_function_symbolizer PRIVATE hng_semantic)
+add_test(NAME test_function_symbolizer COMMAND test_function_symbolizer)
+
+# 系统调用线的模块关注：模块加载/卸载驱动符号字典与 text 页集合，无 IO /
+# 无特权
+add_executable(test_semantic_module_watch test_semantic_module_watch.cc)
+target_link_libraries(test_semantic_module_watch PRIVATE hng_semantic)
+add_test(NAME test_semantic_module_watch COMMAND test_semantic_module_watch)
+
+# 令牌分配器与关联表 ABI：纯常量与布局断言，无 IO / 无特权
+add_executable(test_corr_allocator test_corr_allocator.cc)
+target_include_directories(test_corr_allocator PRIVATE ${HNG_SOURCE_DIR})
+add_test(NAME test_corr_allocator COMMAND test_corr_allocator)
+
+# 内核线程采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_kthread_line
+    test_collector_kthread_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/kthread_event_collector.cc)
+target_include_directories(test_collector_kthread_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_kthread_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_kthread_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_kthread_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_kthread_line
+    COMMAND test_collector_kthread_line)
+
+
+# workqueue 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_workqueue_line
+    test_collector_workqueue_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/workqueue_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/workqueue_event_collector.cc)
+target_include_directories(test_collector_workqueue_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_workqueue_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_workqueue_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_workqueue_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_workqueue_line
+    COMMAND test_collector_workqueue_line)
+# io_uring 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_io_uring_line
+    test_collector_io_uring_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/io_uring_event_collector.cc)
+target_include_directories(test_collector_io_uring_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_io_uring_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_io_uring_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_io_uring_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_io_uring_line
+    COMMAND test_collector_io_uring_line)
+# net 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_net_line
+    test_collector_net_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/net_event_collector.cc)
+target_include_directories(test_collector_net_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_net_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_net_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_net_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_net_line
+    COMMAND test_collector_net_line)
+
+# umh 采集线：真实 loader + reader（替身骨架）验证解析、malformed 与统计。
+add_executable(test_collector_umh_line
+    test_collector_umh_line.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/umh_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/collector/src/umh_event_collector.cc)
+target_include_directories(test_collector_umh_line PRIVATE
+    ${HNG_BPF_LOADER_MOCK_DIR} ${HNG_SOURCE_DIR})
+target_link_libraries(test_collector_umh_line PRIVATE
+    hng_bpf_map hng_util hng_log)
+target_compile_definitions(test_collector_umh_line
+    PRIVATE HNG_LOG_TAG="collector")
+target_link_options(test_collector_umh_line PRIVATE
+    "LINKER:--wrap=syscall"
+    "LINKER:--wrap=fcntl"
+    "LINKER:--wrap=bpf_map_lookup_elem"
+    "LINKER:--wrap=libbpf_num_possible_cpus")
+add_test(NAME test_collector_umh_line COMMAND test_collector_umh_line)
 
 # 采集聚合：假线 + eventfd 验证 epoll 唤醒、预算与停机排空，不依赖 libbpf。
 add_executable(test_collector_aggregate

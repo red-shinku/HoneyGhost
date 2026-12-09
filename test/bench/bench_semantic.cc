@@ -13,7 +13,7 @@
 #include "agent/event_data/include/syscall_event.hpp"
 #include "agent/semantic/include/semantic_factory.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <poll.h>
 #include <sys/types.h>
@@ -389,9 +389,8 @@ int run_semantic(const bench::CommonOptions& options,
     std::unique_ptr<hng::SemanticComponent> semantic;
     if (!no_semantic) {
         hng::SemanticOptions semantic_options;
-        semantic_options.raw_syscall = &raw.reader();
-        semantic_options.out_syscall = &out.writer();
-        semantic = hng::SemanticFactory::create(semantic_options);
+        hng::add_syscall_line(semantic_options, &raw.reader(), &out.writer());
+        semantic = hng::SemanticFactory::create(std::move(semantic_options));
         if (!semantic) {
             std::fprintf(stderr,
                          "failed to construct the semantic component: factory "

@@ -3,7 +3,7 @@
 
 #include "kernel/include/path_resolver.bpf.h"
 #include "kernel/include/role_filter.bpf.h"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 #include "kernel/src/syscall_maps.bpf.h"
 
 #include <bpf/bpf_helpers.h>

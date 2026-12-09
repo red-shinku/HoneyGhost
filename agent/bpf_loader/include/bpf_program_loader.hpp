@@ -8,6 +8,7 @@
 #define HNG_BPF_LOADER_INCLUDE_BPF_PROGRAM_LOADER_HPP_
 
 #include <cstdint>
+#include <string>
 
 namespace hng {
 
@@ -16,11 +17,13 @@ enum class BpfProgramState { UNPREPARED, PREPARED, ATTACHED };
 
 /// @brief BPF 程序对象的累计统计快照
 struct BpfProgramStats {
+    /// 采集线名："syscall" / "kthread"；未绑定骨架时为空
+    std::string line;
     /// 骨架中的全部程序数，含已关闭 autoload 的程序
     std::uint64_t total_programs    = 0;
     /// 当前已挂载的程序数
     std::uint64_t attached_programs = 0;
-    /// 因 tracepoint 缺失而关闭 autoload 的程序数
+    /// 因 tracepoint 或 kprobe 缺失而关闭 autoload 的程序数
     std::uint64_t skipped_probes    = 0;
     /// 挂载失败的程序数，跨重试累计
     std::uint64_t attach_failed     = 0;
@@ -36,7 +39,7 @@ class BpfProgramLoader {
     virtual ~BpfProgramLoader()                    = default;
 
     /**
-     * @brief 打开、按 tracefs 跳过缺失探针、加载并校验对象。
+     * @brief 打开、按 tracefs/kallsyms 跳过缺失探针、加载并校验对象。
      * @return 成功为 true；已准备、加载或校验失败为 false
      * @note 只允许调用一次；失败时不保留已获取资源。
      */
@@ -44,9 +47,9 @@ class BpfProgramLoader {
 
     /**
      * @brief 挂载全部 autoload 程序。
-     * @return 至少挂载一个程序，或没有需要挂载的程序时为 true；
-     *         全部失败为 false
-     * @note 单个程序失败只累加统计；失败后可重试。
+     * @return 全部程序挂载成功，或没有需要挂载的程序时为 true；任一失败为 false
+     * @note 失败时释放本次已挂链接并保持 PREPARED，失败数累加进统计；可重试。
+     * @see PREPARED 之后仍需确认链接齐全的调用方
      */
     virtual bool attach()                          = 0;
 

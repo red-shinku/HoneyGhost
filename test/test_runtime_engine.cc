@@ -15,6 +15,10 @@
  */
 
 #include "agent/runtime_engine/src/runtime_engine.hpp"
+
+#include "agent/context_maintainer/include/context_maintainer.hpp"
+#include "agent/control_plane/include/process_service.hpp"
+#include "agent/control_plane/include/role_service.hpp"
 #include "agent/util/include/event_channel.hpp"
 
 #include <atomic>
@@ -247,6 +251,20 @@ class AckStub final : public UnsubscribeAck {
 
 // ---- 装配 ----
 
+/// @brief 构造一条系统调用源并接上测试替身
+hng::RuntimeEngineOptions make_engine_options(
+    hng::EventChannel<hng::syscall_semantic_data>& channel,
+    ContextMaintainer& cm, FakeProcessJoin& process_join,
+    FakeProcessUpdate& process_update, FakeRoleJoin& role_join,
+    FakeRoleLookup& role_lookup)
+{
+    hng::RuntimeEngineOptions options;
+    hng::add_syscall_source(options, &channel.reader(), &cm, &process_join,
+                            &process_update, nullptr, &role_join,
+                            &role_lookup, nullptr);
+    return options;
+}
+
 /// 替身 + 真实事件通道 + 被测引擎；引擎不拥有任何注入点
 struct Env {
     FakeContextService ctx_svc;
@@ -257,9 +275,9 @@ struct Env {
     hng::EventChannel<hng::syscall_semantic_data> sys_ch{64};
 
     ContextMaintainer cm;
-    RuntimeEngine engine{&sys_ch.reader(), &cm,     &process_join,
-                         &process_update,  nullptr, &role_join,
-                         &role_lookup};
+    RuntimeEngine engine{make_engine_options(sys_ch, cm, process_join,
+                                             process_update, role_join,
+                                             role_lookup)};
 
     Env() { cm.set_context_service(&ctx_svc, &ctx_svc, &ctx_svc); }
 };

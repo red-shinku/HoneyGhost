@@ -43,6 +43,8 @@ class RoleFilterState {
     void set_ignore_service(::RoleIgnoreService* service);
     /// @brief 借用的角色查询服务；供组件层播种时枚举角色全集
     const ::RoleLookupService& lookup() const;
+    /// @brief 登记一条长期忽略身份；只可在消费线程启动前调用
+    bool add_persistent_ignore(Process process);
 
    private:
     /** @brief 按状态变化登记或移除忽略；未注入服务时为空操作。 */
@@ -61,6 +63,8 @@ class RoleFilterState {
     ProcessSet applied_;
     /** @brief 可能仅写入部分探针的身份，后续须重试或撤销，不能漏删。 */
     ProcessSet uncertain_;
+    /** @brief agent 自身等长期忽略身份；不随角色变化撤销。 */
+    ProcessSet persistent_;
     std::mutex queue_mutex_;
     std::condition_variable cv_;
     std::deque<FilterTask> queue_;

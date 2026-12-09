@@ -53,6 +53,40 @@ func TestToProtoFilterAtom(t *testing.T) {
 			},
 		},
 		{
+			name: "new type",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldType, Compare: model.FilterCompareEq,
+				Types: []model.EventType{
+					model.EventTypeWorkqueue, model.EventTypeUMH,
+				},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_TYPE,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{
+					uint32(clisv.EventType_EVENT_TYPE_WORKQUEUE),
+					uint32(clisv.EventType_EVENT_TYPE_UMH),
+				},
+			},
+		},
+		{
+			name: "new subtype",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldSubtype, Compare: model.FilterCompareEq,
+				Subtypes: []model.Subtype{
+					model.SubtypeBirth, model.SubtypeExecStart,
+				},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_SUBTYPE,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{
+					uint32(clisv.Subtype_SUBTYPE_BIRTH),
+					uint32(clisv.Subtype_SUBTYPE_EXEC_START),
+				},
+			},
+		},
+		{
 			name: "subtype not in",
 			atom: &model.FilterAtom{
 				Field: model.FilterFieldSubtype, Compare: model.FilterCompareNe,
@@ -139,6 +173,56 @@ func TestToProtoFilterAtom(t *testing.T) {
 				Strings: []string{"registry/"},
 			},
 		},
+		{
+			name: "corr id uses numbers64",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldCorrID, Compare: model.FilterCompareEq,
+				Numbers64: []uint64{0x1f3a},
+			},
+			want: &clisv.FilterAtom{
+				Field:     clisv.FilterField_FILTER_FIELD_CORR_ID,
+				Compare:   clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers64: []uint64{0x1f3a},
+			},
+		},
+		{
+			name: "task kind",
+			atom: &model.FilterAtom{
+				Field: model.FilterFieldTaskKind, Compare: model.FilterCompareEq,
+				Numbers: []uint32{1},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_TASK_KIND,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{1},
+			},
+		},
+		{
+			name: "origin role prefix",
+			atom: &model.FilterAtom{
+				Field:   model.FilterFieldOriginRoleLabel,
+				Compare: model.FilterComparePrefix,
+				Strings: []string{"nginx"},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_ORIGIN_ROLE_LABEL,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_PREFIX,
+				Strings: []string{"nginx"},
+			},
+		},
+		{
+			name: "origin context id",
+			atom: &model.FilterAtom{
+				Field:   model.FilterFieldOriginContextID,
+				Compare: model.FilterCompareEq,
+				Numbers: []uint32{9},
+			},
+			want: &clisv.FilterAtom{
+				Field:   clisv.FilterField_FILTER_FIELD_ORIGIN_CONTEXT_ID,
+				Compare: clisv.FilterCompare_FILTER_COMPARE_EQ,
+				Numbers: []uint32{9},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -151,6 +235,86 @@ func TestToProtoFilterAtom(t *testing.T) {
 				t.Errorf("atom = %v, want %v", msg, tt.want)
 			}
 		})
+	}
+}
+
+func TestProtoEventVocabulary(t *testing.T) {
+	types := map[model.EventType]clisv.EventType{
+		model.EventTypeSyscall:   clisv.EventType_EVENT_TYPE_SYSCALL,
+		model.EventTypeKthread:   clisv.EventType_EVENT_TYPE_KTHREAD,
+		model.EventTypeIOUring:   clisv.EventType_EVENT_TYPE_IO_URING,
+		model.EventTypeWorkqueue: clisv.EventType_EVENT_TYPE_WORKQUEUE,
+		model.EventTypeNet:       clisv.EventType_EVENT_TYPE_NET,
+		model.EventTypeUMH:       clisv.EventType_EVENT_TYPE_UMH,
+	}
+	for in, want := range types {
+		got, err := toProtoEventType(in)
+		if err != nil {
+			t.Errorf("toProtoEventType(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("toProtoEventType(%q) = %v, want %v", in, got, want)
+		}
+	}
+
+	subtypes := map[model.Subtype]clisv.Subtype{
+		model.SubtypeProcess:    clisv.Subtype_SUBTYPE_PROCESS,
+		model.SubtypeExec:       clisv.Subtype_SUBTYPE_EXEC,
+		model.SubtypeCredential: clisv.Subtype_SUBTYPE_CREDENTIAL,
+		model.SubtypeNamespace:  clisv.Subtype_SUBTYPE_NAMESPACE,
+		model.SubtypeFile:       clisv.Subtype_SUBTYPE_FILE,
+		model.SubtypeMemory:     clisv.Subtype_SUBTYPE_MEMORY,
+		model.SubtypeNetwork:    clisv.Subtype_SUBTYPE_NETWORK,
+		model.SubtypeKernel:     clisv.Subtype_SUBTYPE_KERNEL,
+		model.SubtypeSignal:     clisv.Subtype_SUBTYPE_SIGNAL,
+		model.SubtypeBirth:      clisv.Subtype_SUBTYPE_BIRTH,
+		model.SubtypeExit:       clisv.Subtype_SUBTYPE_EXIT,
+		model.SubtypeRename:     clisv.Subtype_SUBTYPE_RENAME,
+		model.SubtypeRingCreate: clisv.Subtype_SUBTYPE_RING_CREATE,
+		model.SubtypeRegister:   clisv.Subtype_SUBTYPE_REGISTER,
+		model.SubtypeSubmit:     clisv.Subtype_SUBTYPE_SUBMIT,
+		model.SubtypeAsyncStart: clisv.Subtype_SUBTYPE_ASYNC_START,
+		model.SubtypeComplete:   clisv.Subtype_SUBTYPE_COMPLETE,
+		model.SubtypeEnqueue:    clisv.Subtype_SUBTYPE_ENQUEUE,
+		model.SubtypeExecStart:  clisv.Subtype_SUBTYPE_EXEC_START,
+		model.SubtypeExecEnd:    clisv.Subtype_SUBTYPE_EXEC_END,
+		model.SubtypeSockCreate: clisv.Subtype_SUBTYPE_SOCK_CREATE,
+		model.SubtypeSend:       clisv.Subtype_SUBTYPE_SEND,
+		model.SubtypeControl:    clisv.Subtype_SUBTYPE_CONTROL,
+		model.SubtypeRequest:    clisv.Subtype_SUBTYPE_REQUEST,
+		model.SubtypeLand:       clisv.Subtype_SUBTYPE_LAND,
+	}
+	for in, want := range subtypes {
+		got, err := toProtoSubtype(in)
+		if err != nil {
+			t.Errorf("toProtoSubtype(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("toProtoSubtype(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestProtoTaskKind(t *testing.T) {
+	tests := map[model.TaskKind]clisv.TaskKind{
+		model.TaskKindUser:    clisv.TaskKind_TASK_KIND_USER,
+		model.TaskKindKthread: clisv.TaskKind_TASK_KIND_KTHREAD,
+		model.TaskKindIowq:    clisv.TaskKind_TASK_KIND_IO_WORKER,
+	}
+	for in, want := range tests {
+		got, err := toProtoTaskKind(in)
+		if err != nil {
+			t.Errorf("toProtoTaskKind(%q): %v", in, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("toProtoTaskKind(%q) = %v, want %v", in, got, want)
+		}
+	}
+	if _, err := toProtoTaskKind(model.TaskKind("bogus")); err == nil {
+		t.Error("toProtoTaskKind(bogus) succeeded, want an error")
 	}
 }
 

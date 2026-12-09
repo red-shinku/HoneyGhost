@@ -37,8 +37,11 @@ find_package(Protobuf REQUIRED)
 set(PROTO_GEN_DIR ${CMAKE_BINARY_DIR}/generated/event_data)
 file(MAKE_DIRECTORY ${PROTO_GEN_DIR})
 
-# 载荷由 proto 生成；手写的事件结构 syscall_event.hpp 为 header-only，
-# 订阅过滤器 filter_expr / runtime_info_filter 有实现源文件
+# 载荷由 proto 生成；手写的事件结构 syscall_event.hpp / kthread_event.hpp 为
+# header-only，订阅过滤器 filter_expr / runtime_info_filter 有实现源文件。
+# 各 TYPE 的语义载荷分别落在 syscall_event.proto / kthread_event.proto；
+# cli_service.proto 只承载服务报文与 eventrecord 的 oneof 包装，由 CLI 模块
+# 单独生成并引用这里生成的载荷头。
 add_library(hng_event_data STATIC
     agent/event_data/src/filter_expr.cc
     agent/event_data/src/runtime_info_filter.cc
@@ -49,7 +52,9 @@ target_include_directories(hng_event_data PUBLIC
 )
 target_link_libraries(hng_event_data PUBLIC protobuf::libprotobuf)
 protobuf_generate(TARGET hng_event_data LANGUAGE cpp
-    PROTOS proto/syscall_event.proto
+    PROTOS proto/syscall_event.proto proto/kthread_event.proto
+           proto/io_uring_event.proto proto/workqueue_event.proto
+           proto/net_event.proto proto/umh_event.proto
     IMPORT_DIRS ${HNG_SOURCE_DIR}/proto
     PROTOC_OUT_DIR ${PROTO_GEN_DIR}
 )
@@ -125,7 +130,15 @@ add_library(hng_semantic STATIC
     agent/semantic/src/path/token_validator.cc
     agent/semantic/src/semantic.cc
     agent/semantic/src/semantic_component.cc
+    agent/semantic/src/semantic_io_uring.cc
+    agent/semantic/src/semantic_kthread.cc
+    agent/semantic/src/semantic_net.cc
+    agent/semantic/src/function_symbolizer.cc
+    agent/semantic/src/kallsyms.cc
+    agent/semantic/src/module_text_watch.cc
     agent/semantic/src/semantic_syscall.cc
+    agent/semantic/src/semantic_umh.cc
+    agent/semantic/src/semantic_workqueue.cc
 )
 target_include_directories(hng_semantic PUBLIC
     ${HNG_SOURCE_DIR}
@@ -134,7 +147,7 @@ target_link_libraries(hng_semantic
     PUBLIC hng_event_data
            Threads::Threads
 )
-target_link_libraries(hng_semantic PRIVATE hng_log hng_util)
+target_link_libraries(hng_semantic PRIVATE hng_log hng_util hng_bpf_map)
 target_compile_definitions(hng_semantic PRIVATE HNG_LOG_TAG="semantic")
 
 # ============================================================
@@ -294,6 +307,20 @@ if(TARGET hng_role_containerd)
 endif()
 
 # ============================================================
+# 控制平面（内核线程注册表）
+#
+# 只依赖 event_data 的进程身份/种子类型与公共墓碑表；不含队列与线程。
+# ============================================================
+add_library(hng_kernel_task_registry STATIC
+    agent/control_plane/src/kernel_task_registry.cc
+    agent/control_plane/src/kernel_task_store.cc
+)
+target_include_directories(hng_kernel_task_registry PUBLIC
+    ${HNG_SOURCE_DIR}
+)
+target_link_libraries(hng_kernel_task_registry PUBLIC Threads::Threads)
+
+# ============================================================
 # 控制平面（角色关系表 + 角色管理器 + 角色组件句柄 + 聚合句柄）
 #
 # 依赖角色发现公共骨架（RoleEvent / RolePayload 类型与 RoleCgroupReader）。
@@ -314,6 +341,7 @@ target_link_libraries(hng_control_plane PUBLIC
     hng_role_discovery
     hng_process_manager
     hng_context_manager
+    hng_kernel_task_registry
 )
 
 # ============================================================
@@ -360,11 +388,18 @@ add_subdirectory(agent/role_filter)
 # 在 src/。
 # ============================================================
 add_library(hng_runtime_engine STATIC
+    agent/runtime_engine/src/attribution_service.cc
+    agent/runtime_engine/src/io_uring_semantic_source.cc
+    agent/runtime_engine/src/kthread_semantic_source.cc
+    agent/runtime_engine/src/net_semantic_source.cc
     agent/runtime_engine/src/runtime_engine.cc
     agent/runtime_engine/src/runtime_engine_component.cc
     agent/runtime_engine/src/runtime_event_dispatcher.cc
     agent/runtime_engine/src/runtime_packaging.cc
     agent/runtime_engine/src/runtime_pipeline.cc
+    agent/runtime_engine/src/syscall_semantic_source.cc
+    agent/runtime_engine/src/umh_semantic_source.cc
+    agent/runtime_engine/src/workqueue_semantic_source.cc
 )
 target_include_directories(hng_runtime_engine PUBLIC
     ${HNG_SOURCE_DIR}
@@ -372,6 +407,7 @@ target_include_directories(hng_runtime_engine PUBLIC
 target_link_libraries(hng_runtime_engine PUBLIC
     hng_context_maintainer
     hng_event_data
+    hng_kernel_task_registry
 )
 target_link_libraries(hng_runtime_engine PRIVATE hng_log)
 target_compile_definitions(hng_runtime_engine PRIVATE

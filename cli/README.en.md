@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.md)
 
-The local command-line client for HoneyGhost. It queries roles, contexts, and system counts through a local Unix socket, and streams runtime events.
+The local command-line client for HoneyGhost. It queries roles, contexts, and system counts through a local Unix socket, and streams runtime events from syscall, kthread, io_uring, workqueue, net, and umh sources.
 
 ## Notes
 
@@ -96,20 +96,22 @@ hghost status
 hghost status -o json
 ```
 
-Summarizes the number of supervised roles, exceptional/extra context counts, the counts of the role, context, and process managers, and the runtime counts of the collector, semantic stage, engine, and CLI streams (RUNTIME STATS). Each section is independent: a failed section is not output in table mode and is `null` in JSON, the remaining sections are output as usual, and the whole command exits `1`.
+Summarizes the number of supervised roles, exceptional/extra context counts, the counts of the role, context, and process managers, and the runtime counts of the per-line collectors, semantic stage, engine, kernel task tracker, and CLI streams (RUNTIME STATS). The `DROPS` block deduplicates by pipeline seam: collector→semantic and semantic→engine, followed by the CLI queue; no seam is counted twice. Each section is independent: a failed section is not output in table mode and is `null` in JSON, the remaining sections are output as usual, and the whole command exits `1`.
 
 ### events
 
 ```sh
-hghost events                                  # all subtypes, until Ctrl-C
-hghost events -t file,exec                     # only file and exec classes
-hghost events -i role=nginx:1.25 -i pid=1234   # filter by runtime information
-hghost events -i roleID=7,8 -i contextID=3
-hghost events -i 'role=nginx\,1.25'            # commas inside labels are written as \,
-hghost events -e 'type=syscall and subtype=exec'  # expression: exec-class system calls
-hghost events -e 'role=nginx or pid=1234'      # expression: a role or a pid
-hghost events -e 'not role=systemd-journald'   # expression: exclude one role
-hghost events -e 'role~=registry/example/'     # expression: role label prefix
+hghost events                                  # all sources and subtypes, until Ctrl-C
+hghost events -t file,exec,ring_create,send    # only the listed subtypes
+hghost events -t request,land                  # UMH request and exec landing
+hghost events -i role=nginx:1.25 -i pid=1234   # filter by subject runtime info
+hghost events -i taskKind=iowq -i tid=1234     # only io-wq worker threads
+hghost events -i corrID=0x1f3a9c07e4b2         # follow one correlation token
+hghost events -i originPid=1234                # filter by initiator PID
+hghost events -i originRole=nginx:1.25         # filter by initiator role
+hghost events -e 'type=workqueue'              # filter by event source
+hghost events -e 'type=io_uring and corrKind=io_uring_ring'
+hghost events -e 'taskKind=kthread and not subtype=exit'
 hghost events -i pid=1234 -e 'subtype=exec'    # intersected with -i
 hghost events --duration 30s                   # stop automatically when time is up
 hghost events --batch 64                       # at most 64 events per message
@@ -118,34 +120,107 @@ hghost events -w capture.jsonl -o json        # file only; stdout stays silent
 hghost events -w capture.jsonl --tee -o json  # write both the file and stdout
 ```
 
-* `-t` filters by semantic subtype; it can be repeated or comma-separated, case-insensitive, with values `process` / `exec` / `credential` / `namespace` / `file` / `memory` / `network` / `kernel`; omitting it means all.
-* The keys of `-i` are `roleID` / `role` / `contextID` / `pid`, with the syntax `key=value[,value...]`. Multiple values for the same key are unioned, different keys are intersected; role labels are passed to the server as-is. `roleID` / `contextID` accept `0` (matching an unsettled role or context), while `pid` still rejects `0`.
-* `-e, --expr` is a boolean filter expression; it is repeatable, and repeated expressions intersect. An atom is written `key=value[,value...]`: `=` hits any of the values, `!=` hits none of them, and `~=` applies only to `role` and matches by prefix. `and` / `or` / `not` are interchangeable with `&&` / `||` / `!`; parentheses change precedence, and `not` binds tighter than `and`, which binds tighter than `or`.
-* The keys of `-e` are `type` / `subtype` / `pid` / `ppid` / `roleID` / `role` / `contextID`, case-sensitive. `type` has only `syscall` (the event source); `subtype` shares the `-t` values (`process` / `exec` / `credential` / `namespace` / `file` / `memory` / `network` / `kernel`); both are case-insensitive, while `role` labels are case-sensitive. `pid` must be greater than `0`; `ppid` / `roleID` / `contextID` accept `0`, where `0` for `roleID` / `contextID` means unsettled; under `not`, `0` and the empty label are still literal values.
-* `-e` intersects with `-i` / `-t`; an explicit `-t` and a `subtype` atom in `-e` are mutually exclusive, and mixing them is a usage error. The limits are 4096 bytes per expression, 128 nodes after merging, nesting depth 16, and 4096 values per atom; syntax errors and limit violations both exit `2` as usage errors.
-* Values containing whitespace, commas, or operators must be single- or double-quoted; inside a bare value a comma is written `\,` and other backslashes are kept literally; a quoted value uses a backslash to escape the next character.
-* With a new CLI and an old agent, the old server ignores the `expr` and `subtype` fields: `-e` and `-t` silently have no effect while `-i` still works; `-e` / `-t` require the CLI and the agent to be the same version.
-* `--batch` is the number of events carried by one gRPC message; default 64, range 1..256. Larger values raise throughput and the per-message latency bound.
-* `--duration` of `0` means until interrupted. Ctrl-C, SIGTERM, `--duration` expiry, and the server ending the stream normally all exit with `0`; RPC errors exit `1`.
-* `-w, --write <path>` writes the event data stream to a file and silences stdout by default; relative paths resolve against the current working directory, and `-` is not special. The file is created or truncated after dialing succeeds and before subscribing; parent directories are not created; a new file is created with mode `0600`, and an existing file keeps its permissions. An empty `-w` value is a usage error.
-* `--tee` must be used with `-w` and keeps the stdout output as well; using it alone is a usage error.
-* The file format follows `-o`, and `--no-headers` applies to the file too. JSON `stats` belongs to the data stream and is written to the file; table dropped-count hints and the end summary go only to stderr.
-* With `--tee`, EPIPE on stdout (e.g. `| head`) stops only stdout, and the file keeps being written; without `--tee`, stdout is not a data target.
-* Table columns: `TYPE` `SUBTYPE` `PID` `PPID` `ROLE` `CTX` `DETAIL`. `TYPE` is the event source and is always `syscall` for now; `SUBTYPE` uses the same strings as `-t`. `ROLE` prefers the label; when the label is empty but `roleID` is non-zero, it shows `#<id>`; `CTX` shows `-` when 0.
-* `DETAIL` is a human-readable summary, not a stable contract; scripts should parse JSON.
-* Events have no time column: the proto does not provide event occurrence time.
+`TYPE` is the event source and `SUBTYPE` is the semantic subtype. All sources share
+one global `SUBTYPE` namespace, so `-t` filters directly by subtype string and does
+not accept TYPE names. Use `-e 'type=...'` to filter by source alone.
+
+| TYPE | Available SUBTYPEs | Meaning |
+| --- | --- | --- |
+| `syscall` | `process` `exec` `credential` `namespace` `file` `memory` `network` `kernel` `signal` | User syscall semantic line |
+| `kthread` | `birth` `exit` `rename` | Kernel thread lifecycle |
+| `io_uring` | `ring_create` `register` `submit` `async_start` `complete` | io_uring ring and request line |
+| `workqueue` | `enqueue` `exec_start` `exec_end` | Workqueue work item line |
+| `net` | `sock_create` `send` `control` | Kernel sockets, sends, and network control plane |
+| `umh` | `request` `land` | User-mode helper request and exec landing |
+
+The `network` subtype of `syscall` and the `net` TYPE are different things: the
+former describes a user syscall, while the latter describes the kernel socket
+line and network control plane.
+
+* `-t` filters by semantic subtype; it can be repeated or comma-separated and is
+  case-insensitive. See the table above; omitting it means all. `-t` does not
+  accept TYPE names such as `syscall` or `net`.
+* `-i` filters by runtime information with the syntax `key=value[,value...]`; it is
+  repeatable. The keys are `roleID` / `role` / `contextID` / `pid` / `tid` /
+  `taskKind` / `corrID` / `originPid` / `originRoleID` / `originRole` /
+  `originContextID`. Multiple values for the same key are unioned, different keys
+  are intersected, and `roleID` / `role` form the same subject role dimension
+  and are unioned; `originRoleID` / `originRole` do the same for the initiator
+  role dimension. `taskKind` is `user` / `kthread` / `iowq`; `corrID` accepts a decimal
+  or `0x`-prefixed uint64. `roleID` / `contextID` / `originRoleID` /
+  `originContextID` accept `0` (the literal unsettled value), while `pid` /
+  `tid` / `originPid` must be greater than `0`.
+* `role` / `roleID` / `contextID` always refer to the event subject, regardless of
+  the table's initiator fallback columns. Use `originPid` / `originRoleID` /
+  `originRole` / `originContextID` to filter by initiator. `originPid` matches
+  `corr.initiator_pid`, not the subject `pid`.
+* `-e, --expr` is a boolean filter expression; it is repeatable, and repeated
+  expressions intersect. An atom is written `key=value[,value...]`: `=` hits any
+  of the values, `!=` hits none of them, and `~=` applies only to `role` /
+  `originRole` and matches by prefix. `and` / `or` / `not` are interchangeable
+  with `&&` / `||` / `!`; parentheses change precedence, and `not` binds tighter
+  than `and`, which binds tighter than `or`.
+* The keys of `-e` are `type` / `subtype` / `pid` / `ppid` / `roleID` / `role` /
+  `contextID` / `tid` / `taskKind` / `corrID` / `corrKind` / `originPid` /
+  `originRoleID` / `originRole` / `originContextID`, case-sensitive. `type` is
+  `syscall` / `kthread` / `io_uring` / `workqueue` / `net` / `umh`; `subtype`
+  takes every value in the table above; `taskKind` is `user` / `kthread` /
+  `iowq`; `corrKind` is `work_item` / `io_uring_req` / `io_uring_ring` / `ktask`
+  / `socket` / `umh`. Values of `type` / `subtype` / `taskKind` / `corrKind` are
+  case-insensitive, while `role` / `originRole` labels are case-sensitive.
+  `pid` / `tid` / `originPid` must be greater than `0`; `ppid` / `roleID` /
+  `contextID` / `originRoleID` / `originContextID` accept `0`; `corrID` accepts a
+  decimal or `0x`-prefixed uint64. Under `not`, `0` and the empty label are still
+  literal values.
+* `-e` intersects with `-i` / `-t`; an explicit `-t` and a `subtype` atom in `-e`
+  are mutually exclusive, and mixing them is a usage error. The limits are 4096
+  bytes per expression, 128 nodes after merging, nesting depth 16, and 4096 values
+  per atom; syntax errors and limit violations both exit `2` as usage errors.
+* Values containing whitespace, commas, or operators must be single- or
+  double-quoted; inside a bare value a comma is written `\,` and other backslashes
+  are kept literally; a quoted value uses a backslash to escape the next character.
+
+* `--batch` is the number of events carried by one gRPC message; default 64, range
+  1..256. Larger values raise throughput and the per-message latency bound.
+* `--duration` of `0` means until interrupted. Ctrl-C, SIGTERM, `--duration`
+  expiry, and the server ending the stream normally all exit with `0`; RPC errors
+  exit `1`.
+* `-w, --write <path>` writes the event data stream to a file and silences stdout
+  by default; relative paths resolve against the current working directory, and
+  `-` is not special. The file is created or truncated after dialing succeeds and
+  before subscribing; parent directories are not created; a new file is created
+  with mode `0600`, and an existing file keeps its permissions. An empty `-w`
+  value is a usage error.
+* With `--tee`, EPIPE on stdout (e.g. `| head`) stops only stdout, and the file
+  keeps being written; without `--tee`, stdout is not a data target.
+* Table columns: `TYPE` `SUBTYPE` `UID` `EUID` `PID` `PPID` `ROLE` `CTX`
+  `DETAIL`. `ROLE` / `CTX` prefer the subject's attribution; when the subject is
+  unsettled but the initiator has attribution, they show `←<role>` /
+  `←<context>`, where `←` means the row's executor is not that role. `ROLE`
+  prefers the label; when the label is empty but `roleID` is non-zero, it shows
+  `#<id>`; `CTX` shows `-` when 0.
+* The table has no time column; JSON `head.ts_ns` is a monotonic clock, not wall
+  time, and is only meant for differences and ordering within the same CPU.
 
 `-o json` is JSON Lines, one object per line:
 
 ```json
-{"kind":"event","head":{"role_label":"nginx:1.25","role_id":7,"context_id":3,"pid":1234,"pid_start_time":123456789,"ppid":1,"ppid_start_time":123400000,"type":"syscall","subtype":"exec"},"payload":{"kind":"exec","fields":{"semantic_filename":"/usr/sbin/nginx","argv0":"nginx","argv1":"","flags":0,"syscall_name":"execve"}}}
+{"kind":"event","head":{"role_label":"nginx:1.25","role_id":7,"context_id":3,"pid":2211,"pid_start_time":0,"ppid":2,"ppid_start_time":0,"type":"workqueue","subtype":"exec_start","ts_ns":8812345678901,"tid":2212,"task_kind":"kthread","corr":{"kind":"work_item","id":"0x1f3a9c07e4b2","match_type":"ptr","initiator_pid":1234,"initiator_start_time":1730000000987654321},"origin":{"role_id":7,"role_label":"nginx:1.25","context_id":3},"uid":0,"euid":0,"ret":0,"comm":"kworker/u8:1","mnt_ns":4026531840,"exe":""},"payload":{"kind":"exec_start","fields":{"cpu":3,"flags":2,"func_id":47401898244003,"req_cpu":3,"wq_name":"xfs-buf/nvme0n1"}}}
 {"kind":"stats","dropped_events":12}
 ```
 
-`head.subtype` and `payload.kind` use the same semantic subtypes: `process` /
-`exec` / `credential` / `namespace` / `file` / `memory` / `network` /
-`kernel`; `fields` holds the corresponding payload fields.
-When the server reports dropped counts, table mode writes to stderr when the count changes, and JSON mode writes a `stats` object; at the end of the stream, table mode outputs `events: N received, M dropped` to stderr. These stderr diagnostics are not written to the `-w` file.
+`head.type` is the event source; `head.subtype` and `payload.kind` use the same
+subtype names; `fields` holds the corresponding payload fields. `head.task_kind`
+is `user` / `kthread` / `iowq`. `head.corr` is the correlation token and
+initiator snapshot, and `head.origin` is the initiator's attribution snapshot;
+both are `null` when absent. `head.corr.id` is a hexadecimal string, and
+`head.corr.match_type` is `object` / `ptr` / `generation` / `task` /
+`soft_time` / `orphan`. All top-level `head` keys are always present, with a
+default of `0`, an empty string, or `null`.
+When the server reports dropped counts, table mode writes to stderr when the count
+changes, and JSON mode writes a `stats` object; at the end of the stream, table
+mode outputs `events: N received, M dropped` to stderr. These stderr diagnostics
+are not written to the `-w` file.
 
 ## Output and exit codes
 

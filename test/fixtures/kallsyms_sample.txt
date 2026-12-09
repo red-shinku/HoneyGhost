@@ -1,0 +1,11 @@
+ffffffff81000000 T _stext
+ffffffff81001000 T core_symbol
+ffffffff81002000 t core_helper
+ffffffff81003000 D core_data
+ffffffffc0010000 t ext4_init_fs [ext4]
+ffffffffc0011000 t ext4_put_super [ext4]
+ffffffffc0012000 t ext4_fill_super [ext4]
+ffffffffc0013000 d ext4_data [ext4]
+ffffffffc0020000 t xfs_init_fs [xfs]
+ffffffffc0021000 t xfs_put_super [xfs]
+ffffffffc0022000 b xfs_bss [xfs]

@@ -18,10 +18,11 @@ namespace hng::detail {
 inline constexpr unsigned kMinKernelMajor = 5;
 
 /// @brief 探针要求的最低内核次版本
-/// @details 下限取 5.8：ring buffer map 自 5.8 起提供；探针使用的
-///          bpf_probe_read_user_str（5.5）与 openat2 tracepoint（5.6）
-///          均被该下限覆盖。
-inline constexpr unsigned kMinKernelMinor = 8;
+/// @details 下限取 5.11：关联层使用 task-local storage 与
+///          bpf_get_current_task_btf（均自 5.11 起提供）；ring buffer map
+///          （5.8）、bpf_probe_read_user_str（5.5）与 openat2 tracepoint
+///          （5.6）均被该下限覆盖。
+inline constexpr unsigned kMinKernelMinor = 11;
 
 /// @brief 内核主、次版本号
 struct KernelVersion {

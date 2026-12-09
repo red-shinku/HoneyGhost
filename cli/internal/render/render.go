@@ -209,11 +209,11 @@ func (r tableRenderer) Status(w io.Writer, s model.Status) error {
 	return ew.err
 }
 
-// writePipelineStats 按采集、语义、引擎、CLI 四段输出累计计数。
+// writePipelineStats 按采集、语义、引擎、内核线程、CLI 五段输出累计计数。
 func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 	if len(s.Collector) > 0 {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "  LINE	CONSUMED	DROP	REJECT	RESERVE	ERRORS	SKIPPED	ATTACH_FAIL	PENDING_LOST	MALFORMED	STATE")
+		fmt.Fprintln(tw, "  LINE	CONSUMED	RESERVE	ERRORS	SKIPPED	ATTACH_FAIL	PENDING_LOST	MALFORMED	STATE")
 		for _, line := range s.Collector {
 			state := "attached"
 			if !line.Attached {
@@ -222,9 +222,8 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 			if line.Polling {
 				state += "+polling"
 			}
-			fmt.Fprintf(tw, "  %s	%d	%d	%d	%d	%d	%d	%d	%d	%d	%s\n",
-				line.Line, line.Consumed, line.ChannelDropped,
-				line.ChannelRejected, line.ReserveFailures,
+			fmt.Fprintf(tw, "  %s	%d	%d	%d	%d	%d	%d	%d	%s\n",
+				line.Line, line.Consumed, line.ReserveFailures,
 				line.ConsumeErrors, line.SkippedProbes, line.AttachFailed,
 				line.PendingLost, line.Malformed, state)
 		}
@@ -232,14 +231,36 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 			return err
 		}
 	}
+	if len(s.Drops) > 0 || s.CLI != nil {
+		fmt.Fprintln(w)
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  DROPS")
+		fmt.Fprintln(tw, "    LINE	COLLECTOR→SEMANTIC	SEMANTIC→ENGINE")
+		var collectorDropped, collectorRejected uint64
+		var semanticDropped, semanticRejected uint64
+		for _, drop := range s.Drops {
+			collectorDropped += drop.CollectorDropped
+			collectorRejected += drop.CollectorRejected
+			semanticDropped += drop.SemanticDropped
+			semanticRejected += drop.SemanticRejected
+			fmt.Fprintf(tw, "    %s	%s	%s\n", drop.Line,
+				dropCell(drop.CollectorDropped, drop.CollectorRejected),
+				dropCell(drop.SemanticDropped, drop.SemanticRejected))
+		}
+		fmt.Fprintf(tw, "    TOTAL	%s	%s\n",
+			dropCell(collectorDropped, collectorRejected),
+			dropCell(semanticDropped, semanticRejected))
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		if s.CLI != nil {
+			fmt.Fprintf(w, "  CLI QUEUE %d\n", s.CLI.Dropped)
+		}
+	}
 	if s.Semantic != nil {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(tw, "  SEMANTIC")
 		fmt.Fprintf(tw, "    processed_syscall	%d\n", s.Semantic.ProcessedSyscall)
-		fmt.Fprintf(tw, "    raw_syscall_dropped	%d\n", s.Semantic.RawSyscallDropped)
-		fmt.Fprintf(tw, "    raw_syscall_rejected	%d\n", s.Semantic.RawSyscallRejected)
-		fmt.Fprintf(tw, "    out_syscall_dropped	%d\n", s.Semantic.OutSyscallDropped)
-		fmt.Fprintf(tw, "    out_syscall_rejected	%d\n", s.Semantic.OutSyscallRejected)
 		fmt.Fprintf(tw, "    path_unresolved	%d\n", s.Semantic.PathUnresolved)
 		if err := tw.Flush(); err != nil {
 			return err
@@ -252,7 +273,29 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 		fmt.Fprintf(tw, "    peak_cli_streams	%d\n", s.Engine.PeakCLIStreams)
 		fmt.Fprintf(tw, "    queue_rejected	%d\n", s.Engine.QueueRejected)
 		fmt.Fprintf(tw, "    idle_waits	%d\n", s.Engine.IdleWaits)
-		fmt.Fprintf(tw, "    syscall_dropped	%d\n", s.Engine.SyscallDropped)
+		fmt.Fprintf(tw, "    origin_unattributed	%d\n",
+			s.Engine.OriginUnattributed)
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if s.KernelTask != nil {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "  KERNEL_TASK")
+		fmt.Fprintf(tw, "    entries	%d\n", s.KernelTask.Entries)
+		fmt.Fprintf(tw, "    seeded	%d\n", s.KernelTask.Seeded)
+		fmt.Fprintf(tw, "    births	%d\n", s.KernelTask.Births)
+		fmt.Fprintf(tw, "    exits	%d\n", s.KernelTask.Exits)
+		fmt.Fprintf(tw, "    renames	%d\n", s.KernelTask.Renames)
+		fmt.Fprintf(tw, "    promoted_to_process	%d\n",
+			s.KernelTask.PromotedToProcess)
+		fmt.Fprintf(tw, "    tombstone_rejected	%d\n",
+			s.KernelTask.TombstoneRejected)
+		fmt.Fprintf(tw, "    tombstone_depth	%d\n",
+			s.KernelTask.TombstoneDepth)
+		for _, entry := range s.KernelTask.ByClass {
+			fmt.Fprintf(tw, "    class.%s	%d\n", entry.Klass, entry.Count)
+		}
 		if err := tw.Flush(); err != nil {
 			return err
 		}
@@ -262,7 +305,6 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 		fmt.Fprintln(tw, "  CLI STREAMS")
 		fmt.Fprintf(tw, "    active	%d\n", s.CLI.Active)
 		fmt.Fprintf(tw, "    peak	%d\n", s.CLI.Peak)
-		fmt.Fprintf(tw, "    dropped	%d\n", s.CLI.Dropped)
 		if err := tw.Flush(); err != nil {
 			return err
 		}
@@ -270,11 +312,19 @@ func writePipelineStats(w io.Writer, s model.PipelineStats) error {
 	return nil
 }
 
+// dropCell 渲染一个接缝的 drop / reject；reject 为 0 时只显示 drop。
+func dropCell(dropped, rejected uint64) string {
+	if rejected == 0 {
+		return fmt.Sprintf("%d", dropped)
+	}
+	return fmt.Sprintf("%d (+%d rejected)", dropped, rejected)
+}
+
 // events 表格的固定列宽：逐行输出时无法预知后续字段宽度，
 // 固定宽度保证每一行都与表头对齐；超宽字段原样溢出，不截断。
 const (
-	eventHeaderFormat = "%-7s %-9s %-10s %-10s %-10s %-10s %-24s %-10s %s\n"
-	eventRowFormat    = "%-7s %-9s %-10d %-10d %-10d %-10d %-24s %-10s %s\n"
+	eventHeaderFormat = "%-10s %-12s %-10s %-10s %-10s %-10s %-24s %-10s %s\n"
+	eventRowFormat    = "%-10s %-12s %-10d %-10d %-10d %-10d %-24s %-10s %s\n"
 )
 
 func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
@@ -290,18 +340,7 @@ func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
 		}
 	}
 
-	role := ev.Head.RoleLabel
-	if role == "" {
-		if ev.Head.RoleID != 0 {
-			role = fmt.Sprintf("#%d", ev.Head.RoleID)
-		} else {
-			role = "-"
-		}
-	}
-	contextID := "-"
-	if ev.Head.ContextID != 0 {
-		contextID = strconv.FormatUint(uint64(ev.Head.ContextID), 10)
-	}
+	role, contextID := roleAndContext(ev.Head)
 	eventType := string(ev.Head.Type)
 	if eventType == "" {
 		eventType = "-"
@@ -317,6 +356,49 @@ func (r tableRenderer) Event(w io.Writer, ev model.Event) error {
 	return err
 }
 
+// roleAndContext 生成 ROLE 与 CTX 两列，主体归属优先、发起者兜底。
+//
+// 主体归属有值时沿用原渲染；主体无归属而发起者有归属时加 ← 前缀，
+// ← 只表示本行的执行者不是该角色；两者都无归属时两列均为 "-"。
+func roleAndContext(head model.Head) (string, string) {
+	if head.RoleID != 0 || head.RoleLabel != "" {
+		return roleCell(head.RoleID, head.RoleLabel),
+			contextCell(head.ContextID)
+	}
+	if head.Origin != nil {
+		return arrowCell(roleCell(head.Origin.RoleID, head.Origin.RoleLabel)),
+			arrowCell(contextCell(head.Origin.ContextID))
+	}
+	return "-", "-"
+}
+
+// roleCell 渲染角色列：标签优先，无标签时用 #ID，两者都无时为 "-"。
+func roleCell(roleID uint32, roleLabel string) string {
+	if roleLabel != "" {
+		return roleLabel
+	}
+	if roleID != 0 {
+		return fmt.Sprintf("#%d", roleID)
+	}
+	return "-"
+}
+
+// contextCell 渲染 context 列：0 表示未落定。
+func contextCell(contextID uint32) string {
+	if contextID == 0 {
+		return "-"
+	}
+	return strconv.FormatUint(uint64(contextID), 10)
+}
+
+// arrowCell 给发起者兜底值加前缀；缺失值保持 "-"，不画箭头。
+func arrowCell(value string) string {
+	if value == "-" {
+		return "-"
+	}
+	return "←" + value
+}
+
 // StreamStats 在 table 模式不输出：丢弃提示由命令层写 stderr。
 func (r tableRenderer) StreamStats(io.Writer, model.StreamStats) error {
 	return nil
@@ -326,14 +408,14 @@ func (r tableRenderer) StreamStats(io.Writer, model.StreamStats) error {
 // kernel/include/event_head.h 的 HNG_INIT_MNT_NS_INUM；初始命名空间不呈现 MNTNS。
 const initMntNSInum uint32 = 4026531840
 
-// 路径字段的解析状态位，取值与 kernel/include/syscall_event_type.h 的
+// 路径字段的解析状态位，取值与 kernel/include/syscall_event.h 的
 // enum path_flag 一致：bit0 路径被截断，bit1 无法解析为绝对路径。
 const pathUnresolvedFlag uint64 = 1 << 1
 
 // eventDetail 生成人读摘要；不是稳定契约，脚本应使用 JSON。
 //
-// 载荷摘要之后统一追加事件头字段，顺序为 RET、COMM、EXE、MNTNS：RET 恒输出；
-// 其余仅在已采集且非空（MNTNS 还要求不是初始命名空间）时输出。
+// 载荷摘要之后统一追加事件头字段，顺序为 RET、COMM、EXE、MNTNS、TID、KIND、
+// CORR；默认值不输出（RET 恒输出，MNTNS 还要求不是初始命名空间）。
 func eventDetail(head model.Head, p model.Payload) string {
 	detail := payloadDetail(p)
 	detail += fmt.Sprintf(" RET=%d", head.Ret)
@@ -345,6 +427,15 @@ func eventDetail(head model.Head, p model.Payload) string {
 	}
 	if head.MntNS != 0 && head.MntNS != initMntNSInum {
 		detail += fmt.Sprintf(" MNTNS=%d", head.MntNS)
+	}
+	if head.TID != 0 && head.TID != head.PID {
+		detail += fmt.Sprintf(" TID=%d", head.TID)
+	}
+	if head.TaskKind != "" && head.TaskKind != model.TaskKindUser {
+		detail += " KIND=" + string(head.TaskKind)
+	}
+	if head.Corr != nil && head.Corr.ID != "" {
+		detail += fmt.Sprintf(" CORR=%s:%s", head.Corr.Kind, head.Corr.ID)
 	}
 	return detail
 }
@@ -395,6 +486,85 @@ func payloadDetail(p model.Payload) string {
 			detail += " preload=" + preload
 		}
 		return detail
+	case model.SubtypeRingCreate:
+		return fmt.Sprintf(
+			"ring_create fd=%d sq=%d cq=%d flags=0x%x sq_thread_pid=%d",
+			int32(uintField(fields, "ring_fd")), uintField(fields, "sq_entries"),
+			uintField(fields, "cq_entries"), uintField(fields, "flags"),
+			uintField(fields, "sq_thread_pid"))
+	case model.SubtypeRegister:
+		ret, ok := signedField(fields, "ret")
+		if !ok {
+			ret = int64(uintField(fields, "ret"))
+		}
+		return fmt.Sprintf(
+			"register op=%d files=%d bufs=%d watch=0x%x ret=%d",
+			uintField(fields, "opcode"), uintField(fields, "nr_files"),
+			uintField(fields, "nr_bufs"), uintField(fields, "watch_flags"),
+			ret)
+	case model.SubtypeSubmit:
+		return fmt.Sprintf(
+			"submit op=%d user_data=0x%x flags=0x%x sq_thread=%d",
+			uintField(fields, "opcode"), uintField(fields, "user_data"),
+			uintField(fields, "req_flags"), uintField(fields, "sq_thread"))
+	case model.SubtypeAsyncStart:
+		return fmt.Sprintf("async_start op=%d work_flags=0x%x",
+			uintField(fields, "opcode"), uintField(fields, "work_flags"))
+	case model.SubtypeComplete:
+		result, _ := signedField(fields, "result")
+		return fmt.Sprintf("complete op=%d res=%d cflags=0x%x latency_ns=%d",
+			uintField(fields, "opcode"), result, uintField(fields, "cflags"),
+			uintField(fields, "latency_ns"))
+	case model.SubtypeEnqueue:
+		return fmt.Sprintf("enqueue wq=%s func=%s req_cpu=%d cpu=%d flags=0x%x",
+			stringField(fields, "wq_name"), funcField(fields),
+			uintField(fields, "req_cpu"), uintField(fields, "cpu"),
+			uintField(fields, "flags"))
+	case model.SubtypeExecStart:
+		return fmt.Sprintf("exec_start wq=%s func=%s cpu=%d flags=0x%x",
+			stringField(fields, "wq_name"), funcField(fields),
+			uintField(fields, "cpu"), uintField(fields, "flags"))
+	case model.SubtypeExecEnd:
+		return fmt.Sprintf("exec_end func=%s duration_ns=%d flags=0x%x",
+			funcField(fields), uintField(fields, "duration_ns"),
+			uintField(fields, "flags"))
+	case model.SubtypeSockCreate:
+		return fmt.Sprintf("sock_create family=%d type=%d protocol=%d sk_uid=%d",
+			uintField(fields, "family"), uintField(fields, "type"),
+			uintField(fields, "protocol"), uintField(fields, "sk_uid"))
+	case model.SubtypeSend:
+		detail := fmt.Sprintf("send count=%d sport=%d dport=%d protocol=%d state=%d",
+			uintField(fields, "count"), uintField(fields, "sport"),
+			uintField(fields, "dport"), uintField(fields, "protocol"),
+			uintField(fields, "state"))
+		family := uint32(uintField(fields, "family"))
+		daddr, _ := fields["daddr"].([]uint32)
+		if dst := formatIP(family, daddr); dst != "" {
+			detail += fmt.Sprintf(" dst=%s:%d", dst,
+				uintField(fields, "dport"))
+		}
+		if uintField(fields, "addr_known") == 0 {
+			detail += " addr_unknown"
+		}
+		return detail
+	case model.SubtypeControl:
+		source := uintField(fields, "source")
+		if source == 1 {
+			return fmt.Sprintf(
+				"control netlink type=0x%x count=%d len=%d flags=0x%x",
+				uintField(fields, "nlmsg_type"), uintField(fields, "nlmsg_count"),
+				uintField(fields, "nlmsg_len"), uintField(fields, "flags"))
+		}
+		return fmt.Sprintf("control setsockopt level=%d optname=%d optlen=%d",
+			uintField(fields, "level"), uintField(fields, "optname"),
+			uintField(fields, "optlen"))
+	case model.SubtypeRequest:
+		return fmt.Sprintf("request argv0=%s argv1=%s wait_mode=%d flags=0x%x",
+			stringField(fields, "argv0"), stringField(fields, "argv1"),
+			uintField(fields, "wait_mode"), uintField(fields, "flags"))
+	case model.SubtypeLand:
+		return fmt.Sprintf("land old_pid=%d latency_ns=%d",
+			uintField(fields, "old_pid"), uintField(fields, "latency_ns"))
 	case model.SubtypeCredential:
 		return credentialDetail(name, fields)
 	case model.SubtypeNamespace:
@@ -560,7 +730,7 @@ func signalDetail(name string, fields map[string]any) string {
 	return detail
 }
 
-// 凭据类别，与 kernel/include/syscall_event_type.h 的 enum credential_kind 以及
+// 凭据类别，与 kernel/include/syscall_event.h 的 enum credential_kind 以及
 // proto credential_semantic_data.kind 同值。
 const (
 	credentialKindUID   uint32 = 1
@@ -757,6 +927,9 @@ func unresolvedPathPrefix(flags uint64) string {
 	}
 	return ""
 }
+
+// funcField 返回函数符号名；载荷只输出符号，未命中时语义层给出 "unknown"。
+func funcField(fields map[string]any) string { return stringField(fields, "func") }
 
 func stringField(fields map[string]any, key string) string {
 	value, _ := fields[key].(string)

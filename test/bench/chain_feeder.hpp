@@ -10,7 +10,7 @@
 
 #include "agent/collector/src/collector.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 #include "test/bench/bench_trace.hpp"
 #include "test/bench/support.hpp"
 
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,7 +68,7 @@ inline bool class_selected(EventClass mode, enum syscall_event_type subtype)
  * @param[in] record 已通过定长校验的记录（事件头 + 该子类型的定长载荷）
  * @param[out] event 调用方提供的栈上事件，载荷之外的字节保持原值
  * @note 重建方式与采集器一致：先拷头，再拷「记录长度 - 头长度」字节的载荷。
- *       记录未按 SyscallRecordSize 校验时不得调用本函数。
+ *       记录未按 RecordSize 校验时不得调用本函数。
  */
 inline void rebuild_event(const std::vector<char>& record,
                           struct syscall_event& event)
@@ -104,8 +105,8 @@ class ChainFeeder final {
      * @param[in] events 参与回放的类别；records() 始终保留全量记录
      * @param[out] error 失败原因
      * @return 成功时为 true
-     * @note 定长校验失败（不足一个事件头、未知子类型或长度与
-     *       SyscallRecordSize 不符）的记录计入 malformed() 并跳过；全部记录
+     * @note 定长校验失败（不足一个事件头、未知采集域或子类型、长度与
+     *       RecordSize 不符）的记录计入 malformed() 并跳过；全部记录
      *       都不合法或所选类别为空时返回 false。
      */
     bool load(const std::string& path, EventClass events, std::string& error);
@@ -166,7 +167,14 @@ inline bool ChainFeeder::load(const std::string& path, EventClass events,
         }
         struct syscall_event_head head;
         std::memcpy(&head, record.data(), sizeof(head));
-        const std::size_t expected = hng::detail::SyscallRecordSize(head.subtype);
+        const std::optional<hng::EventType> etype =
+            hng::ToEventType(head.head.type);
+        if (!etype.has_value()) {
+            ++malformed_;
+            continue;
+        }
+        const std::size_t expected =
+            hng::detail::RecordSize(*etype, head.subtype);
         if (expected == 0 || record.size() != expected) {
             ++malformed_;
             continue;

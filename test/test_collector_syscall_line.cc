@@ -309,6 +309,7 @@ void verify_line(const std::filesystem::path& tracefs_root)
 
     auto* ring          = hng_test_last_ring;
     syscall_event event = sample();
+    REQUIRE(event.hdr.head.type == HNG_EVENT_SYSCALL);
     REQUIRE(ring->callback(nullptr, &event, kExecRecordSize) == -EINVAL);
     REQUIRE(ring->callback(ring->context, nullptr, kExecRecordSize) == -EINVAL);
     REQUIRE(channel.empty());
@@ -322,6 +323,13 @@ void verify_line(const std::filesystem::path& tracefs_root)
     REQUIRE(channel.empty());
     REQUIRE(collector.stats().malformed == malformed_before + 4);
     REQUIRE(collector.stats().consumed == 0);
+
+    // 非 syscall 域记录：长度合法也必须计 malformed
+    syscall_event foreign = event;
+    foreign.hdr.head.type = HNG_EVENT_KTHREAD;
+    REQUIRE(ring->callback(ring->context, &foreign, kExecRecordSize) == 0);
+    REQUIRE(collector.stats().malformed == malformed_before + 5);
+    REQUIRE(channel.empty());
 
     alignas(syscall_event) std::array<unsigned char, kExecRecordSize + 2>
         payload{};
@@ -395,14 +403,15 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
         {SIGNAL_EVENT, sizeof(struct signal_event)},
     };
     const std::size_t head = sizeof(struct syscall_event_head);
-    REQUIRE(head == 80);
+    REQUIRE(head == 88);
     alignas(syscall_event) std::array<unsigned char, head + sizeof(syscall_event)>
         record{};
 
     std::uint64_t malformed = 0;
     for (const Case& c : cases) {
         const std::size_t record_size = head + c.payload_size;
-        REQUIRE(hng::detail::SyscallRecordSize(c.subtype) == record_size);
+        REQUIRE(hng::detail::RecordSize(hng::EventType::SYSCALL_EVENT,
+                                        c.subtype) == record_size);
 
         syscall_event source{};
         source.hdr.subtype  = c.subtype;
@@ -445,7 +454,8 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
     REQUIRE(collector.stats().malformed == malformed);
     REQUIRE(collector.stats().consumed == 9);
     REQUIRE(channel.empty());
-    REQUIRE(hng::detail::SyscallRecordSize(UNKNOWN_EVENT) == 0);
+    REQUIRE(hng::detail::RecordSize(hng::EventType::SYSCALL_EVENT,
+                                    UNKNOWN_EVENT) == 0);
 }
 
 void verify_skipped_stats()
@@ -501,9 +511,17 @@ void verify_attach_failure_stats()
         SyscallEventCollector collector(channel.writer(), loader->maps());
         REQUIRE(collector.prepare());
         hng_test_attach_failure_sections = {sections[1]};
+        // 单程序失败即整体失败：释放已挂链接，状态保持 PREPARED
+        REQUIRE(!loader->attach());
+        REQUIRE(loader->stats().attach_failed == 1);
+        REQUIRE(loader->stats().attached_programs == 0);
+        REQUIRE(hng_test_live_links == 0);
+
+        // 修正 mock 后可重试，失败数保留累计值
+        hng_test_attach_failure_sections.clear();
         REQUIRE(loader->attach());
         REQUIRE(loader->stats().attach_failed == 1);
-        REQUIRE(hng_test_live_links == programs - 1);
+        REQUIRE(hng_test_live_links == programs);
         loader->detach();
     }
     REQUIRE(hng_test_live_skeletons == 0);

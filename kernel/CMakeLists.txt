@@ -26,7 +26,7 @@ endif()
 
 option(HNG_ENABLE_EBPF "构建 eBPF 探针与骨架（需 clang 与 bpftool）" ON)
 
-set(HNG_EBPF_PROBES syscalls)
+set(HNG_EBPF_PROBES syscalls kthread io_uring workqueue net umh)
 
 set(HNG_EBPF_OBJ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build)
 set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/include/vmlinux.h)
@@ -37,10 +37,24 @@ set(HNG_EBPF_HEADERS
     ${HNG_VMLINUX}
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/event_head.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/event_corr.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_task_stack.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind_types.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/kthread_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/io_uring_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/workqueue_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event_head.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event_type.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/uapi_const.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_event_builders.bpf.h
@@ -49,6 +63,21 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/exec_helpers.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_path_helpers.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kernel_helpers.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/syscall_pairs.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/lifecycle.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/probes/kobject.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/kthread_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/workqueue_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/net_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_maps.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_event_builders.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/umh_event_commit.bpf.h
 )
 
 if(NOT HNG_ENABLE_EBPF)

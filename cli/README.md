@@ -3,7 +3,7 @@
 [English](README.en.md) | **简体中文**
 
 HoneyGhost 的本地命令行客户端。它通过本地 Unix socket 查询角色、上下文与系统计数，
-并以流式方式输出运行时事件。
+并以流式方式输出 syscall、kthread、io_uring、workqueue、net、umh 六类运行时事件。
 
 ## 注意事项
 
@@ -102,22 +102,26 @@ hghost status
 hghost status -o json
 ```
 
-汇总监管角色数、异常/附属上下文数、角色/上下文/进程三个管理器的计数，以及采集、
-语义、引擎与 CLI 流的运行期计数（RUNTIME STATS）。各段独立：
+汇总监管角色数、异常/附属上下文数、角色/上下文/进程三个管理器的计数，以及采集器
+逐线、语义、引擎、内核线程与 CLI 流的运行期计数（RUNTIME STATS）。其中 `DROPS` 块按
+接缝去重：collector→semantic、semantic→engine，最后一行是 CLI 队列；同一接缝不会重复
+计数。各段独立：
 失败的段在 table 模式不输出、JSON 为 `null`，其余段照常输出，整条命令退出 `1`。
 
 ### events（事件流）
 
 ```sh
-hghost events                                  # 全部子类型，直到 Ctrl-C
-hghost events -t file,exec                     # 只看文件与执行类
-hghost events -i role=nginx:1.25 -i pid=1234   # 按运行时信息过滤
-hghost events -i roleID=7,8 -i contextID=3
-hghost events -i 'role=nginx\,1.25'            # 标签内的逗号写作 \,
-hghost events -e 'type=syscall and subtype=exec'  # 表达式：执行类系统调用
-hghost events -e 'role=nginx or pid=1234'      # 表达式：角色或进程
-hghost events -e 'not role=systemd-journald'   # 表达式：排除某角色
-hghost events -e 'role~=registry/example/'     # 表达式：角色标签前缀
+hghost events                                  # 全部来源、全部子类型，直到 Ctrl-C
+hghost events -t file,exec,ring_create,send    # 只看指定子类型
+hghost events -t request,land                  # UMH 请求与落地
+hghost events -i role=nginx:1.25 -i pid=1234   # 按主体运行时信息过滤
+hghost events -i taskKind=iowq -i tid=1234     # 只看 io-wq 工作线程
+hghost events -i corrID=0x1f3a9c07e4b2         # 按关联令牌追踪
+hghost events -i originPid=1234                # 按发起者 PID 过滤
+hghost events -i originRole=nginx:1.25         # 按发起者角色过滤
+hghost events -e 'type=workqueue'              # 按事件来源过滤
+hghost events -e 'type=io_uring and corrKind=io_uring_ring'
+hghost events -e 'taskKind=kthread and not subtype=exit'
 hghost events -i pid=1234 -e 'subtype=exec'    # 与 -i 取交
 hghost events --duration 30s                   # 到时间自动停止
 hghost events --batch 64                       # 每条消息最多携带 64 条事件
@@ -126,59 +130,79 @@ hghost events -w capture.jsonl -o json        # 只写文件，stdout 静默
 hghost events -w capture.jsonl --tee -o json  # 同时写文件与 stdout
 ```
 
-* `-t` 按语义子类型过滤，可重复或逗号分隔，大小写不敏感，取值 `process` /
-  `exec` / `credential` / `namespace` / `file` / `memory` / `network` /
-  `kernel`；省略表示全部。
-* `-i` 的 key 为 `roleID` / `role` / `contextID` / `pid`，语法为 `key=value[,value...]`。
-  同一 key 的多个值取并集，不同 key 之间取交集；角色标签原样交给服务端。
-  `roleID` / `contextID` 允许 `0`（字面匹配未落定），`pid` 仍拒绝 `0`。
+`TYPE` 是事件来源，`SUBTYPE` 是语义子类型；所有来源共用一套全局唯一的
+`SUBTYPE` 名，因此 `-t` 直接按子类型字符串过滤，不能传 TYPE 名。只按来源过滤请
+用 `-e 'type=...'`。
+
+| TYPE | 可用 SUBTYPE | 说明 |
+| --- | --- | --- |
+| `syscall` | `process` `exec` `credential` `namespace` `file` `memory` `network` `kernel` `signal` | 用户系统调用语义线 |
+| `kthread` | `birth` `exit` `rename` | 内核线程生命周期 |
+| `io_uring` | `ring_create` `register` `submit` `async_start` `complete` | io_uring 环与请求线 |
+| `workqueue` | `enqueue` `exec_start` `exec_end` | workqueue 工作项线 |
+| `net` | `sock_create` `send` `control` | 内核 socket、发送与网络控制面 |
+| `umh` | `request` `land` | 用户态辅助程序请求与 exec 落地 |
+
+syscall 的 `network` 子类型与内核的 `net` TYPE 不是一回事：前者描述用户系统调用，
+后者描述内核 socket 线与网络控制面。
+
+* `-t` 按语义子类型过滤，可重复或逗号分隔，大小写不敏感；取值见上表，省略表示
+  全部。`-t` 不接受 `syscall` / `net` 等 TYPE 名。
+* `-i` 按运行时信息过滤，语法为 `key=value[,value...]`，可重复。key 为 `roleID` /
+  `role` / `contextID` / `pid` / `tid` / `taskKind` / `corrID` / `originPid` /
+  `originRoleID` / `originRole` / `originContextID`。同一 key 的多个值取并集，
+  不同 key 之间取交集；`roleID` 与 `role` 同属主体角色维度，取并集，
+  `originRoleID` 与 `originRole` 同属发起者角色维度，同样取并集。
+  `taskKind` 取 `user` / `kthread` / `iowq`；`corrID` 接受十进制或 `0x` 前缀的
+  uint64。`roleID` / `contextID` / `originRoleID` / `originContextID` 允许 `0`
+  （字面未落定），`pid` / `tid` / `originPid` 必须大于 `0`。
+* `role` / `roleID` / `contextID` 恒指事件主体，不因 table 的发起者兜底列而改变；
+  要按发起者过滤，使用 `originPid` / `originRoleID` / `originRole` /
+  `originContextID`。`originPid` 匹配 `corr.initiator_pid`，不是事件主体 `pid`。
 * `-e, --expr` 为布尔过滤表达式，可重复，重复的表达式取交。原子写作
   `key=value[,value...]`；`=` 命中任一取值，`!=` 一个都不命中，`~=` 仅用于
-  `role` 且按前缀命中。`and` / `or` / `not` 可与 `&&` / `||` / `!` 互换，括号
-  改变优先级，`not` 高于 `and`、`and` 高于 `or`。
+  `role` / `originRole` 且按前缀命中。`and` / `or` / `not` 可与 `&&` / `||` / `!`
+  互换，括号改变优先级，`not` 高于 `and`、`and` 高于 `or`。
 * `-e` 的 key 为 `type` / `subtype` / `pid` / `ppid` / `roleID` / `role` /
-  `contextID`，大小写敏感；`type` 只有 `syscall`（事件来源），`subtype` 取值
-  与 `-t` 相同（`process` / `exec` / `credential` / `namespace` / `file` /
-  `memory` / `network` / `kernel`），两者的取值大小写不敏感，`role` 标签
-  大小写敏感。`pid` 必须大于 `0`；`ppid` / `roleID` / `contextID` 允许
-  `0`，其中 `roleID` / `contextID` 的 `0` 表示未落定；`not` 之下的 `0`
-  与空标签仍是字面值。
+  `contextID` / `tid` / `taskKind` / `corrID` / `corrKind` / `originPid` /
+  `originRoleID` / `originRole` / `originContextID`，大小写敏感。`type` 取
+  `syscall` / `kthread` / `io_uring` / `workqueue` / `net` / `umh`；`subtype` 取
+  上表全部值；`taskKind` 取 `user` / `kthread` / `iowq`；`corrKind` 取
+  `work_item` / `io_uring_req` / `io_uring_ring` / `ktask` / `socket` / `umh`。
+  `type` / `subtype` / `taskKind` / `corrKind` 的取值大小写不敏感，`role` /
+  `originRole` 标签大小写敏感。`pid` / `tid` / `originPid` 必须大于 `0`；
+  `ppid` / `roleID` / `contextID` / `originRoleID` / `originContextID` 允许 `0`；
+  `corrID` 接受十进制或 `0x` 前缀的 uint64。`not` 之下的 `0` 与空标签仍是字面值。
 * `-e` 与 `-i` / `-t` 取交；显式 `-t` 与 `-e` 中的 `subtype` 原子互斥，混用
   是用法错误。上限为单条 4096 字节、合并后 128 个节点、嵌套深度 16、单个原子
   4096 个取值；语法错误与超限都按用法错误退出 `2`。
 * 值含空白、逗号或操作符时用单/双引号；bare 值里的逗号写作 `\,`，其余反斜杠
   按字面保留；quoted 值用反斜杠转义下一个字符。
-* 新 CLI 配旧 agent 时旧服务端忽略 `expr` 与 `subtype` 字段：`-e` 与 `-t`
-  静默不生效，`-i` 仍生效；需要 `-e` / `-t` 时 CLI 与 agent 必须同版本。
-* `--batch` 为单条 gRPC 消息携带的事件数，默认 64，取值 1..256；值越大吞吐越高，
-  单条消息的延迟上界也越大。
-* `--duration` 为 `0` 表示直到中断。Ctrl-C、SIGTERM、`--duration` 到期和服务端正常
-  结束流都以 `0` 退出；RPC 错误退出 `1`。
+* `--batch` 为单条 gRPC 消息携带的事件数，默认 64，取值 1..256；值越大吞吐越高，单条消息的延迟上界也越大。
 * `-w, --write <path>` 把事件数据流写入文件，默认不再写 stdout；相对路径按当前工作
   目录解析，`-` 不是特殊值。文件在拨号成功后、订阅前创建或截断；父目录不创建；
   新建文件权限为 `0600`，已存在的文件保留原权限。`-w` 的值为空是用法错误。
-* `--tee` 必须与 `-w` 同用，保留 stdout 输出；单独使用是用法错误。
-* 文件格式跟随 `-o`，`--no-headers` 同样作用于文件。JSON 的 `stats` 属于数据流，
-  会写入文件；table 的丢弃提示与结束汇总只写 stderr。
 * 使用 `--tee` 时，stdout 的 EPIPE（如 `| head`）只停止 stdout 输出，文件继续写；
   未使用 `--tee` 时 stdout 不是数据目标。
-* table 列：`TYPE` `SUBTYPE` `PID` `PPID` `ROLE` `CTX` `DETAIL`。`TYPE`
-  是事件来源，本期恒为 `syscall`；`SUBTYPE` 与 `-t` 取同一套字符串。`ROLE`
-  优先显示标签，标签为空但 `roleID` 非 0 时显示 `#<id>`；`CTX` 为 0 时显示
-  `-`。
-* `DETAIL` 是人读摘要，不是稳定契约；脚本应解析 JSON。
-* 事件没有时间列：proto 不提供事件发生时间。
+* table 列：`TYPE` `SUBTYPE` `UID` `EUID` `PID` `PPID` `ROLE` `CTX` `DETAIL`。
+  `ROLE` / `CTX` 优先显示主体归属；主体未落定而发起者有归属时显示
+  `←<角色>` / `←<context>`，`←` 表示该行执行者不是该角色。`ROLE` 优先显示标签，
+  标签为空但 `roleID` 非 0 时显示 `#<id>`；`CTX` 为 0 时显示 `-`。
+* table 不显示时间列；JSON 的 `head.ts_ns` 是单调时钟，不是墙钟，只用于做差与同一 CPU 内的排序。
 
 `-o json` 为 JSON Lines，每行一个对象：
 
 ```json
-{"kind":"event","head":{"role_label":"nginx:1.25","role_id":7,"context_id":3,"pid":1234,"pid_start_time":123456789,"ppid":1,"ppid_start_time":123400000,"type":"syscall","subtype":"exec"},"payload":{"kind":"exec","fields":{"semantic_filename":"/usr/sbin/nginx","argv0":"nginx","argv1":"","flags":0,"syscall_name":"execve"}}}
+{"kind":"event","head":{"role_label":"nginx:1.25","role_id":7,"context_id":3,"pid":2211,"pid_start_time":0,"ppid":2,"ppid_start_time":0,"type":"workqueue","subtype":"exec_start","ts_ns":8812345678901,"tid":2212,"task_kind":"kthread","corr":{"kind":"work_item","id":"0x1f3a9c07e4b2","match_type":"ptr","initiator_pid":1234,"initiator_start_time":1730000000987654321},"origin":{"role_id":7,"role_label":"nginx:1.25","context_id":3},"uid":0,"euid":0,"ret":0,"comm":"kworker/u8:1","mnt_ns":4026531840,"exe":""},"payload":{"kind":"exec_start","fields":{"cpu":3,"flags":2,"func_id":47401898244003,"req_cpu":3,"wq_name":"xfs-buf/nvme0n1"}}}
 {"kind":"stats","dropped_events":12}
 ```
 
-`head.subtype` 与 `payload.kind` 取同一套语义子类型：`process` / `exec` /
-`credential` / `namespace` / `file` / `memory` / `network` / `kernel`，
-`fields` 为对应载荷字段。
+`head.type` 为事件来源，`head.subtype` 与 `payload.kind` 取同一套子类型名；`fields`
+为对应载荷字段。`head.task_kind` 取 `user` / `kthread` / `iowq`。`head.corr` 是关联
+令牌与发起者快照，`head.origin` 是发起者归属快照，无值时两者均为 `null`；
+`head.corr.id` 是十六进制字符串，`head.corr.match_type` 取 `object` / `ptr` /
+`generation` / `task` / `soft_time` / `orphan`。`head` 的顶层键始终出现，缺省
+值为 `0`、空串或 `null`。
 服务端上报丢弃计数时，table 模式在计数变化时写 stderr，JSON 模式写 `stats` 对象；
 流结束时 table 模式在 stderr 输出 `events: N received, M dropped`。这些 stderr
 诊断不写入 `-w` 文件。

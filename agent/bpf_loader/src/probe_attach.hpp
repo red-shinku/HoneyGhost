@@ -26,6 +26,16 @@ int skip_missing_tracepoints(bpf_object* obj,
                              const std::filesystem::path& tracefs_root);
 
 /**
+ * @brief 关闭 kallsyms 中不存在的 kprobe/kretprobe 程序的 autoload
+ * @param obj 已打开、尚未加载的 BPF 对象
+ * @param kallsyms kallsyms 文件路径；为空或不可读时不关闭任何程序
+ * @return 被关闭 autoload 的程序数
+ * @note 只处理 section 形如 kprobe/<symbol> 或 kretprobe/<symbol> 的程序；
+ *       section 中的 +offset 后缀会被剥离。必须在 bpf_object__load 之前调用。
+ */
+int skip_missing_kprobes(bpf_object* obj, const std::filesystem::path& kallsyms);
+
+/**
  * @brief 逐个挂载已 autoload 的程序
  * @param obj 已加载的 BPF 对象
  * @param links 输出：成功挂载的链接，由调用方用 bpf_link__destroy 释放

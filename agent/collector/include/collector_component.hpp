@@ -7,7 +7,12 @@
 #ifndef HNG_COLLECTOR_COMPONENT_HPP_
 #define HNG_COLLECTOR_COMPONENT_HPP_
 
+#include "agent/bpf_loader/include/io_uring_probe_maps.hpp"
+#include "agent/bpf_loader/include/kthread_probe_maps.hpp"
+#include "agent/bpf_loader/include/net_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/umh_probe_maps.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
@@ -15,7 +20,12 @@
 #include <optional>
 #include <vector>
 
+struct io_uring_event;
+struct kthread_event;
+struct net_event;
 struct syscall_event;
+struct umh_event;
+struct workqueue_event;
 
 namespace hng {
 
@@ -24,7 +34,7 @@ class EventChannelWriter;
 
 /**
  * @brief 采集组件的构造选项。
- * @details 原始事件通道与 syscall map 视图均由装配层提供；空写端或空
+ * @details 原始事件通道与各采集域的 map 视图均由装配层提供；空写端或空
  *          map 表示该线未接线。
  */
 struct CollectorOptions {
@@ -32,6 +42,26 @@ struct CollectorOptions {
     hng::EventChannelWriter<::syscall_event>* syscall_sink = nullptr;
     /// 系统调用 map 视图；与 syscall_sink 同时有值才构造系统调用线
     std::optional<hng::SyscallProbeMaps> syscall_maps;
+    /// 内核线程原始事件通道写端
+    hng::EventChannelWriter<::kthread_event>* kthread_sink = nullptr;
+    /// 内核线程 map 视图；与 kthread_sink 同时有值才构造内核线程线
+    std::optional<hng::KthreadProbeMaps> kthread_maps;
+    /// io_uring 原始事件通道写端
+    hng::EventChannelWriter<::io_uring_event>* io_uring_sink = nullptr;
+    /// io_uring map 视图；与 io_uring_sink 同时有值才构造 io_uring 线
+    std::optional<hng::IoUringProbeMaps> io_uring_maps;
+    /// workqueue 原始事件通道写端
+    hng::EventChannelWriter<::workqueue_event>* workqueue_sink = nullptr;
+    /// workqueue map 视图；与 workqueue_sink 同时有值才构造 workqueue 线
+    std::optional<hng::WorkqueueProbeMaps> workqueue_maps;
+    /// net 原始事件通道写端
+    hng::EventChannelWriter<::net_event>* net_sink = nullptr;
+    /// net map 视图；与 net_sink 同时有值才构造 net 线
+    std::optional<hng::NetProbeMaps> net_maps;
+    /// umh 原始事件通道写端
+    hng::EventChannelWriter<::umh_event>* umh_sink = nullptr;
+    /// umh map 视图；与 umh_sink 同时有值才构造 umh 线
+    std::optional<hng::UmhProbeMaps> umh_maps;
 };
 
 /**

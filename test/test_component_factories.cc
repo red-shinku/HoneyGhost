@@ -39,13 +39,14 @@ int g_fail = 0;
 
 /**
  * @brief 已存在存活实例时再创建应抛 std::logic_error。
+ * @param make_options 每次调用返回一份新的构造选项
  * @return 抛出为 true
  */
-template <class Factory, class Options>
-bool second_create_throws(const Options& options)
+template <class Factory, class MakeOptions>
+bool second_create_throws(MakeOptions make_options)
 {
     try {
-        auto second = Factory::create(options);
+        auto second = Factory::create(make_options());
         (void)second;
     }
     catch (const std::logic_error&) {
@@ -56,25 +57,25 @@ bool second_create_throws(const Options& options)
 
 /**
  * @brief 首次创建、存活期间重复创建、释放后重新创建。
- * @param options 构造选项
+ * @param make_options 每次调用返回一份新的构造选项
  * @param initial_state 新实例的初始状态
  */
-template <class Factory, class Options>
-void verify_single_instance(const Options& options,
+template <class Factory, class MakeOptions>
+void verify_single_instance(MakeOptions make_options,
                             hng::ComponentState initial_state)
 {
     {
-        auto first = Factory::create(options);
+        auto first = Factory::create(make_options());
         CHECK(first != nullptr, "首次 create 应返回非空句柄");
         if (!first) {
             return;
         }
         CHECK(first->state() == initial_state, "新实例初始状态不符");
-        CHECK(second_create_throws<Factory>(options),
+        CHECK(second_create_throws<Factory>(make_options),
               "存活期间再次 create 应抛 std::logic_error");
     }
 
-    auto again = Factory::create(options);
+    auto again = Factory::create(make_options());
     CHECK(again != nullptr, "释放后再次 create 应返回非空句柄");
     if (again) {
         CHECK(again->state() == initial_state, "重建实例初始状态不符");
@@ -170,14 +171,15 @@ hng::RoleFilterComponentOptions make_filter_options(const FakeRoleLookup& lookup
 
 void verify_semantic_factory()
 {
-    verify_single_instance<hng::SemanticFactory>(hng::SemanticOptions{},
-                                                 hng::ComponentState::READY);
+    verify_single_instance<hng::SemanticFactory>(
+        [] { return hng::SemanticOptions{}; }, hng::ComponentState::READY);
 }
 
 void verify_runtime_engine_factory()
 {
-    verify_single_instance<hng::RuntimeEngineFactory>(hng::RuntimeEngineOptions{},
-                                                      hng::ComponentState::READY);
+    verify_single_instance<hng::RuntimeEngineFactory>(
+        [] { return hng::RuntimeEngineOptions{}; },
+        hng::ComponentState::READY);
 }
 
 /// @brief 只用于销号回执的事件接收替身。
@@ -385,7 +387,8 @@ void verify_role_discovery_factory()
 void verify_collector_factory()
 {
     verify_single_instance<hng::CollectorFactory>(
-        hng::CollectorOptions{}, hng::ComponentState::CONSTRUCTED);
+        [] { return hng::CollectorOptions{}; },
+        hng::ComponentState::CONSTRUCTED);
 }
 #endif
 

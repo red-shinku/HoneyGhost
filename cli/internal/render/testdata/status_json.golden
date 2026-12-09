@@ -44,5 +44,71 @@
     "parent_missing": 2,
     "tombstone_depth": 4
   },
-  "runtime_stats": null
+  "runtime_stats": {
+    "collector": [
+      {
+        "line": "syscall",
+        "consumed": 5,
+        "consume_errors": 0,
+        "channel_dropped": 1,
+        "channel_rejected": 2,
+        "reserve_failures": 3,
+        "skipped_probes": 0,
+        "attach_failed": 0,
+        "pending_lost": 0,
+        "malformed": 0,
+        "attached": true,
+        "polling": false
+      }
+    ],
+    "drops": [
+      {
+        "line": "syscall",
+        "collector_dropped": 1,
+        "collector_rejected": 2,
+        "semantic_dropped": 4,
+        "semantic_rejected": 1
+      },
+      {
+        "line": "workqueue",
+        "collector_dropped": 3,
+        "collector_rejected": 0,
+        "semantic_dropped": 0,
+        "semantic_rejected": 0
+      }
+    ],
+    "engine": {
+      "unsettled_events": 1,
+      "peak_cli_streams": 2,
+      "queue_rejected": 3,
+      "idle_waits": 4,
+      "syscall_dropped": 5,
+      "origin_unattributed": 6
+    },
+    "kernel_task": {
+      "entries": 7,
+      "seeded": 8,
+      "births": 9,
+      "exits": 10,
+      "renames": 11,
+      "promoted_to_process": 12,
+      "tombstone_rejected": 13,
+      "tombstone_depth": 14,
+      "by_class": [
+        {
+          "klass": "WORKER",
+          "count": 2
+        },
+        {
+          "klass": "OTHER",
+          "count": 5
+        }
+      ]
+    },
+    "cli": {
+      "active": 1,
+      "peak": 2,
+      "dropped": 3
+    }
+  }
 }

@@ -13,7 +13,7 @@
 #ifndef HNG_PATH_RESOLVER_BPF_H_
 #define HNG_PATH_RESOLVER_BPF_H_
 
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 #include "kernel/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>

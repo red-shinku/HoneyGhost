@@ -11,6 +11,8 @@
 #include <utility>
 #include <variant>
 
+#include "agent/control_plane/include/kernel_task_service.hpp"
+#include "agent/event_data/include/task_kind.hpp"
 #include "agent/runtime_engine/src/runtime_packaging.hpp"
 
 namespace {
@@ -18,47 +20,40 @@ namespace {
 /// 进程生命周期载荷中表示退出的语义名（与语义模块 syscall_name_str 一致）
 constexpr char kExitGroupName[] = "exit_group";
 
+/// 发起者身份是否已识别；{0,0} 表示未知
+bool initiator_known(const hng::Process& initiator)
+{
+    return initiator.pid != 0 || initiator.pid_start_time != 0;
+}
+
 }  // namespace
 
-RuntimePipeline::RuntimePipeline(
-    hng::EventChannelReader<hng::syscall_semantic_data>* syscall_input,
-    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
-    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
-    RoleJoinService* role_join, RoleLookupService* role_lookup)
-    : syscall_input_(syscall_input),
-      ctx_maintainer_(ctx_maintainer),
+RuntimePipeline::RuntimePipeline(ContextMaintainer* ctx_maintainer,
+                                 ProcessJoinService* process_join,
+                                 ProcessUpdateService* process_update,
+                                 ProcessLookupService* process_lookup,
+                                 RoleJoinService* role_join,
+                                 RoleLookupService* role_lookup,
+                                 hng::KernelTaskRegistrar* kernel_tasks,
+                                 hng::KernelTaskLookup* kernel_task_lookup)
+    : ctx_maintainer_(ctx_maintainer),
       process_join_(process_join),
       process_update_(process_update),
-      process_lookup_(process_lookup),
       role_join_(role_join),
-      role_lookup_(role_lookup)
+      kernel_tasks_(kernel_tasks),
+      kernel_task_lookup_(kernel_task_lookup),
+      attribution_(process_lookup, role_lookup, ctx_maintainer)
 {
 }
 
-std::size_t RuntimePipeline::take_round(RuntimeDraft* out, std::size_t capacity)
+std::size_t RuntimePipeline::take_round(hng::syscall_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
 {
-    if (syscall_input_ == nullptr || capacity == 0) {
-        return 0;
-    }
-
-    hng::syscall_semantic_data src;
-    if (!syscall_input_->try_pop(src)) {
+    if (out == nullptr || capacity == 0) {
         return 0;
     }
     handle_syscall(std::move(src), out[0]);
     return 1;
-}
-
-int RuntimePipeline::syscall_fd() const noexcept
-{
-    return syscall_input_ == nullptr ? -1 : syscall_input_->fd();
-}
-
-std::uint64_t RuntimePipeline::syscall_dropped() const noexcept
-{
-    return syscall_input_ == nullptr
-               ? 0
-               : syscall_input_->dropped() + syscall_input_->rejected();
 }
 
 void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
@@ -87,6 +82,13 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
         case kExecPayload: {
             const hng::exec_semantic_data& payload =
                 std::get<hng::exec_semantic_data>(src.data);
+            // exec 升格只做：命中的内核线程条目删除并计
+            // promoted_to_process，创建者经返回值交出。用创建者改写 ppid、
+            // 把主体移入用户进程树均不在本函数范围，ppid 仍取事件头。
+            if (src.head.task_kind == hng::TaskKind::USER &&
+                kernel_tasks_ != nullptr) {
+                (void)kernel_tasks_->promote_to_process(self);
+            }
             // 进程镜像落库真实绝对路径；语义化路径只供规则与基线
             process_update_->update_exe_image(self, payload.image());
             decision = ctx_maintainer_->should_derive_context(
@@ -99,76 +101,217 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
         }
     }
 
-    RoleSnapshot role = role_of(self, parent);
-    std::string exe   = exe_of(src, self, parent);
-    out.event =
-        RuntimePackaging::pack(std::move(src), role.id, std::move(role.label),
-                               context_id_of(self), std::move(exe));
-    out.decision = decision;
-}
-
-std::string RuntimePipeline::exe_of(const hng::syscall_semantic_data& src,
-                                    const hng::Process& self,
-                                    const hng::Process& parent) const
-{
-    // 1. EXEC 事件自身刚换上的镜像：不等 update_exe_image 异步落库
+    std::string exe_hint;
     if (src.data.index() == kExecPayload) {
         const hng::exec_semantic_data& payload =
             std::get<hng::exec_semantic_data>(src.data);
         if (!payload.image().empty()) {
-            return payload.image();
+            exe_hint = payload.image();
         }
     }
-    if (process_lookup_ == nullptr) {
-        return {};
+    const AttributionSnapshot subject = attribution_.of(self, parent, exe_hint);
+
+    // 发起者未知时保持全 0/空；区分依据是身份与启动时间是否都为 0
+    const hng::EventCorr corr         = src.head.corr;
+    AttributionSnapshot origin;
+    if (initiator_known(corr.initiator)) {
+        origin = attribution_.of(corr.initiator, corr.initiator, {});
     }
-    // 2. 事件主体已落库的镜像
-    const std::optional<hng::ProcessMessage> own = process_lookup_->lookup(self);
-    if (own.has_value() && !own->exe.empty()) {
-        return own->exe;
-    }
-    // 3. fork 的子进程与父同镜像，覆盖新进程尚未落库的窗口
-    if (parent.pid == 0 || parent.pid_start_time == 0 || parent == self) {
-        return {};
-    }
-    const std::optional<hng::ProcessMessage> up = process_lookup_->lookup(parent);
-    if (up.has_value() && !up->exe.empty()) {
-        return up->exe;
-    }
-    // 4. 都未知：DETAIL 不呈现
-    return {};
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = decision;
 }
 
-RuntimePipeline::RoleSnapshot RuntimePipeline::role_of(
-    const hng::Process& p) const
+std::size_t RuntimePipeline::take_round(hng::io_uring_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
 {
-    const std::optional<uint32_t> role_id = role_lookup_->lookup(p);
-    if (!role_id.has_value()) {
-        return {};
+    if (out == nullptr || capacity == 0) {
+        return 0;
     }
-
-    RoleSnapshot snapshot;
-    snapshot.id = *role_id;
-    if (const std::optional<hng::Role> role = role_lookup_->role(*role_id)) {
-        snapshot.label = role->roleLabel;
-    }
-    return snapshot;
+    handle_io_uring(std::move(src), out[0]);
+    return 1;
 }
 
-RuntimePipeline::RoleSnapshot RuntimePipeline::role_of(
-    const hng::Process& p, const hng::Process& parent) const
+std::size_t RuntimePipeline::take_round(hng::workqueue_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
 {
-    const RoleSnapshot own = role_of(p);
-    if (own.id != 0) {
-        return own;
+    if (out == nullptr || capacity == 0) {
+        return 0;
     }
-    if (parent.pid == 0 || parent.pid_start_time == 0 || parent == p) {
-        return {};
-    }
-    return role_of(parent);
+    handle_workqueue(std::move(src), out[0]);
+    return 1;
 }
 
-uint32_t RuntimePipeline::context_id_of(const hng::Process& p) const
+std::size_t RuntimePipeline::take_round(hng::kthread_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
 {
-    return ctx_maintainer_->lookup_contextID(p).value_or(0);
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_kthread(std::move(src), out[0]);
+    return 1;
+}
+
+std::size_t RuntimePipeline::take_round(hng::net_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_net(std::move(src), out[0]);
+    return 1;
+}
+
+std::size_t RuntimePipeline::take_round(hng::umh_semantic_data src,
+                                        RuntimeDraft* out, std::size_t capacity)
+{
+    if (out == nullptr || capacity == 0) {
+        return 0;
+    }
+    handle_umh(std::move(src), out[0]);
+    return 1;
+}
+
+void RuntimePipeline::handle_kthread(hng::kthread_semantic_data src,
+                                     RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+
+    switch (src.data.index()) {
+        case kBirthPayload: {
+            // 诞生事件的发起者即是事件头里的创建者；可为零身份
+            const hng::Process creator = src.head.corr.initiator;
+            if (kernel_tasks_ != nullptr) {
+                kernel_tasks_->upsert_birth(self, src.head.comm, creator);
+            }
+            break;
+        }
+        case kExitPayload:
+        case kRenamePayload: {
+            // 退出与改名没有自己的链起点：发起者由注册表回填，故须在
+            // 注销 / 改写之前查；回填失败时保持全 0，发起者归属未落定由
+            // 引擎的 origin_unattributed 统一计数
+            std::optional<hng::Process> creator;
+            if (kernel_task_lookup_ != nullptr) {
+                creator = kernel_task_lookup_->creator_of(self);
+            }
+            if (kernel_tasks_ != nullptr) {
+                if (src.data.index() == kExitPayload) {
+                    kernel_tasks_->remove(self);
+                }
+                else {
+                    kernel_tasks_->update_comm(self, src.head.comm);
+                }
+            }
+            if (creator.has_value() && initiator_known(*creator)) {
+                src.head.corr.id        = 0;
+                src.head.corr.kind      = hng::CorrKind::KTASK;
+                src.head.corr.matchType = hng::CorrMatchType::ORPHAN;
+                src.head.corr.initiator = *creator;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
+    // id 与发起者都为空视为无关联，整块不输出；避免把只有 ORPHAN 标记的
+    // 空块带到 wire 上。
+    if (src.head.corr.id == 0 && !initiator_known(src.head.corr.initiator)) {
+        src.head.corr = hng::EventCorr{};
+    }
+
+    // 内核线程不进进程树：主体归属恒为 0/0 且无镜像；发起者归属按创建者
+    // 快照填，创建者未知时保持全 0/空
+    const AttributionSnapshot subject;
+    AttributionSnapshot origin;
+    const hng::Process initiator = src.head.corr.initiator;
+    if (initiator_known(initiator)) {
+        origin = attribution_.of(initiator, initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_io_uring(hng::io_uring_semantic_data src,
+                                      RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // io_uring 只读归属：执行者可能是 io-wq worker 或 SQPOLL 内核线程，
+    // 主体归属按事件头身份快照查；发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_net(hng::net_semantic_data src, RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // 网络线只读归属：执行者可能是 kworker/软中断，主体归属按事件头快照
+    // 查；发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_umh(hng::umh_semantic_data src, RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    // UMH_EXEC 是本 TYPE 唯一有写副作用的入口：辅助程序子进程诞生时被
+    // wake_up_new_task 当作内核线程丢弃，这里补一次进程登记。挂虚拟根
+    // （ppid=0），不做角色继承，也不触发 context 派生；PM 侧登记幂等。
+    if (src.head.subtype == hng::Subtype::LAND && process_join_ != nullptr) {
+        hng::event_head registration = src.head;
+        registration.ppid            = 0;
+        registration.ppid_start_time = 0;
+        process_join_->register_pid(registration);
+    }
+
+    // UMH_REQUEST 的主体是发起者；UMH_EXEC 的主体是新用户进程。两者都按
+    // 事件头身份查归属快照，发起者归属仍取 corr.initiator 快照。
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
+}
+
+void RuntimePipeline::handle_workqueue(hng::workqueue_semantic_data src,
+                                       RuntimeDraft& out)
+{
+    const hng::Process self{src.head.pid, src.head.pid_start_time};
+    const hng::Process parent{src.head.ppid, src.head.ppid_start_time};
+
+    const AttributionSnapshot subject = attribution_.of(self, parent, {});
+    AttributionSnapshot origin;
+    if (initiator_known(src.head.corr.initiator)) {
+        origin =
+            attribution_.of(src.head.corr.initiator, src.head.corr.initiator, {});
+    }
+
+    out.event    = RuntimePackaging::pack(std::move(src), subject, origin);
+    out.decision = ContextDeriveDecision{};
 }

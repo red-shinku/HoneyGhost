@@ -250,10 +250,10 @@ InitReport InitializationCoordinator::run(const InitializationIO& io)
     }
     HNG_LOG_INFO("snapshot processes: {}", batch.entries.size());
     HNG_LOG_DEBUG(
-        "snapshot anomalies: seen {}, zombies {}, kthreads {}, "
+        "snapshot anomalies: seen {}, zombies {}, kthreads seeded {}, "
         "stat failures {}, exe unreadable {}, parents missing {}",
         report.snapshot.proc_seen, report.snapshot.zombie_skipped,
-        report.snapshot.kthread_skipped, report.snapshot.stat_parse_failed,
+        report.snapshot.kthread_seeded, report.snapshot.stat_parse_failed,
         report.snapshot.exe_unreadable, report.snapshot.parent_missing);
     // 对账被跳过（PM seed 失败）时报告仍应反映本批是否完整
     report.role.snapshot_complete = batch.complete;

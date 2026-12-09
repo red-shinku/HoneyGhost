@@ -2,7 +2,7 @@
 #define HNG_SYSCALL_PATH_HELPERS_BPF_H_
 
 #include "kernel/include/path_resolver.bpf.h"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 /**
  * @brief 解析一条路径并记录解析状态位。

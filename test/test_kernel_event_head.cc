@@ -37,9 +37,12 @@ struct task_struct {
     struct cred* cred;
     char comm[16];
     struct nsproxy* nsproxy;
+    __u32 pid;
+    __u32 flags;
 };
 
 static void* bpf_get_current_task();
+static __u64 bpf_ktime_get_ns();
 
 #define __bpf__ 1
 #include "kernel/include/event_head.h"
@@ -53,15 +56,15 @@ constexpr __u64 kTick         = NSEC_PER_USER_HZ;
 constexpr __u32 kNonInitMntNS = 4026532222;
 
 /// @brief 进程 Q 的组长：启动时间与工作线程不同，用于区分进程身份与线程时间。
-task_struct q{200, 200 * kTick, nullptr, nullptr, nullptr, {}, nullptr};
+task_struct q{200, 200 * kTick, nullptr, nullptr, nullptr, {}, nullptr, 0, 0};
 /// @brief 进程 Q 的工作线程：曾 fork 出进程 P，与组长共享父进程。
-task_struct q_worker{200, 250 * kTick, &q, nullptr, nullptr, {}, nullptr};
+task_struct q_worker{200, 250 * kTick, &q, nullptr, nullptr, {}, nullptr, 0, 0};
 /// @brief 进程 P 的组长：其 real_parent 是 Q 的工作线程。
-task_struct p{100, 100 * kTick, nullptr, &q_worker, nullptr, {}, nullptr};
+task_struct p{100, 100 * kTick, nullptr, &q_worker, nullptr, {}, nullptr, 0, 0};
 /// @brief 进程 P 的工作线程：与组长共享父进程，启动时间与组长不同。
-task_struct p_worker{100, 150 * kTick, &p, &q_worker, nullptr, {}, nullptr};
+task_struct p_worker{100, 150 * kTick, &p, &q_worker, nullptr, {}, nullptr, 0, 0};
 /// @brief 无组长的任务，用于验证字段保持不变。
-task_struct orphan{300, 300 * kTick, nullptr, &p, nullptr, {}, nullptr};
+task_struct orphan{300, 300 * kTick, nullptr, &p, nullptr, {}, nullptr, 0, 0};
 
 /// @brief 进程 P 与 Q 各自的凭据与挂载命名空间，取值不同以验证读取主体。
 cred p_cred{{1000}, {0}};
@@ -117,6 +120,7 @@ constexpr char kCommSentinel[] = "xxxxxxxxxxxxxxxx";
 }  // namespace
 
 static void* bpf_get_current_task() { return current; }
+static __u64 bpf_ktime_get_ns() { return 0; }
 
 int main()
 {
@@ -221,7 +225,7 @@ int main()
 
         // 凭据或命名空间任一级读不到：对应字段保持 0，其余主体字段照常
         task_struct incomplete{400,     400 * kTick, nullptr, nullptr,
-                               nullptr, {},          nullptr};
+                               nullptr, {},          nullptr, 0, 0};
         incomplete.group_leader = &incomplete;
         set_comm(&incomplete, "incomplete");
         reset(&head);

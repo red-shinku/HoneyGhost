@@ -56,10 +56,14 @@ func (s eventService) Stats(ctx context.Context) (model.PipelineStats, error) {
 
 func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 	if in == nil {
-		return model.PipelineStats{Collector: []model.CollectorLineStats{}}
+		return model.PipelineStats{
+			Collector: []model.CollectorLineStats{},
+			Drops:     []model.LineDropStats{},
+		}
 	}
 	out := model.PipelineStats{
 		Collector: make([]model.CollectorLineStats, 0, len(in.GetCollector())),
+		Drops:     make([]model.LineDropStats, 0, len(in.GetDrops())),
 	}
 	for _, line := range in.GetCollector() {
 		out.Collector = append(out.Collector, model.CollectorLineStats{
@@ -77,6 +81,15 @@ func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 			Polling:         line.GetPolling(),
 		})
 	}
+	for _, drop := range in.GetDrops() {
+		out.Drops = append(out.Drops, model.LineDropStats{
+			Line:              drop.GetLine(),
+			CollectorDropped:  drop.GetCollectorDropped(),
+			CollectorRejected: drop.GetCollectorRejected(),
+			SemanticDropped:   drop.GetSemanticDropped(),
+			SemanticRejected:  drop.GetSemanticRejected(),
+		})
+	}
 	if semantic := in.GetSemantic(); semantic != nil {
 		out.Semantic = &model.SemanticStats{
 			ProcessedSyscall:   semantic.GetProcessedSyscall(),
@@ -89,11 +102,33 @@ func convertPipelineStats(in *clisv.PipelineStats) model.PipelineStats {
 	}
 	if engine := in.GetEngine(); engine != nil {
 		out.Engine = &model.EngineStats{
-			UnsettledEvents: engine.GetUnsettledEvents(),
-			PeakCLIStreams:  engine.GetPeakCliStreams(),
-			QueueRejected:   engine.GetQueueRejected(),
-			IdleWaits:       engine.GetIdleWaits(),
-			SyscallDropped:  engine.GetSyscallDropped(),
+			UnsettledEvents:    engine.GetUnsettledEvents(),
+			PeakCLIStreams:     engine.GetPeakCliStreams(),
+			QueueRejected:      engine.GetQueueRejected(),
+			IdleWaits:          engine.GetIdleWaits(),
+			SyscallDropped:     engine.GetSyscallDropped(),
+			OriginUnattributed: engine.GetOriginUnattributed(),
+		}
+	}
+	if kernelTask := in.GetKernelTask(); kernelTask != nil {
+		byClass := make([]model.KernelTaskClassCount, 0,
+			len(kernelTask.GetByClass()))
+		for _, entry := range kernelTask.GetByClass() {
+			byClass = append(byClass, model.KernelTaskClassCount{
+				Klass: entry.GetKlass(),
+				Count: entry.GetCount(),
+			})
+		}
+		out.KernelTask = &model.KernelTaskStats{
+			Entries:           kernelTask.GetEntries(),
+			Seeded:            kernelTask.GetSeeded(),
+			Births:            kernelTask.GetBirths(),
+			Exits:             kernelTask.GetExits(),
+			Renames:           kernelTask.GetRenames(),
+			PromotedToProcess: kernelTask.GetPromotedToProcess(),
+			TombstoneRejected: kernelTask.GetTombstoneRejected(),
+			TombstoneDepth:    kernelTask.GetTombstoneDepth(),
+			ByClass:           byClass,
 		}
 	}
 	if cli := in.GetCli(); cli != nil {
@@ -110,6 +145,16 @@ func eventTypeFromProto(eventType clisv.EventType) model.EventType {
 	switch eventType {
 	case clisv.EventType_EVENT_TYPE_SYSCALL:
 		return model.EventTypeSyscall
+	case clisv.EventType_EVENT_TYPE_KTHREAD:
+		return model.EventTypeKthread
+	case clisv.EventType_EVENT_TYPE_IO_URING:
+		return model.EventTypeIOUring
+	case clisv.EventType_EVENT_TYPE_WORKQUEUE:
+		return model.EventTypeWorkqueue
+	case clisv.EventType_EVENT_TYPE_NET:
+		return model.EventTypeNet
+	case clisv.EventType_EVENT_TYPE_UMH:
+		return model.EventTypeUMH
 	default:
 		return ""
 	}
@@ -135,6 +180,93 @@ func subtypeFromProto(subtype clisv.Subtype) model.Subtype {
 		return model.SubtypeKernel
 	case clisv.Subtype_SUBTYPE_SIGNAL:
 		return model.SubtypeSignal
+	case clisv.Subtype_SUBTYPE_BIRTH:
+		return model.SubtypeBirth
+	case clisv.Subtype_SUBTYPE_EXIT:
+		return model.SubtypeExit
+	case clisv.Subtype_SUBTYPE_RENAME:
+		return model.SubtypeRename
+	case clisv.Subtype_SUBTYPE_RING_CREATE:
+		return model.SubtypeRingCreate
+	case clisv.Subtype_SUBTYPE_REGISTER:
+		return model.SubtypeRegister
+	case clisv.Subtype_SUBTYPE_SUBMIT:
+		return model.SubtypeSubmit
+	case clisv.Subtype_SUBTYPE_ASYNC_START:
+		return model.SubtypeAsyncStart
+	case clisv.Subtype_SUBTYPE_COMPLETE:
+		return model.SubtypeComplete
+	case clisv.Subtype_SUBTYPE_ENQUEUE:
+		return model.SubtypeEnqueue
+	case clisv.Subtype_SUBTYPE_EXEC_START:
+		return model.SubtypeExecStart
+	case clisv.Subtype_SUBTYPE_EXEC_END:
+		return model.SubtypeExecEnd
+	case clisv.Subtype_SUBTYPE_SOCK_CREATE:
+		return model.SubtypeSockCreate
+	case clisv.Subtype_SUBTYPE_SEND:
+		return model.SubtypeSend
+	case clisv.Subtype_SUBTYPE_CONTROL:
+		return model.SubtypeControl
+	case clisv.Subtype_SUBTYPE_REQUEST:
+		return model.SubtypeRequest
+	case clisv.Subtype_SUBTYPE_LAND:
+		return model.SubtypeLand
+	default:
+		return ""
+	}
+}
+
+func taskKindFromProto(kind clisv.TaskKind) model.TaskKind {
+	switch kind {
+	case clisv.TaskKind_TASK_KIND_USER:
+		return model.TaskKindUser
+	case clisv.TaskKind_TASK_KIND_KTHREAD:
+		return model.TaskKindKthread
+	case clisv.TaskKind_TASK_KIND_IO_WORKER:
+		return model.TaskKindIowq
+	default:
+		return model.TaskKindUser
+	}
+}
+
+func corrKindFromProto(kind clisv.CorrKind) model.CorrKind {
+	switch kind {
+	case clisv.CorrKind_CORR_KIND_WORK_ITEM:
+		return model.CorrKindWorkItem
+	case clisv.CorrKind_CORR_KIND_IO_URING_REQ:
+		return model.CorrKindIOUringReq
+	case clisv.CorrKind_CORR_KIND_IO_URING_RING:
+		return model.CorrKindIOUringRing
+	case clisv.CorrKind_CORR_KIND_KTASK:
+		return model.CorrKindKtask
+	case clisv.CorrKind_CORR_KIND_SOCKET:
+		return model.CorrKindSocket
+	case clisv.CorrKind_CORR_KIND_UMH:
+		return model.CorrKindUMH
+	case clisv.CorrKind_CORR_KIND_NONE:
+		return ""
+	default:
+		return ""
+	}
+}
+
+func corrMatchFromProto(match clisv.CorrMatchType) model.CorrMatch {
+	switch match {
+	case clisv.CorrMatchType_CORR_MATCH_OBJECT:
+		return model.CorrMatchObject
+	case clisv.CorrMatchType_CORR_MATCH_PTR:
+		return model.CorrMatchPtr
+	case clisv.CorrMatchType_CORR_MATCH_GENERATION:
+		return model.CorrMatchGeneration
+	case clisv.CorrMatchType_CORR_MATCH_TASK:
+		return model.CorrMatchTask
+	case clisv.CorrMatchType_CORR_MATCH_SOFT_TIME:
+		return model.CorrMatchSoftTime
+	case clisv.CorrMatchType_CORR_MATCH_ORPHAN:
+		return model.CorrMatchOrphan
+	case clisv.CorrMatchType_CORR_MATCH_NONE:
+		return ""
 	default:
 		return ""
 	}
@@ -163,11 +295,24 @@ func convertEventResponse(response *clisv.ReceiveEventResponse) ([]model.StreamI
 }
 
 func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
-	event, ok := record.GetEvent().(*clisv.Eventrecord_SyscallEv)
-	if !ok {
+	var payload model.Payload
+	var err error
+	switch data := record.GetEvent().(type) {
+	case *clisv.Eventrecord_SyscallEv:
+		payload, err = convertSyscallPayload(data.SyscallEv)
+	case *clisv.Eventrecord_IoUringEv:
+		payload, err = convertIoUringPayload(data.IoUringEv)
+	case *clisv.Eventrecord_KthreadEv:
+		payload, err = convertKthreadPayload(data.KthreadEv)
+	case *clisv.Eventrecord_WorkqueueEv:
+		payload, err = convertWorkqueuePayload(data.WorkqueueEv)
+	case *clisv.Eventrecord_NetEv:
+		payload, err = convertNetPayload(data.NetEv)
+	case *clisv.Eventrecord_UmhEv:
+		payload, err = convertUmhPayload(data.UmhEv)
+	default:
 		return model.Event{}, fmt.Errorf("ReceiveEvent: unknown event payload")
 	}
-	payload, err := convertSyscallPayload(event.SyscallEv)
 	if err != nil {
 		return model.Event{}, err
 	}
@@ -177,9 +322,258 @@ func convertEventRecord(record *clisv.Eventrecord) (model.Event, error) {
 	}, nil
 }
 
+// convertIoUringPayload 把 io_uring 载荷转成 model.Payload；Kind 取 subtype 名。
+func convertIoUringPayload(in *clisv.IoUringEventData) (model.Payload, error) {
+	switch data := in.GetIouData().(type) {
+	case *clisv.IoUringEventData_RingCreateData:
+		value := data.RingCreateData
+		return payload(model.SubtypeRingCreate, map[string]any{
+			"ring_fd":        value.GetRingFd(),
+			"sq_entries":     value.GetSqEntries(),
+			"cq_entries":     value.GetCqEntries(),
+			"flags":          value.GetFlags(),
+			"sq_thread_idle": value.GetSqThreadIdle(),
+			"sq_thread_pid":  value.GetSqThreadPid(),
+		}), nil
+
+	case *clisv.IoUringEventData_RegisterData:
+		value := data.RegisterData
+		return payload(model.SubtypeRegister, map[string]any{
+			"opcode":      value.GetOpcode(),
+			"nr_files":    value.GetNrFiles(),
+			"nr_bufs":     value.GetNrBufs(),
+			"watch_flags": value.GetWatchFlags(),
+			"ret":         value.GetRet(),
+		}), nil
+
+	case *clisv.IoUringEventData_SubmitData:
+		value := data.SubmitData
+		return payload(model.SubtypeSubmit, map[string]any{
+			"user_data":     value.GetUserData(),
+			"req_flags":     value.GetReqFlags(),
+			"opcode":        value.GetOpcode(),
+			"ring_flags":    value.GetRingFlags(),
+			"submitter_pid": value.GetSubmitterPid(),
+			"sq_thread":     value.GetSqThread(),
+		}), nil
+
+	case *clisv.IoUringEventData_AsyncStartData:
+		value := data.AsyncStartData
+		return payload(model.SubtypeAsyncStart, map[string]any{
+			"user_data":  value.GetUserData(),
+			"opcode":     value.GetOpcode(),
+			"work_flags": value.GetWorkFlags(),
+			"rw":         value.GetRw(),
+		}), nil
+
+	case *clisv.IoUringEventData_CompleteData:
+		value := data.CompleteData
+		return payload(model.SubtypeComplete, map[string]any{
+			"latency_ns": value.GetLatencyNs(),
+			"result":     value.GetResult(),
+			"cflags":     value.GetCflags(),
+			"opcode":     value.GetOpcode(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown io_uring payload")
+	}
+}
+
+// convertKthreadPayload 把内核线程载荷转成 model.Payload；Kind 取 subtype 名。
+// 载荷字段是内核事实的裸值，task_kind 类字段按 0..2 的原始取值下发。
+func convertKthreadPayload(in *clisv.KthreadEventData) (model.Payload, error) {
+	switch data := in.GetKData().(type) {
+	case *clisv.KthreadEventData_BirthData:
+		value := data.BirthData
+		return payload(model.SubtypeBirth, map[string]any{
+			"task_flags":        value.GetTaskFlags(),
+			"creator_tid":       value.GetCreatorTid(),
+			"creator_task_kind": value.GetCreatorTaskKind(),
+			"creator_source":    value.GetCreatorSource(),
+			"creator_comm":      value.GetCreatorComm(),
+		}), nil
+
+	case *clisv.KthreadEventData_ExitData:
+		value := data.ExitData
+		return payload(model.SubtypeExit, map[string]any{
+			"exit_code":   value.GetExitCode(),
+			"exit_signal": value.GetExitSignal(),
+			"lifetime_ns": value.GetLifetimeNs(),
+			"task_flags":  value.GetTaskFlags(),
+		}), nil
+
+	case *clisv.KthreadEventData_RenameData:
+		value := data.RenameData
+		return payload(model.SubtypeRename, map[string]any{
+			"old_comm": value.GetOldComm(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown kthread payload")
+	}
+}
+
+// convertWorkqueuePayload 把 workqueue 载荷转成 model.Payload；Kind 取 subtype 名。
+func convertWorkqueuePayload(in *clisv.WorkqueueEventData) (model.Payload, error) {
+	switch data := in.GetWqData().(type) {
+	case *clisv.WorkqueueEventData_EnqueueData:
+		value := data.EnqueueData
+		return payload(model.SubtypeEnqueue, map[string]any{
+			"wq_name": value.GetWqName(),
+			"func":    value.GetFunc(),
+			"req_cpu": value.GetReqCpu(),
+			"cpu":     value.GetCpu(),
+			"flags":   value.GetFlags(),
+		}), nil
+
+	case *clisv.WorkqueueEventData_ExecStartData:
+		value := data.ExecStartData
+		return payload(model.SubtypeExecStart, map[string]any{
+			"wq_name": value.GetWqName(),
+			"func":    value.GetFunc(),
+			"req_cpu": value.GetReqCpu(),
+			"cpu":     value.GetCpu(),
+			"flags":   value.GetFlags(),
+		}), nil
+
+	case *clisv.WorkqueueEventData_ExecEndData:
+		value := data.ExecEndData
+		return payload(model.SubtypeExecEnd, map[string]any{
+			"func":        value.GetFunc(),
+			"duration_ns": value.GetDurationNs(),
+			"flags":       value.GetFlags(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown workqueue payload")
+	}
+}
+
+// convertNetPayload 把网络载荷转成 model.Payload；Kind 取 subtype 名。
+func convertNetPayload(in *clisv.NetEventData) (model.Payload, error) {
+	switch data := in.GetNetData().(type) {
+	case *clisv.NetEventData_SocketCreateData:
+		value := data.SocketCreateData
+		return payload(model.SubtypeSockCreate, map[string]any{
+			"sk_uid":   value.GetSkUid(),
+			"family":   value.GetFamily(),
+			"type":     value.GetType(),
+			"protocol": value.GetProtocol(),
+		}), nil
+
+	case *clisv.NetEventData_KernelSendData:
+		value := data.KernelSendData
+		saddr := value.GetSaddr()
+		if saddr == nil {
+			saddr = []uint32{}
+		}
+		daddr := value.GetDaddr()
+		if daddr == nil {
+			daddr = []uint32{}
+		}
+		return payload(model.SubtypeSend, map[string]any{
+			"saddr":      saddr,
+			"daddr":      daddr,
+			"count":      value.GetCount(),
+			"sport":      value.GetSport(),
+			"dport":      value.GetDport(),
+			"protocol":   value.GetProtocol(),
+			"state":      value.GetState(),
+			"sk_uid":     value.GetSkUid(),
+			"family":     value.GetFamily(),
+			"addr_known": value.GetAddrKnown(),
+		}), nil
+
+	case *clisv.NetEventData_CtrlChangeData:
+		value := data.CtrlChangeData
+		return payload(model.SubtypeControl, map[string]any{
+			"source":        value.GetSource(),
+			"socket_family": value.GetSocketFamily(),
+			"socket_type":   value.GetSocketType(),
+			"protocol":      value.GetProtocol(),
+			"nlmsg_type":    value.GetNlmsgType(),
+			"nlmsg_flags":   value.GetNlmsgFlags(),
+			"nlmsg_len":     value.GetNlmsgLen(),
+			"nlmsg_seq":     value.GetNlmsgSeq(),
+			"nlmsg_pid":     value.GetNlmsgPid(),
+			"nlmsg_count":   value.GetNlmsgCount(),
+			"nfgen_family":  value.GetNfgenFamily(),
+			"nfgen_version": value.GetNfgenVersion(),
+			"nfnl_subsys":   value.GetNfnlSubsys(),
+			"fd":            value.GetFd(),
+			"level":         value.GetLevel(),
+			"optname":       value.GetOptname(),
+			"optlen":        value.GetOptlen(),
+			"payload_len":   value.GetPayloadLen(),
+			"flags":         value.GetFlags(),
+			"sk_uid":        value.GetSkUid(),
+			"sk_state":      value.GetSkState(),
+			"sport":         value.GetSport(),
+			"dport":         value.GetDport(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown net payload")
+	}
+}
+
+// convertUmhPayload 把用户态辅助程序载荷转成 model.Payload；Kind 取 subtype 名。
+func convertUmhPayload(in *clisv.UmhEventData) (model.Payload, error) {
+	switch data := in.GetUmhData().(type) {
+	case *clisv.UmhEventData_RequestData:
+		value := data.RequestData
+		return payload(model.SubtypeRequest, map[string]any{
+			"wait_mode": value.GetWaitMode(),
+			"flags":     value.GetFlags(),
+			"argv0":     value.GetArgv0(),
+			"argv1":     value.GetArgv1(),
+		}), nil
+
+	case *clisv.UmhEventData_ExecData:
+		value := data.ExecData
+		return payload(model.SubtypeLand, map[string]any{
+			"old_pid":    value.GetOldPid(),
+			"latency_ns": value.GetLatencyNs(),
+		}), nil
+
+	default:
+		return model.Payload{}, fmt.Errorf("ReceiveEvent: unknown umh payload")
+	}
+}
+
 func convertEventHead(in *clisv.Eventhead) model.Head {
 	if in == nil {
 		return model.Head{}
+	}
+	var corr *model.Corr
+	if in.GetCorrId() != 0 || in.GetCorrParentId() != 0 ||
+		in.GetCorrMatchType() != clisv.CorrMatchType_CORR_MATCH_NONE {
+		id := ""
+		if in.GetCorrId() != 0 {
+			id = fmt.Sprintf("0x%x", in.GetCorrId())
+		}
+		parentID := ""
+		if in.GetCorrParentId() != 0 {
+			parentID = fmt.Sprintf("0x%x", in.GetCorrParentId())
+		}
+		corr = &model.Corr{
+			Kind:               corrKindFromProto(in.GetCorrKind()),
+			ID:                 id,
+			ParentID:           parentID,
+			MatchType:          corrMatchFromProto(in.GetCorrMatchType()),
+			InitiatorPID:       in.GetCorrInitiatorPid(),
+			InitiatorStartTime: in.GetCorrInitiatorStartTime(),
+		}
+	}
+	var origin *model.Origin
+	if in.GetOriginRoleId() != 0 || in.GetOriginRoleLabel() != "" ||
+		in.GetOriginContextId() != 0 {
+		origin = &model.Origin{
+			RoleID:    in.GetOriginRoleId(),
+			RoleLabel: in.GetOriginRoleLabel(),
+			ContextID: in.GetOriginContextId(),
+		}
 	}
 	return model.Head{
 		RoleLabel:     in.GetRoleLabel(),
@@ -191,6 +585,11 @@ func convertEventHead(in *clisv.Eventhead) model.Head {
 		PPIDStartTime: in.GetPpidStartTime(),
 		Type:          eventTypeFromProto(in.GetType()),
 		Subtype:       subtypeFromProto(in.GetSubtype()),
+		TsNs:          in.GetTsNs(),
+		TID:           in.GetTid(),
+		TaskKind:      taskKindFromProto(in.GetTaskKind()),
+		Corr:          corr,
+		Origin:        origin,
 		UID:           in.GetUid(),
 		EUID:          in.GetEuid(),
 		Ret:           in.GetRet(),

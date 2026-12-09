@@ -3,6 +3,11 @@ syntax = "proto3";
 package hng.clisv;
 
 import "syscall_event.proto";
+import "io_uring_event.proto";
+import "kthread_event.proto";
+import "workqueue_event.proto";
+import "net_event.proto";
+import "umh_event.proto";
 
 message role
 {
@@ -243,14 +248,50 @@ service ProcessManagerService
 // RuntimeService
 // =============================================
 
-// 事件来源，取值与 hng::EventType 一一对应
-// 本期只有内核探针一种来源，统一记为 syscall；非探针来源将在将来新增取值
+// 事件来源，取值与内核 enum hng_event_type / 用户态 hng::EventType 同值，
+// 只增不改；1..3 未分配
 enum EventType {
-    EVENT_TYPE_SYSCALL = 0;
+    EVENT_TYPE_SYSCALL   = 0;
     reserved 1, 2, 3;
+    EVENT_TYPE_KTHREAD   = 4;
+    EVENT_TYPE_IO_URING  = 5;
+    EVENT_TYPE_WORKQUEUE = 6;
+    EVENT_TYPE_NET       = 7;
+    EVENT_TYPE_UMH       = 8;
 }
 
-// 命令行 -i 选项的取值；未设置的维度表示该维度不限
+// 执行主体类别，取值与内核 enum hng_task_kind 同值；0 就是用户任务，
+// 故不设 UNSPECIFIED
+enum TaskKind {
+    TASK_KIND_USER      = 0;
+    TASK_KIND_KTHREAD   = 1;
+    TASK_KIND_IO_WORKER = 2;
+}
+
+// 关联令牌种类，取值与内核 enum corr_kind 同值
+enum CorrKind {
+    CORR_KIND_NONE          = 0;
+    CORR_KIND_WORK_ITEM     = 1;
+    CORR_KIND_IO_URING_REQ  = 2;
+    CORR_KIND_IO_URING_RING = 3;
+    CORR_KIND_KTASK         = 4;
+    CORR_KIND_SOCKET        = 5;
+    CORR_KIND_UMH           = 6;
+}
+
+// 关联匹配方式，取值与内核 enum corr_match_type 同值
+enum CorrMatchType {
+    CORR_MATCH_NONE       = 0;
+    CORR_MATCH_OBJECT     = 1;
+    CORR_MATCH_PTR        = 2;
+    CORR_MATCH_GENERATION = 3;
+    CORR_MATCH_TASK       = 4;
+    CORR_MATCH_SOFT_TIME  = 5;
+    CORR_MATCH_ORPHAN     = 6;
+}
+
+// 命令行 -i 选项的取值；未设置的维度表示该维度不限。
+// 同一维度内取并集，不同维度之间取交集。
 message runtimeinfo
 {
     repeated uint32 roleID    = 1;
@@ -258,9 +299,20 @@ message runtimeinfo
     repeated string roleLabel = 2;
     repeated uint32 contextID = 3;
     repeated uint32 pid       = 4;
+    // 执行线程；与 pid 不同，可为任务组内的非组长线程
+    repeated uint32 tid               = 5;
+    repeated TaskKind task_kind       = 6;
+    repeated uint64 corr_id           = 7;
+    // 发起者身份取 corr.initiator.pid，不是事件主体 pid
+    repeated uint32 origin_pid        = 8;
+    // originRoleID 与 originRoleLabel 同属发起者角色维度，两者取并集
+    repeated uint32 origin_role_id    = 9;
+    repeated string origin_role_label = 10;
+    repeated uint32 origin_context_id = 11;
 }
 
-// 语义子类型，取值与内核 enum syscall_event_type 同数值
+// 语义子类型，与内核各 per-TYPE 事件枚举同数值；全局唯一，每个 TYPE
+// 独占 32 槽，未分配区间不要占号
 enum Subtype {
     SUBTYPE_UNSPECIFIED = 0;
     SUBTYPE_PROCESS     = 1;
@@ -272,6 +324,32 @@ enum Subtype {
     SUBTYPE_NETWORK     = 7;
     SUBTYPE_KERNEL      = 8;
     SUBTYPE_SIGNAL      = 9;
+
+    // 内核线程：32..63
+    SUBTYPE_BIRTH  = 32;
+    SUBTYPE_EXIT   = 33;
+    SUBTYPE_RENAME = 34;
+
+    // io_uring：64..95
+    SUBTYPE_RING_CREATE = 64;
+    SUBTYPE_REGISTER    = 65;
+    SUBTYPE_SUBMIT      = 66;
+    SUBTYPE_ASYNC_START = 67;
+    SUBTYPE_COMPLETE    = 68;
+
+    // workqueue：96..127
+    SUBTYPE_ENQUEUE    = 96;
+    SUBTYPE_EXEC_START = 97;
+    SUBTYPE_EXEC_END   = 98;
+
+    // 网络：128..159
+    SUBTYPE_SOCK_CREATE = 128;
+    SUBTYPE_SEND        = 129;
+    SUBTYPE_CONTROL     = 130;
+
+    // UMH：192..223
+    SUBTYPE_REQUEST = 192;
+    SUBTYPE_LAND    = 193;
 }
 
 // 原子谓词作用的字段，取值与 hng::FilterField 一一对应
@@ -284,6 +362,14 @@ enum FilterField {
     FILTER_FIELD_ROLE_ID     = 5;
     FILTER_FIELD_ROLE_LABEL  = 6;
     FILTER_FIELD_CONTEXT_ID  = 7;
+    FILTER_FIELD_TID         = 8;
+    FILTER_FIELD_TASK_KIND   = 9;
+    FILTER_FIELD_CORR_ID     = 10;
+    FILTER_FIELD_CORR_KIND   = 11;
+    FILTER_FIELD_ORIGIN_PID  = 12;
+    FILTER_FIELD_ORIGIN_ROLE_ID = 13;
+    FILTER_FIELD_ORIGIN_ROLE_LABEL = 14;
+    FILTER_FIELD_ORIGIN_CONTEXT_ID = 15;
 }
 
 // 原子谓词的比较方式，取值与 hng::FilterCompare 一一对应
@@ -305,9 +391,12 @@ enum FilterLogic {
 message filter_atom {
     FilterField field = 1;
     FilterCompare compare = 2;
-    // 数值字段与 type/subtype 用 numbers；role 标签用 strings
+    // uint32 字段与 type/subtype/task_kind/corr_kind 用 numbers；
+    // role/originRole 标签用 strings
     repeated uint32 numbers = 3;
     repeated string strings = 4;
+    // u64 字段用 numbers64；当前只有 corrID，与 numbers 互斥
+    repeated uint64 numbers64 = 5;
 }
 
 message filter_operands {
@@ -324,7 +413,7 @@ message filter_expr {
 
 message ReceiveEventRequest
 {
-    // 事件来源过滤；本期只接受 EVENT_TYPE_SYSCALL 或空
+    // 事件来源过滤；空表示不限
     repeated EventType etype  = 1;
     // 命令行选项 -i
     optional runtimeinfo info = 2;
@@ -332,7 +421,7 @@ message ReceiveEventRequest
     uint32 batch_size = 3;
     // 布尔过滤表达式；与 etype/subtype/info 取交
     optional filter_expr expr = 4;
-    // 命令行选项 -t：语义子类型过滤，取值 1..9，空表示不限
+    // 命令行选项 -t：语义子类型过滤，取值见 Subtype，空表示不限
     repeated Subtype subtype = 5;
 }
 
@@ -349,6 +438,62 @@ message syscall_event_data
         network_syscall_semantic_data net_data   = 7;
         kernel_semantic_data kernel_data         = 8;
         signal_semantic_data signal_data         = 9;
+    }
+}
+
+// 内核线程事件载荷；三个 SUBTYPE 互斥，载荷消息定义在 kthread_event.proto
+message kthread_event_data
+{
+    oneof k_data
+    {
+        hng.kthread_birth_data birth_data   = 1;
+        hng.kthread_exit_data exit_data     = 2;
+        hng.kthread_rename_data rename_data = 3;
+    }
+}
+
+// io_uring 事件载荷；五个 SUBTYPE 互斥，消息定义在 io_uring_event.proto
+message io_uring_event_data
+{
+    oneof iou_data
+    {
+        hng.io_uring_ring_create_data ring_create_data = 1;
+        hng.io_uring_register_data register_data       = 2;
+        hng.io_uring_submit_data submit_data           = 3;
+        hng.io_uring_async_start_data async_start_data = 4;
+        hng.io_uring_complete_data complete_data       = 5;
+    }
+}
+
+// workqueue 事件载荷；三个 SUBTYPE 互斥，消息定义在 workqueue_event.proto
+message workqueue_event_data
+{
+    oneof wq_data
+    {
+        hng.workqueue_enqueue_data enqueue_data       = 1;
+        hng.workqueue_exec_start_data exec_start_data = 2;
+        hng.workqueue_exec_end_data exec_end_data     = 3;
+    }
+}
+
+// 网络事件载荷；三个 SUBTYPE 互斥，消息定义在 net_event.proto
+message net_event_data
+{
+    oneof net_data
+    {
+        hng.net_socket_create_data socket_create_data = 1;
+        hng.net_kernel_send_data kernel_send_data     = 2;
+        hng.net_ctrl_change_data ctrl_change_data     = 3;
+    }
+}
+
+// 用户态辅助程序事件载荷；两个 SUBTYPE 互斥，消息定义在 umh_event.proto
+message umh_event_data
+{
+    oneof umh_data
+    {
+        hng.umh_request_data request_data = 1;
+        hng.umh_exec_data exec_data       = 2;
     }
 }
 
@@ -376,6 +521,31 @@ message eventhead
     uint32 mnt_ns          = 14;  // 挂载命名空间 inode；初始命名空间为 4026531840
     // 事件时刻的进程镜像绝对路径；未知时为空
     string exe             = 15;
+
+    // 事件时刻的单调时钟，只用于做差与排序
+    uint64 ts_ns           = 16;
+    // 执行线程；可与 pid 不同
+    uint32 tid             = 17;
+    // 执行主体类别；取自任务自身
+    TaskKind task_kind     = 18;
+    // 关联令牌；0 表示无关联
+    uint64 corr_id         = 19;
+    // 关联令牌种类；corr_id 为 0 时为 CORR_KIND_NONE
+    CorrKind corr_kind     = 20;
+    // 发起者 TGID；0 表示无发起者或未知
+    uint32 corr_initiator_pid        = 21;
+    // 发起者组长启动时间（USER_HZ）
+    uint64 corr_initiator_start_time = 22;
+    // 发起者归属角色；0 表示未落定
+    uint32 origin_role_id            = 23;
+    // 发起者归属角色标签；未落定时为空
+    string origin_role_label         = 24;
+    // 发起者归属 context；0 表示未落定
+    uint32 origin_context_id         = 25;
+    // 关联依据；corr_id 为 0 时为 CORR_MATCH_NONE
+    CorrMatchType corr_match_type = 26;
+    // 直接父项的 corr.id；0 表示无父项。父项与本事件同 TYPE
+    uint64 corr_parent_id = 27;
 }
 
 // 本流丢弃事件的累计计数，可多次上报
@@ -391,6 +561,11 @@ message eventrecord
     oneof event
     {
         syscall_event_data syscall_ev = 2;
+        kthread_event_data kthread_ev = 4;
+        workqueue_event_data workqueue_ev = 5;
+        io_uring_event_data io_uring_ev = 6;
+        net_event_data net_ev = 7;
+        umh_event_data umh_ev = 8;
     }
     reserved 3;
     reserved "file_ev";
@@ -445,6 +620,20 @@ message semantic_stats
     uint64 path_unresolved      = 11;
 }
 
+// 单条采集线在两个流水线接缝上的累计丢失数。
+//
+// collector 是 Collector→Semantic 接缝（与 semantic.raw_* 是同一个计数器，
+// 只在这里计一次）；semantic 是 Semantic→Engine 接缝（与 engine 的逐源
+// dropped 是同一个计数器，也只在这里计一次）。消费方不得把两段再相加。
+message line_drop_stats
+{
+    string line                = 1;
+    uint64 collector_dropped   = 2;
+    uint64 collector_rejected  = 3;
+    uint64 semantic_dropped    = 4;
+    uint64 semantic_rejected   = 5;
+}
+
 // 运行时引擎的累计计数
 message engine_stats
 {
@@ -454,6 +643,30 @@ message engine_stats
     uint64 queue_rejected   = 3;
     uint64 idle_waits       = 4;
     uint64 syscall_dropped  = 5;
+    // 累计：发起者已识别但归属未落定的事件数
+    uint64 origin_unattributed = 7;
+}
+
+// klass 是展示标签（来自 kthread_class_name），不是稳定枚举；
+// 消费方不得据此做程序化判定
+message kernel_task_class_count
+{
+    string klass = 1;
+    uint64 count = 2;
+}
+
+// 内核线程注册表的计数快照
+message kernel_task_stats
+{
+    uint64 entries             = 1;
+    uint64 seeded              = 2;
+    uint64 births              = 3;
+    uint64 exits               = 4;
+    uint64 renames             = 5;
+    uint64 promoted_to_process = 6;
+    uint64 tombstone_rejected  = 7;
+    uint64 tombstone_depth     = 8;
+    repeated kernel_task_class_count by_class = 9;
 }
 
 // CLI 订阅流的计数
@@ -470,6 +683,10 @@ message pipeline_stats
     optional semantic_stats semantic       = 2;
     optional engine_stats engine           = 3;
     optional cli_stream_stats cli          = 4;
+    // 为空表示内核线程注册表未接线
+    optional kernel_task_stats kernel_task = 5;
+    // 按接缝去重的逐线丢失数；旧 semantic/engine 的 syscall 字段保留兼容
+    repeated line_drop_stats drops         = 6;
 }
 
 message GetPipelineStatsRequest {}

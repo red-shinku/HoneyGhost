@@ -8,26 +8,38 @@
 
 [English](README.md) | **简体中文**
 
-HoneyGhost 是一个基于 eBPF 的 Linux 运行时监控代理。它从内核采集系统调用与文件事件，
-维护进程、角色（systemd 服务与 containerd 容器）和上下文（context）的实时视图，并通过
-本地 Unix socket 把这些视图和过滤后的事件流提供给 `hghost` 命令行客户端。
+HoneyGhost 是一个基于 eBPF 的 Linux 运行时可观测代理。它可以追踪用户程序的系统调用、从多个角度覆盖内核层面的行为——内核线程、部分内核子系统和模块，并为子系统内的异步工作建立关联。目前产出六类事件：
 
-> **项目状态**：目前仅完成了基础架构，进阶功能仍在策划 / 开发中，预计会加入安全策略、入侵检测等。配置、CLI 输出与协议格式可能随版本变化。当前可用能力见
+| 事件类型 | 覆盖 |
+| --- | --- |
+| `syscall` | 进程生命周期、exec、凭据、命名空间、文件、内存、网络、内核模块/BPF/kexec/reboot 等特权操作与信号 |
+| `kthread` | 内核线程诞生、退出、改名 |
+| `workqueue` | 工作项入队、开始执行、结束 |
+| `io_uring` | ring 创建/注册、请求提交、异步执行、完成 |
+| `net` | 内核 socket 创建、发送、控制面变更 |
+| `umh` | 内核请求执行用户态程序、exec 落地 |
+
+同一次异步操作产生的事件共享关联令牌与发起者身份；嵌套工作项还带父边，因此事件流
+可以按链阅读，而不是一组孤立记录。HoneyGhost 维护进程、角色（systemd 服务与
+containerd 容器）和上下文（context）的实时视图，并通过本地 Unix socket 把这些视图和
+过滤后的关联事件流提供给 `hghost` 命令行客户端。
+
+> **项目状态**：安全策略、入侵检测等进阶功能
+> 仍在策划 / 开发中。配置、CLI 输出与协议格式可能随版本变化。已知限制见
 > [项目状态](#项目状态)。
 
 > 希望这可以成为一个 sweet-honey-softly 的 ghost on 你的 server...（在未来）。还有很长的路要走，对我来说还有很多东西要去慢慢了解。
 
 ## 功能
 
-- **内核态采集**：覆盖 `process`、`exec`、`credential`、`namespace`、`file`、`memory`、`network`、`kernel`、`signal` 九类内核事件。
-- **按角色过滤**：默认采集普通事件。用户态角色过滤器把忽略名单下发给内核：命中黑名单
-  的角色不采集，白名单只作为黑名单命中的例外；进程/执行生命周期事件始终全量采集。
+- **异步关联**：异步事件带关联令牌，允许还原执行链、解析到进程、角色与上下文；嵌套 workqueue 工作项关联带父边。
 - **语义化**：原始内核记录在到达消费者之前被转换为稳定、带类型的事件模型。
 - **控制平面**：带虚拟根进程的进程树、由 systemd 与 containerd 支撑的角色发现，以及
   基于 exec 与环境信息的上下文派生。
-- **流式查询面**：内嵌于代理的 gRPC 服务端（构建时可关闭）、每流队列与全局并发流配额，以及按
-  角色、上下文、PID 和事件类型的过滤。
-- **本地 CLI**：`hghost` 查询角色、上下文、进程与计数，或以表格 / JSON Lines 输出事件流。
+- **流式查询面**：内嵌于代理的 gRPC 服务端（构建时可关闭）、每流队列与全局并发流配额，
+  以及按角色、上下文、PID/TID、任务类别、关联与发起者身份的过滤，支持布尔表达式。
+- **本地 CLI**：`hghost` 查询角色、上下文、进程、运行时统计与丢事件计数，或以表格 /
+  JSON Lines 输出事件流。
 
 ## 架构
 
@@ -41,8 +53,9 @@ kernel probes ──► Collector ──► Semantic ──► RuntimeEngine ─
                               Role discovery (systemd / containerd)
 ```
 
-内核侧产生原始记录；用户态采集器把它们经语义层送入运行时引擎，由引擎更新控制平面，
-并把事件分发给已注册的 CLI 流。角色发现与这条路径并行运行，向角色管理器提供输入。
+内核侧每个事件类型一个 BPF 对象与一个 ring buffer；用户态采集器把各自的记录经语义层
+送入运行时引擎，由引擎更新控制平面，并把事件分发给已注册的 CLI 流。角色发现与这条路径
+并行运行，向角色管理器提供输入。
 
 粗略地说，*角色*按 systemd unit 或容器镜像标识一个工作负载；*上下文*则按 exec 与环境
 规则把属于同一组的进程归在一起。
@@ -50,14 +63,14 @@ kernel probes ──► Collector ──► Semantic ──► RuntimeEngine ─
 | 路径 | 职责 |
 | --- | --- |
 | `kernel/` | eBPF 探针与共享内核头 |
-| `agent/bpf_loader/` | BPF 程序加载器 |
-| `agent/collector/` | ring buffer 消费与原始事件队列 |
-| `agent/semantic/` | 归一化为带类型的语义事件 |
+| `agent/bpf_loader/` | 多对象 BPF 加载器，负责逐程序附加与 kallsyms 预检 |
+| `agent/collector/` | ring buffer 消费与原始事件队列，每个事件类型一条线 |
+| `agent/semantic/` | 归一化为带类型的语义事件，并解析内核符号 |
 | `agent/control_plane/` | 进程、上下文与角色管理器及其存储层 |
 | `agent/context_maintainer/` | 上下文派生规则 |
 | `agent/role_discovery/` | systemd 与 containerd 角色发现，以及 containerd 翻译进程 |
 | `agent/role_filter/` | 忽略名单规则与内核进程过滤表 |
-| `agent/runtime_engine/` | 事件分派、运行时信息与订阅分发 |
+| `agent/runtime_engine/` | 事件分派、运行时信息、归属计算与订阅分发 |
 | `agent/cli_server/` | gRPC 查询与流式服务 |
 | `agent/assembly/` | 组件装配、初始化屏障、线程与停机 |
 | `agent/config/` | 配置文档与 schema |
@@ -67,9 +80,9 @@ kernel probes ──► Collector ──► Semantic ──► RuntimeEngine ─
 
 ## 环境要求
 
-- x86_64 Linux，内核 ≥ 5.8，提供 BTF（`/sys/kernel/btf/vmlinux`）且已挂载 tracefs。
-  探针使用 ring buffer map（5.8 起提供），更低的内核会在启动预检时被拒绝，日志逐项
-  给出未满足项。
+- x86_64 Linux，内核 ≥ 5.11，提供 BTF（`/sys/kernel/btf/vmlinux`）且已挂载 tracefs。
+  ring buffer map 需要 5.8；关联层使用的 task-local storage 与 `bpf_get_current_task_btf`
+  自 5.11 提供。启动时会检查 BTF 与 tracefs，未满足项写入日志。
 - 启动时需 root，或 Docker README 列出的那组权能；加载探针、读其它用户的 `/proc/<pid>/exe`
   需要更高权限。初始化完成后会清空全部权能。
 - C++ 构建：CMake ≥ 3.16、支持 C++17 的编译器（CLI 服务端需要 C++20）、`clang` 与
@@ -218,7 +231,9 @@ scripts/test-cli-e2e.sh   # 与 C++ CLIServer 的端到端测试
 ## 项目状态
 
 - Context 的定义与维护还未完善。
-- 异常检测器（`agent/detector/`）尚未接入运行时
+- 异常检测器（`agent/detector/`）尚未接入运行时。
+- 关联只在单个事件类型内追踪；暂不做跨类型链路（例如把 workqueue 回调接回入队它的
+  系统调用事件）。
 - 仅支持 Linux，目前仅支持 x86_64；eBPF 探针以 `-D__TARGET_ARCH_x86` 编译。
 - CLI 服务端没有鉴权或 TLS。它只监听本地 Unix socket，访问控制依赖 socket 文件权限。
 

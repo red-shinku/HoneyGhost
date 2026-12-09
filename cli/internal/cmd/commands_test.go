@@ -778,6 +778,9 @@ func TestStatus(t *testing.T) {
 						SkippedProbes: 7, AttachFailed: 8, PendingLost: 9,
 						Malformed: 10, Attached: true,
 					}},
+					Drops: []model.LineDropStats{{
+						Line: "syscall", CollectorDropped: 1, SemanticDropped: 2,
+					}},
 					Semantic: &model.SemanticStats{ProcessedSyscall: 4, PathUnresolved: 2},
 					Engine:   &model.EngineStats{PeakCLIStreams: 2},
 					CLI:      &model.CLIStreamStats{Active: 1, Peak: 2, Dropped: 3},
@@ -796,7 +799,8 @@ func TestStatus(t *testing.T) {
 		"SUPERVISED ROLES", "2", "EXCEPTION CONTEXTS", "1", "EXTRA CONTEXTS",
 		"ROLE STATS", "CONTEXT STATS", "unknown_unregister",
 		"PROCESS STATS", "pid_reused", "RUNTIME STATS", "syscall",
-		"SKIPPED", "ATTACH_FAIL", "PENDING_LOST", "MALFORMED", "SEMANTIC",
+		"SKIPPED", "ATTACH_FAIL", "PENDING_LOST", "MALFORMED", "DROPS",
+		"COLLECTOR→SEMANTIC", "SEMANTIC→ENGINE", "SEMANTIC",
 		"path_unresolved",
 		"ENGINE",
 		"CLI STREAMS",
@@ -1017,6 +1021,7 @@ func TestEventsJSON(t *testing.T) {
 				PPID:      1,
 				Type:      model.EventTypeSyscall,
 				Subtype:   model.SubtypeFile,
+				TaskKind:  model.TaskKindUser,
 			},
 			Payload: model.Payload{Kind: model.SubtypeFile, Fields: map[string]any{
 				"syscall_name": "openat", "path1": "/x",
@@ -1034,10 +1039,13 @@ func TestEventsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("events json: %v", err)
 	}
-	want := `{"kind":"event","head":{"role_label":"nginx","role_id":7,"context_id":0,` +
-		`"pid":1234,"pid_start_time":0,"ppid":1,"ppid_start_time":0,"type":"syscall",` +
-		`"subtype":"file","uid":0,"euid":0,"ret":0,"comm":"","mnt_ns":0,"exe":""},` +
-		`"payload":{"kind":"file","fields":{"path1":"/x","syscall_name":"openat"}}}` + "\n" +
+	want := `{"kind":"event","head":{"role_label":"nginx","role_id":7,` +
+		`"context_id":0,"pid":1234,"pid_start_time":0,"ppid":1,` +
+		`"ppid_start_time":0,"type":"syscall","subtype":"file",` +
+		`"ts_ns":0,"tid":0,"task_kind":"user","corr":null,"origin":null,` +
+		`"uid":0,"euid":0,"ret":0,"comm":"","mnt_ns":0,"exe":""},` +
+		`"payload":{"kind":"file","fields":{"path1":"/x",` +
+		`"syscall_name":"openat"}}}` + "\n" +
 		`{"kind":"stats","dropped_events":2}` + "\n"
 	if out != want {
 		t.Errorf("stdout = %q, want %q", out, want)

@@ -22,7 +22,7 @@
 #include "agent/runtime_engine/include/runtime_event_sink.hpp"
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/syscall_event.h"
 
 #include <poll.h>
 #include <sys/types.h>
@@ -130,8 +130,29 @@ bool is_lifecycle_class(enum syscall_event_type subtype)
     return subtype == PROCESS_EVENT || subtype == EXEC_EVENT;
 }
 
+/// @brief 语义子类型是否属于生命周期类（进程与 exec）
+bool is_lifecycle_class(hng::Subtype subtype)
+{
+    return subtype == hng::Subtype::PROCESS || subtype == hng::Subtype::EXEC;
+}
+
 /// @brief 该类别是否参与本次回放
-bool class_selected(EventClass mode, enum syscall_event_type subtype)
+[[maybe_unused]] bool class_selected(
+    EventClass mode, enum syscall_event_type subtype)
+{
+    switch (mode) {
+        case EventClass::SYSCALL:
+            return !is_lifecycle_class(subtype);
+        case EventClass::LIFECYCLE:
+            return is_lifecycle_class(subtype);
+        case EventClass::ALL:
+            break;
+    }
+    return true;
+}
+
+/// @brief 该类别是否参与本次回放
+bool class_selected(EventClass mode, hng::Subtype subtype)
 {
     switch (mode) {
         case EventClass::SYSCALL:
@@ -735,15 +756,13 @@ int run_engine(const bench::CommonOptions& options,
     std::unique_ptr<hng::RuntimeEngineComponent> engine;
     if (!engine_options.no_engine) {
         hng::RuntimeEngineOptions engine_settings;
-        engine_settings.syscall_input  = &channel.reader();
-        engine_settings.ctx_maintainer = &maintainer;
-        engine_settings.process_join   = process_join_target;
-        engine_settings.process_update = process_update_target;
-        engine_settings.process_lookup = process_lookup_target;
-        engine_settings.role_join      = &role_join;
-        engine_settings.role_lookup    = &role_lookup;
+        hng::add_syscall_source(engine_settings, &channel.reader(), &maintainer,
+                                process_join_target, process_update_target,
+                                process_lookup_target, &role_join,
+                                &role_lookup, nullptr);
         try {
-            engine = hng::RuntimeEngineFactory::create(engine_settings);
+            engine = hng::RuntimeEngineFactory::create(
+                std::move(engine_settings));
         }
         catch (const std::exception& failure) {
             std::fprintf(stderr, "failed to construct the engine: %s\n",

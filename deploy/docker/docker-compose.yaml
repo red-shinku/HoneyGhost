@@ -33,6 +33,7 @@ services:
       - PERFMON
       - SYS_PTRACE
       - SETPCAP
+      - SYSLOG
     security_opt:
       - apparmor=hng-agent
 

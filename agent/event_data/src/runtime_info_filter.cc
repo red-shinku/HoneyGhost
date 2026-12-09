@@ -53,6 +53,62 @@ RuntimeInfoFilter& RuntimeInfoFilter::set_context(
     return *this;
 }
 
+RuntimeInfoFilter& RuntimeInfoFilter::set_tid(std::vector<uint32_t> tids)
+{
+    tids_ = std::move(tids);
+    sort_unique(tids_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_task_kind(
+    std::vector<hng::TaskKind> taskKinds)
+{
+    taskKinds_ = std::move(taskKinds);
+    sort_unique(taskKinds_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_corr_id(std::vector<uint64_t> corrIDs)
+{
+    corrIDs_ = std::move(corrIDs);
+    sort_unique(corrIDs_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_corr_kind(
+    std::vector<hng::CorrKind> corrKinds)
+{
+    corrKinds_ = std::move(corrKinds);
+    sort_unique(corrKinds_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_origin_pid(
+    std::vector<uint32_t> pids)
+{
+    originPIDs_ = std::move(pids);
+    sort_unique(originPIDs_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_origin_role(
+    std::vector<uint32_t> roleIDs, std::vector<hng::role_label_t> roleLabels)
+{
+    originRoleIDs_    = std::move(roleIDs);
+    originRoleLabels_ = std::move(roleLabels);
+    sort_unique(originRoleIDs_);
+    sort_unique(originRoleLabels_);
+    return *this;
+}
+
+RuntimeInfoFilter& RuntimeInfoFilter::set_origin_context(
+    std::vector<uint32_t> contextIDs)
+{
+    originContextIDs_ = std::move(contextIDs);
+    sort_unique(originContextIDs_);
+    return *this;
+}
+
 RuntimeInfoFilter& RuntimeInfoFilter::set_etype(
     std::vector<hng::EventType> etypes)
 {
@@ -62,7 +118,7 @@ RuntimeInfoFilter& RuntimeInfoFilter::set_etype(
 }
 
 RuntimeInfoFilter& RuntimeInfoFilter::set_subtype(
-    std::vector<syscall_event_type> subtypes)
+    std::vector<hng::Subtype> subtypes)
 {
     subtypes_ = std::move(subtypes);
     sort_unique(subtypes_);
@@ -95,6 +151,34 @@ bool RuntimeInfoFilter::should_take(const hng::RuntimeInformation& info) const
         if (!id_hit && !label_hit) {
             return false;
         }
+    }
+    if (!tids_.empty() && !contains(tids_, info.tid)) {
+        return false;
+    }
+    if (!taskKinds_.empty() && !contains(taskKinds_, info.taskKind)) {
+        return false;
+    }
+    if (!corrIDs_.empty() && !contains(corrIDs_, info.corr.id)) {
+        return false;
+    }
+    if (!corrKinds_.empty() && !contains(corrKinds_, info.corr.kind)) {
+        return false;
+    }
+    if (!originPIDs_.empty() &&
+        !contains(originPIDs_, info.corr.initiator.pid)) {
+        return false;
+    }
+    if (!originRoleIDs_.empty() || !originRoleLabels_.empty()) {
+        const bool id_hit = contains(originRoleIDs_, info.originRoleID);
+        const bool label_hit =
+            contains(originRoleLabels_, info.originRoleLabel);
+        if (!id_hit && !label_hit) {
+            return false;
+        }
+    }
+    if (!originContextIDs_.empty() &&
+        !contains(originContextIDs_, info.originContextID)) {
+        return false;
     }
     for (const hng::FilterExpr& expr : expressions_) {
         if (!expr.matches(info)) {

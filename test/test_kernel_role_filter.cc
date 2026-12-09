@@ -35,15 +35,19 @@ struct task_struct {
     struct cred* cred;
     char comm[16];
     struct nsproxy* nsproxy;
+    __u32 pid;
+    __u32 flags;
 };
 static void* bpf_get_current_task();
+static __u64 bpf_ktime_get_ns();
 static void* bpf_map_lookup_elem(const void*, const void*);
 #define __bpf__ 1
 #include "kernel/include/role_filter.bpf.h"
 
 namespace {
-task_struct leader{100, 1230000000, nullptr, nullptr, nullptr, {}, nullptr};
-task_struct thread{100, 4560000000, &leader, &leader, nullptr, {}, nullptr};
+task_struct leader{100, 1230000000, nullptr, nullptr, nullptr, {}, nullptr, 0, 0};
+task_struct thread{100, 4560000000, &leader, &leader, nullptr, {}, nullptr, 0,
+                   0};
 task_struct* current = &thread;
 hng_role_filter_key saved{100, 0, 123};
 __u32 value = 1;
@@ -57,6 +61,7 @@ void require(bool c)
 }  // namespace
 
 static void* bpf_get_current_task() { return current; }
+static __u64 bpf_ktime_get_ns() { return 0; }
 static void* bpf_map_lookup_elem(const void*, const void* input)
 {
     auto key = static_cast<const hng_role_filter_key*>(input);

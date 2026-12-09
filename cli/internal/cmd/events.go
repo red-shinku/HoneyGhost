@@ -126,14 +126,20 @@ func newEventsCommand(app *App) *cobra.Command {
 
 	cmd.Flags().StringSliceVarP(&opts.Subtypes, "type", "t", nil,
 		"event subtypes: process, exec, credential, namespace, file, memory, "+
-			"network, kernel, signal (repeatable or comma-separated; default all)")
+			"network, kernel, signal, birth, exit, rename, ring_create, "+
+			"register, submit, async_start, complete, enqueue, exec_start, "+
+			"exec_end, sock_create, send, control, request, land (repeatable "+
+			"or comma-separated; default all)")
 	cmd.Flags().StringArrayVarP(&opts.Info, "info", "i", nil,
-		"runtime filter key=value[,value...] (repeatable; keys: roleID, role, contextID, pid; "+
-			"roleID/contextID accept 0 for unsettled, pid must be positive)")
+		"runtime filter key=value[,value...] (repeatable; keys: roleID, role, "+
+			"contextID, pid, tid, taskKind, corrID, originPid, originRoleID, "+
+			"originRole, originContextID; roleID/contextID/originRoleID/"+
+			"originContextID accept 0, pid/tid/originPid must be positive)")
 	cmd.Flags().StringArrayVarP(&opts.Expr, "expr", "e", nil,
 		"runtime filter expression with and/or/not, parentheses, and comparisons "+
-			"=, !=, ~= (keys: type, subtype, pid, ppid, roleID, role, contextID; "+
-			"repeatable, combined with and)")
+			"=, !=, ~= (keys: type, subtype, pid, ppid, roleID, role, contextID, "+
+			"tid, taskKind, corrID, corrKind, originPid, originRoleID, originRole, "+
+			"originContextID; repeatable, combined with and)")
 	cmd.Flags().DurationVar(&opts.Duration, "duration", 0,
 		"maximum stream duration; 0 means until interrupted")
 	cmd.Flags().Uint32Var(&opts.Batch, "batch", 64,

@@ -6,6 +6,7 @@
 
 #include "agent/runtime_engine/include/runtime_engine_factory.hpp"
 #include "agent/runtime_engine/src/runtime_engine.hpp"
+#include "agent/runtime_engine/src/semantic_source.hpp"
 #include "agent/util/include/single_instance_guard.hpp"
 
 #include <atomic>
@@ -14,19 +15,112 @@
 
 namespace hng {
 
+RuntimeEngineOptions::RuntimeEngineOptions()  = default;
+
+RuntimeEngineOptions::~RuntimeEngineOptions() = default;
+
+RuntimeEngineOptions::RuntimeEngineOptions(RuntimeEngineOptions&&) noexcept =
+    default;
+
+RuntimeEngineOptions& RuntimeEngineOptions::operator=(
+    RuntimeEngineOptions&&) noexcept = default;
+
+void add_syscall_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::syscall_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_syscall_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_kthread_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::kthread_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_kthread_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_io_uring_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::io_uring_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_io_uring_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_workqueue_source(
+    RuntimeEngineOptions& options,
+    hng::EventChannelReader<hng::workqueue_semantic_data>* input,
+    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
+    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
+    RoleJoinService* role_join, RoleLookupService* role_lookup,
+    hng::KernelTaskRegistrar* kernel_tasks,
+    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_workqueue_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_net_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::net_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks,
+                    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_net_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
+void add_umh_source(RuntimeEngineOptions& options,
+                    hng::EventChannelReader<hng::umh_semantic_data>* input,
+                    ContextMaintainer* ctx_maintainer,
+                    ProcessJoinService* process_join,
+                    ProcessUpdateService* process_update,
+                    ProcessLookupService* process_lookup,
+                    RoleJoinService* role_join, RoleLookupService* role_lookup,
+                    hng::KernelTaskRegistrar* kernel_tasks,
+                    hng::KernelTaskLookup* kernel_task_lookup)
+{
+    options.sources.push_back(hng::make_umh_semantic_source(
+        input, ctx_maintainer, process_join, process_update, process_lookup,
+        role_join, role_lookup, kernel_tasks, kernel_task_lookup));
+}
+
 struct RuntimeEngineComponent::Impl {
     /**
-     * @brief 先占用存活名额，再按选项接线引擎。
+     * @brief 先占用存活名额，再按选项接管语义源。
      * @param taken 本创建方法的存活标志
-     * @param options 语义通道读端与控制平面服务的借用指针
+     * @param options 语义源所有权与控制平面服务的借用指针
      * @throws std::logic_error 名额已被占用
      * @throws std::system_error 事件循环或命令唤醒 fd 创建失败
      */
-    Impl(std::atomic<bool>& taken, const RuntimeEngineOptions& options)
-        : guard(taken, "RuntimeEngineComponent"),
-          engine(options.syscall_input, options.ctx_maintainer,
-                 options.process_join, options.process_update,
-                 options.process_lookup, options.role_join, options.role_lookup)
+    Impl(std::atomic<bool>& taken, RuntimeEngineOptions options)
+        : guard(taken, "RuntimeEngineComponent"), engine(std::move(options))
     {
     }
 
@@ -85,7 +179,8 @@ std::unique_ptr<RuntimeEngineComponent> RuntimeEngineFactory::create(
     RuntimeEngineOptions options)
 {
     static std::atomic<bool> taken{false};
-    auto impl = std::make_unique<RuntimeEngineComponent::Impl>(taken, options);
+    auto impl =
+        std::make_unique<RuntimeEngineComponent::Impl>(taken, std::move(options));
     return std::unique_ptr<RuntimeEngineComponent>(
         new RuntimeEngineComponent(std::move(impl)));
 }

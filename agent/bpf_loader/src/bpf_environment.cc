@@ -15,7 +15,7 @@ namespace hng::detail {
 
 namespace {
 
-/// @brief 探针要求的最低内核版本，形如 "5.8"
+/// @brief 探针要求的最低内核版本，形如 "5.11"
 std::string minimum_kernel_release()
 {
     return std::to_string(kMinKernelMajor) + "." +
@@ -103,10 +103,9 @@ std::vector<std::string> KernelSupport::failures() const
                           "\"; kernel " + minimum + " or newer is required");
     }
     else if (!version_ok) {
-        reasons.push_back(
-            "kernel " + release + " is older than " + minimum +
-            "; the probes require ring buffer maps (5.8), "
-            "bpf_probe_read_user_str (5.5) and the openat2 tracepoint (5.6)");
+        reasons.push_back("kernel " + release + " is older than " + minimum +
+                          "; the probes require task-local storage and "
+                          "bpf_get_current_task_btf (5.11)");
     }
     if (!btf_ok) {
         reasons.push_back(paths.btf +

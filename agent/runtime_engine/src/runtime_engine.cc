@@ -7,19 +7,31 @@
 
 #include "agent/runtime_engine/src/runtime_engine.hpp"
 
+#include <algorithm>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 #include "agent/util/include/log.hpp"
 
-RuntimeEngine::RuntimeEngine(
-    hng::EventChannelReader<hng::syscall_semantic_data>* syscall_input,
-    ContextMaintainer* ctx_maintainer, ProcessJoinService* process_join,
-    ProcessUpdateService* process_update, ProcessLookupService* process_lookup,
-    RoleJoinService* role_join, RoleLookupService* role_lookup)
-    : pipeline_(syscall_input, ctx_maintainer, process_join, process_update,
-                process_lookup, role_join, role_lookup)
+namespace {
+
+/// 系统调用源的名字；引擎按名字取它的丢包计数，不依赖源的具体类型
+constexpr std::string_view kSyscallSourceName = "syscall";
+
+}  // namespace
+
+RuntimeEngine::RuntimeEngine(hng::RuntimeEngineOptions options)
 {
+    sources_.reserve(options.sources.size());
+    for (auto& source : options.sources) {
+        if (source) {
+            sources_.push_back(std::move(source));
+        }
+    }
+    if (sources_.empty()) {
+        HNG_LOG_WARN("engine has no semantic source; only commands are served");
+    }
 }
 
 void RuntimeEngine::add_system_sink(RuntimeDecisionSink* sink)
@@ -33,9 +45,39 @@ void RuntimeEngine::add_system_sink(RuntimeDecisionSink* sink)
 void RuntimeEngine::register_sources()
 {
     loop_.add(commands_wakeup_.fd(), kCommandTag);
-    if (pipeline_.syscall_fd() >= 0) {
-        loop_.add(pipeline_.syscall_fd(), kSyscallTag);
+    for (std::size_t i = 0; i < sources_.size(); ++i) {
+        const int fd = sources_[i]->epoll_fd();
+        if (fd >= 0) {
+            loop_.add(fd, kSourceTagBase + i);
+        }
     }
+}
+
+std::uint64_t RuntimeEngine::syscall_dropped() const
+{
+    std::uint64_t total = 0;
+    for (const auto& source : sources_) {
+        if (source != nullptr && kSyscallSourceName == source->name()) {
+            total += source->dropped();
+        }
+    }
+    return total;
+}
+
+std::vector<hng::RuntimeSourceDrop> RuntimeEngine::source_drops() const
+{
+    std::vector<hng::RuntimeSourceDrop> drops;
+    drops.reserve(sources_.size());
+    for (const auto& source : sources_) {
+        if (source == nullptr) {
+            continue;
+        }
+        hng::RuntimeSourceDrop entry;
+        entry.line    = source->name();
+        entry.dropped = source->dropped();
+        drops.push_back(std::move(entry));
+    }
+    return drops;
 }
 
 void RuntimeEngine::run()
@@ -74,8 +116,7 @@ void RuntimeEngine::run()
         "command(s), {} syscall drop(s)",
         idle_waits_.load(std::memory_order_relaxed),
         unsettled_events_.load(std::memory_order_relaxed),
-        queue_rejected_.load(std::memory_order_relaxed),
-        pipeline_.syscall_dropped());
+        queue_rejected_.load(std::memory_order_relaxed), syscall_dropped());
 }
 
 void RuntimeEngine::stop()
@@ -124,7 +165,10 @@ hng::RuntimeEngineStats RuntimeEngine::stats() const
     snapshot.peak_cli_streams = peak_cli_streams_.load(std::memory_order_relaxed);
     snapshot.queue_rejected   = queue_rejected_.load(std::memory_order_relaxed);
     snapshot.idle_waits       = idle_waits_.load(std::memory_order_relaxed);
-    snapshot.syscall_dropped  = pipeline_.syscall_dropped();
+    snapshot.syscall_dropped  = syscall_dropped();
+    snapshot.origin_unattributed =
+        origin_unattributed_.load(std::memory_order_relaxed);
+    snapshot.source_drops = source_drops();
     return snapshot;
 }
 
@@ -150,19 +194,33 @@ std::size_t RuntimeEngine::drain_events(RuntimeDraft* drafts)
 {
     std::size_t total = 0;
     while (total < kMaxEventsPerWake) {
-        const std::size_t taken =
-            pipeline_.take_round(drafts, kMaxDraftsPerRound);
-        if (taken == 0) {
+        std::size_t round = 0;
+        for (auto& source : sources_) {
+            const std::size_t remaining = kMaxEventsPerWake - total;
+            const std::size_t want      = std::min(kBudgetPerSource, remaining);
+            const std::size_t taken     = source->take_round(drafts, want);
+            for (std::size_t i = 0; i < taken; ++i) {
+                const hng::RuntimeInformation& info = drafts[i].event.runtimeInfo;
+                if (info.roleID == 0 || info.contextID == 0) {
+                    unsettled_events_.fetch_add(1, std::memory_order_relaxed);
+                }
+                // 发起者未知时不计；发起者已识别但查不到归属才计
+                if ((info.corr.initiator.pid != 0 ||
+                     info.corr.initiator.pid_start_time != 0) &&
+                    info.originRoleID == 0 && info.originContextID == 0) {
+                    origin_unattributed_.fetch_add(1, std::memory_order_relaxed);
+                }
+                dispatcher_.dispatch(drafts[i].event, drafts[i].decision);
+            }
+            round += taken;
+            total += taken;
+            if (total >= kMaxEventsPerWake) {
+                break;
+            }
+        }
+        if (round == 0) {
             break;
         }
-        for (std::size_t i = 0; i < taken; ++i) {
-            const hng::RuntimeInformation& info = drafts[i].event.runtimeInfo;
-            if (info.roleID == 0 || info.contextID == 0) {
-                unsettled_events_.fetch_add(1, std::memory_order_relaxed);
-            }
-            dispatcher_.dispatch(drafts[i].event, drafts[i].decision);
-        }
-        total += taken;
     }
     return total;
 }

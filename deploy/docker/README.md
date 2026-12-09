@@ -41,7 +41,7 @@ bin/hghost --socket /run/honeyghost/cli.sock <子命令>
 
 | 前提 | 用途 | 缺失时 |
 | --- | --- | --- |
-| 宿主内核 ≥ 5.8 | ring buffer map 等探针依赖 | 启动预检失败并报告版本 |
+| 宿主内核 ≥ 5.11 | ring buffer map（5.8）与 task-local storage（5.11）等探针依赖 | 预检或探针加载失败 |
 | `/sys/kernel/btf/vmlinux` | CO-RE 重定位 | 代理启动即失败 |
 | tracefs（`/sys/kernel/tracing`） | tracepoint 的 id | 探针挂载失败 |
 | `/run/containerd/containerd.sock` | containerd 角色发现 | 桥接进程退出 |
@@ -78,16 +78,18 @@ docker compose -f deploy/docker/docker-compose.yaml \
 
 ## 权限
 
-代理容器从 `cap_drop: ALL` 起步，只加四项：
+代理容器从 `cap_drop: ALL` 起步，只加五项：
 
 | 权能 | 用途 |
 | --- | --- |
 | `CAP_BPF` | 创建 map、加载探针 |
 | `CAP_PERFMON` | 加载 tracing 类程序、`perf_event_open` 挂载 |
 | `CAP_SYS_PTRACE` | 初始化快照读 `/proc/<pid>/exe`；非本进程 uid 的进程还须 AppArmor 放行 ptrace，见下 |
+| `CAP_SYSLOG` | 初始化阶段读 `/proc/kallsyms` 的符号地址（工作队列函数符号化）；句柄在初始化时打开并保留 |
 | `CAP_SETPCAP` | 清空 bounding set，使权能无法经 execve 带回 |
 
-初始化结束、探针挂载与快照都完成之后，进程会主动清空全部权能。
+初始化结束、探针挂载与快照都完成之后，进程会主动清空全部权能；运行期复用初始化阶段打开的
+kallsyms 句柄（内核按 open 时的凭据缓存地址可见性），因此不再需要任何权能。
 
 翻译进程只读写宿主 socket 与自建 socket，故 `cap_drop: ALL`。
 
@@ -148,7 +150,7 @@ socket，两者都不适合只读根文件系统。容器以 root 运行且不�
 
 - **只支持 x86_64**：`kernel/CMakeLists.txt` 的探针固定 `-D__TARGET_ARCH_x86`。
 - **镜像与构建机内核相关**：`vmlinux.h` 由构建机的 BTF 生成，字节产物不保证逐次一致；
-  探针在目标机上按 BTF 做 CO-RE 重定位，同一镜像可运行于 5.8+ 内核。
+  探针在目标机上按 BTF 做 CO-RE 重定位，同一镜像可运行于 5.11+ 内核。
 - **CLI socket 属 root**：socket 由容器内 root 创建，宿主非 root 用户需 `sudo` 才能连接。
 - **残留 socket**：容器被强杀后 `/run/honeyghost` 下会留下 socket 文件，重启前
   `sudo rm -f /run/honeyghost/*.sock`。

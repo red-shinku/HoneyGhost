@@ -9,28 +9,11 @@
 #define HNG_CLI_RUNTIME_SERVICE_HPP
 
 #include <cstddef>
-#include <optional>
-#include <string>
 
 #include <proto/cli_service_service.usrv.pb.hpp>
 
 #include "agent/cli_server/include/cli_server.hpp"
 #include "agent/cli_server/src/cli_stream_manager.hpp"
-#include "agent/event_data/include/runtime_info_filter.hpp"
-
-namespace hng::cli {
-
-/// @brief 把订阅请求的 -t / -i 与布尔表达式转成过滤器
-/// @param request 订阅请求；未设置的维度表示该维度不限
-/// @param error 调用开始时清空，失败时写入可读原因
-/// @return 成功时为过滤器：-t / -i 的取值集合与旧语义一致，表达式经校验后
-/// 与旧条件取交；表达式非法或超限时为 std::nullopt 并写 error
-/// @note roleID 与 roleLabel 同属角色维度，过滤时取并集
-/// @note 上限：表达式节点 128 个、嵌套深度 16 层、单原子取值 4096 个
-std::optional<RuntimeInfoFilter> ToRuntimeInfoFilter(
-    const hng::clisv::ReceiveEventRequest& request, std::string& error);
-
-}  // namespace hng::cli
 
 /**
  * @brief RuntimeService 的服务组件

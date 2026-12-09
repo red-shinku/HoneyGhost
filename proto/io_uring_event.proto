@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package hng;
+
+// ============================================================
+// io_uring 语义事件载荷
+//
+// 五条消息与 kernel/include/io_uring_event.h 的五种载荷一一对应；
+// 字段是内核 tracepoint 与局部关联表给出的原始事实，不在用户态补造。
+// 请求令牌一律取事件头的 corr.id，执行线程与时刻取事件头。
+// ============================================================
+
+// 环创建；建环任务身份在事件头
+message io_uring_ring_create_data
+{
+    reserved 7;
+    reserved "submitter_pid";
+
+    int32 ring_fd         = 1;  // io_uring fd
+    uint32 sq_entries     = 2;  // SQ 深度
+    uint32 cq_entries     = 3;  // CQ 深度
+    uint32 flags          = 4;  // io_ring_ctx::flags
+    uint32 sq_thread_idle = 5;  // SQPOLL 空闲毫秒数
+    uint32 sq_thread_pid  = 6;  // SQPOLL 线程 tid；未知为 0
+}
+
+// 资源注册
+message io_uring_register_data
+{
+    uint32 opcode      = 1;  // io_uring_register opcode
+    uint32 nr_files    = 2;  // 注册/更新的文件数
+    uint32 nr_bufs     = 3;  // 注册/更新的缓冲区数
+    uint32 watch_flags = 4;  // 环关注来源位
+    int64 ret          = 5;  // tracepoint 记录的返回值
+}
+
+// 请求提交
+message io_uring_submit_data
+{
+    reserved 3;
+    reserved "req_token";
+
+    uint64 user_data     = 1;  // 用户提供的 user_data
+    uint64 req_flags     = 2;  // submit_req tracepoint 的 flags
+    uint32 opcode        = 4;  // IORING_OP_*
+    uint32 ring_flags    = 5;  // 环创建时记录的 flags
+    uint32 submitter_pid = 6;  // 环属主 TGID
+    uint32 sq_thread     = 7;  // submit_req tracepoint 的 sq_thread
+}
+
+// 异步执行开始；执行线程与时刻取事件头
+message io_uring_async_start_data
+{
+    reserved 1, 2, 6;
+    reserved "req_token", "issue_ts_ns", "worker_tid";
+
+    uint64 user_data  = 3;  // 用户提供的 user_data
+    uint32 opcode     = 4;  // IORING_OP_*
+    uint32 work_flags = 5;  // queue_async_work tracepoint 的 flags
+    uint32 rw         = 7;  // queue_async_work tracepoint 的 rw；旧内核无此字段时为 0
+}
+
+// 请求完成或失败
+message io_uring_complete_data
+{
+    reserved 1;
+    reserved "req_token";
+
+    uint64 latency_ns = 2;  // 提交到完成的时长
+    int32 result      = 3;  // cqe.res 或 req_failed 的 error
+    uint32 cflags     = 4;  // cqe.flags；req_failed 时为 0
+    uint32 opcode     = 5;  // IORING_OP_*
+}

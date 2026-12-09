@@ -187,7 +187,8 @@ void RoleFilterState::refresh()
 
 void RoleFilterState::apply()
 {
-    ProcessSet desired;
+    /** @note 长期忽略身份始终在期望集合内，不因角色退出或成员消失被撤销。 */
+    ProcessSet desired = persistent_;
     for (const auto& [id, known] : members_) {
         auto entry = roles_.find(id);
         if (entry == roles_.end() ||
@@ -243,6 +244,23 @@ void RoleFilterState::apply()
     applied_count_ = applied_.size();
 }
 
+bool RoleFilterState::add_persistent_ignore(Process process)
+{
+    if (process.pid == 0 || process.pid_start_time == 0) return false;
+    persistent_.insert(process);
+    const std::error_code error = map_->ignore(process);
+    if (error) {
+        uncertain_.insert(process);
+        ++map_errors_;
+        last_map_error_ = error.value();
+        return false;
+    }
+    applied_.insert(process);
+    uncertain_.erase(process);
+    applied_count_ = applied_.size();
+    return true;
+}
+
 RoleFilterStats RoleFilterState::stats() const
 {
     return {roles_count_.load(),   applied_count_.load(), map_errors_.load(),
@@ -282,6 +300,11 @@ void RoleFilter::on_role_members_changed(const Role& role,
                                          const std::vector<Process>& added)
 {
     state_->enqueue({detail::FilterTask::Kind::MEMBERS, role, {}, added});
+}
+
+bool RoleFilter::add_persistent_ignore(Process process)
+{
+    return state_->add_persistent_ignore(process);
 }
 
 void RoleFilter::request_refresh()

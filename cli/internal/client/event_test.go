@@ -16,7 +16,7 @@ import (
 )
 
 func testHead() *clisv.Eventhead {
-	return &clisv.Eventhead{
+	head := &clisv.Eventhead{
 		RoleLabel:     "nginx:1.25",
 		RoleID:        7,
 		ContextID:     3,
@@ -32,13 +32,82 @@ func testHead() *clisv.Eventhead {
 		Comm:          "bash",
 		MntNs:         4026532222,
 		Exe:           "/tmp/test",
+		TsNs:          8812345678901,
+		Tid:           2200,
+		TaskKind:      clisv.TaskKind_TASK_KIND_KTHREAD,
+		CorrId:        0x2a,
+		CorrParentId:  0x2b,
+		CorrKind:      clisv.CorrKind_CORR_KIND_WORK_ITEM,
+		CorrMatchType: clisv.CorrMatchType_CORR_MATCH_PTR,
 	}
+	head.CorrInitiatorPid = 4321
+	head.CorrInitiatorStartTime = 987654321
+	head.OriginRoleId = 11
+	head.OriginRoleLabel = "redis:7"
+	head.OriginContextId = 5
+	return head
 }
 
 func syscallRecord(data *clisv.SyscallEventData) *clisv.Eventrecord {
 	return &clisv.Eventrecord{
 		Head:  testHead(),
 		Event: &clisv.Eventrecord_SyscallEv{SyscallEv: data},
+	}
+}
+
+func kthreadRecord(data *clisv.KthreadEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_KTHREAD
+	head.Subtype = clisv.Subtype_SUBTYPE_BIRTH
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_KthreadEv{KthreadEv: data},
+	}
+}
+
+func workqueueRecord(data *clisv.WorkqueueEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_WORKQUEUE
+	head.Subtype = clisv.Subtype_SUBTYPE_ENQUEUE
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_WorkqueueEv{WorkqueueEv: data},
+	}
+}
+
+func netRecord(data *clisv.NetEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_NET
+	head.Subtype = clisv.Subtype_SUBTYPE_SEND
+	head.CorrKind = clisv.CorrKind_CORR_KIND_SOCKET
+	head.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_OBJECT
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_NetEv{NetEv: data},
+	}
+}
+
+func umhRecord(data *clisv.UmhEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_UMH
+	head.Subtype = clisv.Subtype_SUBTYPE_REQUEST
+	head.CorrKind = clisv.CorrKind_CORR_KIND_UMH
+	head.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_GENERATION
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_UmhEv{UmhEv: data},
+	}
+}
+
+func ioUringRecord(data *clisv.IoUringEventData) *clisv.Eventrecord {
+	head := testHead()
+	head.Type = clisv.EventType_EVENT_TYPE_IO_URING
+	head.Subtype = clisv.Subtype_SUBTYPE_SUBMIT
+	head.TaskKind = clisv.TaskKind_TASK_KIND_IO_WORKER
+	head.Tid = 3312
+	return &clisv.Eventrecord{
+		Head:  head,
+		Event: &clisv.Eventrecord_IoUringEv{IoUringEv: data},
 	}
 }
 
@@ -60,6 +129,22 @@ func TestConvertEventHead(t *testing.T) {
 		Comm:          "bash",
 		MntNS:         4026532222,
 		Exe:           "/tmp/test",
+		TsNs:          8812345678901,
+		TID:           2200,
+		TaskKind:      model.TaskKindKthread,
+		Corr: &model.Corr{
+			Kind:               model.CorrKindWorkItem,
+			ID:                 "0x2a",
+			ParentID:           "0x2b",
+			MatchType:          model.CorrMatchPtr,
+			InitiatorPID:       4321,
+			InitiatorStartTime: 987654321,
+		},
+		Origin: &model.Origin{
+			RoleID:    11,
+			RoleLabel: "redis:7",
+			ContextID: 5,
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("convertEventHead = %+v, want %+v", got, want)
@@ -71,9 +156,14 @@ func TestConvertEventHead(t *testing.T) {
 
 func TestConvertEventTypes(t *testing.T) {
 	tests := map[clisv.EventType]model.EventType{
-		clisv.EventType_EVENT_TYPE_SYSCALL: model.EventTypeSyscall,
-		clisv.EventType(1):                 "",
-		clisv.EventType(99):                "",
+		clisv.EventType_EVENT_TYPE_SYSCALL:   model.EventTypeSyscall,
+		clisv.EventType_EVENT_TYPE_KTHREAD:   model.EventTypeKthread,
+		clisv.EventType_EVENT_TYPE_IO_URING:  model.EventTypeIOUring,
+		clisv.EventType_EVENT_TYPE_WORKQUEUE: model.EventTypeWorkqueue,
+		clisv.EventType_EVENT_TYPE_NET:       model.EventTypeNet,
+		clisv.EventType_EVENT_TYPE_UMH:       model.EventTypeUMH,
+		clisv.EventType(1):                   "",
+		clisv.EventType(99):                  "",
 	}
 	for in, want := range tests {
 		if got := eventTypeFromProto(in); got != want {
@@ -93,6 +183,15 @@ func TestConvertEventSubtypes(t *testing.T) {
 		clisv.Subtype_SUBTYPE_NETWORK:     model.SubtypeNetwork,
 		clisv.Subtype_SUBTYPE_KERNEL:      model.SubtypeKernel,
 		clisv.Subtype_SUBTYPE_SIGNAL:      model.SubtypeSignal,
+		clisv.Subtype_SUBTYPE_BIRTH:       model.SubtypeBirth,
+		clisv.Subtype_SUBTYPE_RING_CREATE: model.SubtypeRingCreate,
+		clisv.Subtype_SUBTYPE_REGISTER:    model.SubtypeRegister,
+		clisv.Subtype_SUBTYPE_SUBMIT:      model.SubtypeSubmit,
+		clisv.Subtype_SUBTYPE_ASYNC_START: model.SubtypeAsyncStart,
+		clisv.Subtype_SUBTYPE_COMPLETE:    model.SubtypeComplete,
+		clisv.Subtype_SUBTYPE_ENQUEUE:     model.SubtypeEnqueue,
+		clisv.Subtype_SUBTYPE_SOCK_CREATE: model.SubtypeSockCreate,
+		clisv.Subtype_SUBTYPE_REQUEST:     model.SubtypeRequest,
 		clisv.Subtype_SUBTYPE_UNSPECIFIED: "",
 		clisv.Subtype(99):                 "",
 	}
@@ -100,6 +199,369 @@ func TestConvertEventSubtypes(t *testing.T) {
 		if got := subtypeFromProto(in); got != want {
 			t.Errorf("subtypeFromProto(%v) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestConvertTaskKinds(t *testing.T) {
+	tests := map[clisv.TaskKind]model.TaskKind{
+		clisv.TaskKind_TASK_KIND_USER:      model.TaskKindUser,
+		clisv.TaskKind_TASK_KIND_KTHREAD:   model.TaskKindKthread,
+		clisv.TaskKind_TASK_KIND_IO_WORKER: model.TaskKindIowq,
+		clisv.TaskKind(99):                 model.TaskKindUser,
+	}
+	for in, want := range tests {
+		if got := taskKindFromProto(in); got != want {
+			t.Errorf("taskKindFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertCorrKinds(t *testing.T) {
+	tests := map[clisv.CorrKind]model.CorrKind{
+		clisv.CorrKind_CORR_KIND_NONE:          "",
+		clisv.CorrKind_CORR_KIND_WORK_ITEM:     model.CorrKindWorkItem,
+		clisv.CorrKind_CORR_KIND_IO_URING_REQ:  model.CorrKindIOUringReq,
+		clisv.CorrKind_CORR_KIND_IO_URING_RING: model.CorrKindIOUringRing,
+		clisv.CorrKind_CORR_KIND_KTASK:         model.CorrKindKtask,
+		clisv.CorrKind_CORR_KIND_SOCKET:        model.CorrKindSocket,
+		clisv.CorrKind_CORR_KIND_UMH:           model.CorrKindUMH,
+		clisv.CorrKind(99):                     "",
+	}
+	for in, want := range tests {
+		if got := corrKindFromProto(in); got != want {
+			t.Errorf("corrKindFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertCorrMatches(t *testing.T) {
+	tests := map[clisv.CorrMatchType]model.CorrMatch{
+		clisv.CorrMatchType_CORR_MATCH_NONE:       "",
+		clisv.CorrMatchType_CORR_MATCH_OBJECT:     model.CorrMatchObject,
+		clisv.CorrMatchType_CORR_MATCH_PTR:        model.CorrMatchPtr,
+		clisv.CorrMatchType_CORR_MATCH_GENERATION: model.CorrMatchGeneration,
+		clisv.CorrMatchType_CORR_MATCH_TASK:       model.CorrMatchTask,
+		clisv.CorrMatchType_CORR_MATCH_SOFT_TIME:  model.CorrMatchSoftTime,
+		clisv.CorrMatchType_CORR_MATCH_ORPHAN:     model.CorrMatchOrphan,
+		clisv.CorrMatchType(99):                   "",
+	}
+	for in, want := range tests {
+		if got := corrMatchFromProto(in); got != want {
+			t.Errorf("corrMatchFromProto(%v) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestConvertEventHeadCorr(t *testing.T) {
+	got := convertEventHead(testHead())
+	if got.Corr == nil {
+		t.Fatal("Corr = nil, want a correlation block")
+	}
+	if got.Corr.ID != "0x2a" {
+		t.Errorf("Corr.ID = %q, want 0x2a", got.Corr.ID)
+	}
+	if got.Corr.Kind != model.CorrKindWorkItem {
+		t.Errorf("Corr.Kind = %q, want work_item", got.Corr.Kind)
+	}
+	if got.Corr.ParentID != "0x2b" {
+		t.Errorf("Corr.ParentID = %q, want 0x2b", got.Corr.ParentID)
+	}
+	if got.Corr.MatchType != model.CorrMatchPtr {
+		t.Errorf("Corr.MatchType = %q, want ptr", got.Corr.MatchType)
+	}
+	if got.Corr.InitiatorPID != 4321 ||
+		got.Corr.InitiatorStartTime != 987654321 {
+		t.Errorf("Corr initiator = %d/%d, want 4321/987654321",
+			got.Corr.InitiatorPID, got.Corr.InitiatorStartTime)
+	}
+
+	noCorr := testHead()
+	noCorr.CorrId = 0
+	noCorr.CorrParentId = 0
+	noCorr.CorrKind = clisv.CorrKind_CORR_KIND_NONE
+	noCorr.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_NONE
+	if got := convertEventHead(noCorr); got.Corr != nil {
+		t.Errorf("Corr = %+v, want nil", got.Corr)
+	}
+
+	orphan := testHead()
+	orphan.CorrId = 0
+	orphan.CorrParentId = 0
+	orphan.CorrKind = clisv.CorrKind_CORR_KIND_NONE
+	orphan.CorrMatchType = clisv.CorrMatchType_CORR_MATCH_ORPHAN
+	if got := convertEventHead(orphan); got.Corr == nil {
+		t.Error("Corr = nil, want an orphan correlation block")
+	} else if got.Corr.ID != "" {
+		t.Errorf("Corr.ID = %q, want empty when the token is absent", got.Corr.ID)
+	}
+}
+
+func TestConvertEventHeadOrigin(t *testing.T) {
+	got := convertEventHead(testHead())
+	if got.Origin == nil {
+		t.Fatal("Origin = nil, want an origin snapshot")
+	}
+	if got.Origin.RoleID != 11 || got.Origin.RoleLabel != "redis:7" ||
+		got.Origin.ContextID != 5 {
+		t.Errorf("Origin = %+v, want 11/redis:7/5", *got.Origin)
+	}
+
+	none := testHead()
+	none.OriginRoleId = 0
+	none.OriginRoleLabel = ""
+	none.OriginContextId = 0
+	if got := convertEventHead(none); got.Origin != nil {
+		t.Errorf("Origin = %+v, want nil", *got.Origin)
+	}
+}
+
+func TestConvertIoUringPayloads(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   *clisv.IoUringEventData
+		kind   model.Subtype
+		fields map[string]any
+	}{
+		{
+			name: "ring_create",
+			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_RingCreateData{
+				RingCreateData: &hng.IoUringRingCreateData{
+					RingFd: 8, SqEntries: 64, CqEntries: 128,
+					Flags: 2, SqThreadIdle: 1000, SqThreadPid: 3311,
+				},
+			}},
+			kind: model.SubtypeRingCreate,
+			fields: map[string]any{
+				"ring_fd": int32(8), "sq_entries": uint32(64),
+				"cq_entries": uint32(128), "flags": uint32(2),
+				"sq_thread_idle": uint32(1000),
+				"sq_thread_pid":  uint32(3311),
+			},
+		},
+		{
+			name: "register",
+			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_RegisterData{
+				RegisterData: &hng.IoUringRegisterData{
+					Opcode: 9, NrFiles: 2, NrBufs: 3, WatchFlags: 2, Ret: -22,
+				},
+			}},
+			kind: model.SubtypeRegister,
+			fields: map[string]any{
+				"opcode": uint32(9), "nr_files": uint32(2),
+				"nr_bufs": uint32(3), "watch_flags": uint32(2),
+				"ret": int64(-22),
+			},
+		},
+		{
+			name: "submit",
+			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_SubmitData{
+				SubmitData: &hng.IoUringSubmitData{
+					UserData: 0xdeadbeef, ReqFlags: 0x10,
+					Opcode: 22, RingFlags: 2, SubmitterPid: 1234, SqThread: 1,
+				},
+			}},
+			kind: model.SubtypeSubmit,
+			fields: map[string]any{
+				"user_data": uint64(0xdeadbeef), "req_flags": uint64(0x10),
+				"opcode":     uint32(22),
+				"ring_flags": uint32(2), "submitter_pid": uint32(1234),
+				"sq_thread": uint32(1),
+			},
+		},
+		{
+			name: "async_start",
+			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_AsyncStartData{
+				AsyncStartData: &hng.IoUringAsyncStartData{
+					UserData: 0x55, Opcode: 1, WorkFlags: 4, Rw: 1,
+				},
+			}},
+			kind: model.SubtypeAsyncStart,
+			fields: map[string]any{
+				"user_data": uint64(0x55), "opcode": uint32(1),
+				"work_flags": uint32(4), "rw": uint32(1),
+			},
+		},
+		{
+			name: "complete",
+			data: &clisv.IoUringEventData{IouData: &clisv.IoUringEventData_CompleteData{
+				CompleteData: &hng.IoUringCompleteData{
+					LatencyNs: 4321, Result: -5,
+					Cflags: 2, Opcode: 23,
+				},
+			}},
+			kind: model.SubtypeComplete,
+			fields: map[string]any{
+				"latency_ns": uint64(4321),
+				"result":     int32(-5), "cflags": uint32(2),
+				"opcode": uint32(23),
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(ioUringRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeIOUring {
+				t.Errorf("Head.Type = %q, want io_uring", event.Head.Type)
+			}
+			if event.Payload.Kind != tt.kind {
+				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.kind)
+			}
+			if !reflect.DeepEqual(event.Payload.Fields, tt.fields) {
+				t.Errorf("Payload.Fields = %+v, want %+v",
+					event.Payload.Fields, tt.fields)
+			}
+		})
+	}
+}
+
+func TestConvertNetPayloads(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   *clisv.NetEventData
+		kind   model.Subtype
+		fields map[string]any
+	}{
+		{
+			name: "socket_create",
+			data: &clisv.NetEventData{NetData: &clisv.NetEventData_SocketCreateData{
+				SocketCreateData: &hng.NetSocketCreateData{
+					SkUid: 0, Family: 2, Type: 1, Protocol: 6,
+				},
+			}},
+			kind: model.SubtypeSockCreate,
+			fields: map[string]any{
+				"sk_uid": uint32(0), "family": uint32(2), "type": uint32(1),
+				"protocol": uint32(6),
+			},
+		},
+		{
+			name: "kernel_send",
+			data: &clisv.NetEventData{NetData: &clisv.NetEventData_KernelSendData{
+				KernelSendData: &hng.NetKernelSendData{
+					Saddr: []uint32{0x0100007f}, Daddr: []uint32{0x04030201},
+					Count: 4096, Sport: 2049, Dport: 1234, Protocol: 6,
+					State: 1, SkUid: 0, Family: 2, AddrKnown: 1,
+				},
+			}},
+			kind: model.SubtypeSend,
+			fields: map[string]any{
+				"saddr": []uint32{0x0100007f}, "daddr": []uint32{0x04030201},
+				"count": uint64(4096), "sport": uint32(2049),
+				"dport": uint32(1234), "protocol": uint32(6),
+				"state": uint32(1), "sk_uid": uint32(0),
+				"family": uint32(2), "addr_known": uint32(1),
+			},
+		},
+		{
+			name: "ctrl_change",
+			data: &clisv.NetEventData{NetData: &clisv.NetEventData_CtrlChangeData{
+				CtrlChangeData: &hng.NetCtrlChangeData{
+					Source: 1, SocketFamily: 16,
+					SocketType: 3, Protocol: 12, NlmsgType: 0x0a06,
+					NlmsgFlags: 1, NlmsgLen: 64, NlmsgSeq: 7, NlmsgPid: 0,
+					NlmsgCount: 3, NfgenFamily: 2, NfgenVersion: 0,
+					NfnlSubsys: 10, Fd: 5, Level: 0, Optname: 0, Optlen: 0,
+					PayloadLen: 128, Flags: 1, SkUid: 0, SkState: 1,
+					Sport: 0, Dport: 0,
+				},
+			}},
+			kind: model.SubtypeControl,
+			fields: map[string]any{
+				"source":        uint32(1),
+				"socket_family": uint32(16), "socket_type": uint32(3),
+				"protocol": uint32(12), "nlmsg_type": uint32(0x0a06),
+				"nlmsg_flags": uint32(1), "nlmsg_len": uint32(64),
+				"nlmsg_seq": uint32(7), "nlmsg_pid": uint32(0),
+				"nlmsg_count": uint32(3), "nfgen_family": uint32(2),
+				"nfgen_version": uint32(0), "nfnl_subsys": uint32(10),
+				"fd": uint32(5), "level": uint32(0), "optname": uint32(0),
+				"optlen": uint32(0), "payload_len": uint32(128),
+				"flags": uint32(1), "sk_uid": uint32(0),
+				"sk_state": uint32(1), "sport": uint32(0),
+				"dport": uint32(0),
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(netRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeNet {
+				t.Errorf("Head.Type = %q, want net", event.Head.Type)
+			}
+			if event.Payload.Kind != tt.kind {
+				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.kind)
+			}
+			if !reflect.DeepEqual(event.Payload.Fields, tt.fields) {
+				t.Errorf("Payload.Fields = %+v, want %+v",
+					event.Payload.Fields, tt.fields)
+			}
+		})
+	}
+}
+
+func TestConvertUmhPayloads(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   *clisv.UmhEventData
+		subyet clisv.Subtype
+		kind   model.Subtype
+		fields map[string]any
+	}{
+		{
+			name: "request",
+			data: &clisv.UmhEventData{UmhData: &clisv.UmhEventData_RequestData{
+				RequestData: &hng.UmhRequestData{
+					WaitMode: 2, Flags: 10,
+					Argv0: "modprobe", Argv1: "nf_conntrack",
+				},
+			}},
+			subyet: clisv.Subtype_SUBTYPE_REQUEST,
+			kind:   model.SubtypeRequest,
+			fields: map[string]any{
+				"wait_mode": uint32(2), "flags": uint32(10),
+				"argv0": "modprobe", "argv1": "nf_conntrack",
+			},
+		},
+		{
+			name: "exec",
+			data: &clisv.UmhEventData{UmhData: &clisv.UmhEventData_ExecData{
+				ExecData: &hng.UmhExecData{
+					OldPid: 4400, LatencyNs: 3456789,
+				},
+			}},
+			subyet: clisv.Subtype_SUBTYPE_LAND,
+			kind:   model.SubtypeLand,
+			fields: map[string]any{
+				"old_pid":    uint32(4400),
+				"latency_ns": uint64(3456789),
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			record := umhRecord(tt.data)
+			record.Head.Subtype = tt.subyet
+			event, err := convertEventRecord(record)
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeUMH {
+				t.Errorf("Head.Type = %q, want umh", event.Head.Type)
+			}
+			if event.Payload.Kind != tt.kind {
+				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.kind)
+			}
+			if !reflect.DeepEqual(event.Payload.Fields, tt.fields) {
+				t.Errorf("Payload.Fields = %+v, want %+v",
+					event.Payload.Fields, tt.fields)
+			}
+		})
 	}
 }
 
@@ -480,6 +942,84 @@ func TestConvertSyscallPayloads(t *testing.T) {
 	}
 }
 
+func TestConvertKthreadPayloads(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   *clisv.KthreadEventData
+		kind   model.Subtype
+		fields map[string]any
+	}{
+		{
+			name: "birth",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_BirthData{
+				BirthData: &hng.KthreadBirthData{
+					TaskFlags:       0x400,
+					CreatorTid:      4242,
+					CreatorTaskKind: 0,
+					CreatorSource:   1,
+					CreatorComm:     "systemd",
+				},
+			}},
+			kind: model.SubtypeBirth,
+			fields: map[string]any{
+				"task_flags":        uint64(0x400),
+				"creator_tid":       uint32(4242),
+				"creator_task_kind": uint32(0),
+				"creator_source":    uint32(1),
+				"creator_comm":      "systemd",
+			},
+		},
+		{
+			name: "exit",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_ExitData{
+				ExitData: &hng.KthreadExitData{
+					ExitCode:   -11,
+					ExitSignal: 9,
+					LifetimeNs: 123456789,
+					TaskFlags:  0x400,
+				},
+			}},
+			kind: model.SubtypeExit,
+			fields: map[string]any{
+				"exit_code":   int32(-11),
+				"exit_signal": uint32(9),
+				"lifetime_ns": uint64(123456789),
+				"task_flags":  uint64(0x400),
+			},
+		},
+		{
+			name: "rename",
+			data: &clisv.KthreadEventData{KData: &clisv.KthreadEventData_RenameData{
+				RenameData: &hng.KthreadRenameData{
+					OldComm: "kworker/0:0",
+				},
+			}},
+			kind: model.SubtypeRename,
+			fields: map[string]any{
+				"old_comm": "kworker/0:0",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(kthreadRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeKthread {
+				t.Errorf("Head.Type = %q, want %q", event.Head.Type, model.EventTypeKthread)
+			}
+			if event.Payload.Kind != tt.kind {
+				t.Errorf("Kind = %q, want %q", event.Payload.Kind, tt.kind)
+			}
+			if !reflect.DeepEqual(event.Payload.Fields, tt.fields) {
+				t.Errorf("Fields = %#v, want %#v", event.Payload.Fields, tt.fields)
+			}
+		})
+	}
+}
+
 func TestConvertStreamStats(t *testing.T) {
 	response := &clisv.ReceiveEventResponse{
 		Payload: &clisv.ReceiveEventResponse_Stats{Stats: &clisv.Streamstats{DroppedEvents: 12}},
@@ -510,6 +1050,9 @@ func TestConvertPipelineStats(t *testing.T) {
 		Malformed:       8,
 		Attached:        true,
 		Polling:         true,
+	}}, Drops: []*clisv.LineDropStats{{
+		Line: "file", CollectorDropped: 2, CollectorRejected: 3,
+		SemanticDropped: 4, SemanticRejected: 5,
 	}}, Semantic: &clisv.SemanticStats{
 		ProcessedSyscall: 9, PathUnresolved: 10,
 	}}
@@ -526,6 +1069,9 @@ func TestConvertPipelineStats(t *testing.T) {
 		Malformed:       8,
 		Attached:        true,
 		Polling:         true,
+	}}, Drops: []model.LineDropStats{{
+		Line: "file", CollectorDropped: 2, CollectorRejected: 3,
+		SemanticDropped: 4, SemanticRejected: 5,
 	}}, Semantic: &model.SemanticStats{
 		ProcessedSyscall: 9, PathUnresolved: 10,
 	}}
@@ -562,6 +1108,63 @@ func TestConvertBatch(t *testing.T) {
 	}
 }
 
+func TestConvertWorkqueuePayloads(t *testing.T) {
+	tests := []struct {
+		name     string
+		data     *clisv.WorkqueueEventData
+		subtype  model.Subtype
+		wantFunc string
+	}{
+		{
+			name: "enqueue",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_EnqueueData{
+				EnqueueData: &hng.WorkqueueEnqueueData{
+					WqName: "kblockd", Func: "schedule_work", ReqCpu: 1, Cpu: 2, Flags: 3,
+				},
+			}},
+			subtype:  model.SubtypeEnqueue,
+			wantFunc: "schedule_work",
+		},
+		{
+			name: "exec_start",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecStartData{
+				ExecStartData: &hng.WorkqueueExecStartData{
+					WqName: "xfs-buf", Func: "xfs_buf_ioend", ReqCpu: 3, Cpu: 4, Flags: 5,
+				},
+			}},
+			subtype:  model.SubtypeExecStart,
+			wantFunc: "xfs_buf_ioend",
+		},
+		{
+			name: "exec_end",
+			data: &clisv.WorkqueueEventData{WqData: &clisv.WorkqueueEventData_ExecEndData{
+				ExecEndData: &hng.WorkqueueExecEndData{
+					Func: "xfs_buf_ioend", DurationNs: 77, Flags: 6,
+				},
+			}},
+			subtype:  model.SubtypeExecEnd,
+			wantFunc: "xfs_buf_ioend",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			event, err := convertEventRecord(workqueueRecord(tt.data))
+			if err != nil {
+				t.Fatalf("convertEventRecord: %v", err)
+			}
+			if event.Head.Type != model.EventTypeWorkqueue {
+				t.Errorf("Head.Type = %q, want %q", event.Head.Type, model.EventTypeWorkqueue)
+			}
+			if event.Payload.Kind != tt.subtype {
+				t.Errorf("Payload.Kind = %q, want %q", event.Payload.Kind, tt.subtype)
+			}
+			if got := event.Payload.Fields["func"]; got != tt.wantFunc {
+				t.Errorf("func = %v, want %q", got, tt.wantFunc)
+			}
+		})
+	}
+}
+
 func TestConvertUnknownPayload(t *testing.T) {
 	if _, err := convertEventResponse(&clisv.ReceiveEventResponse{}); err == nil {
 		t.Error("expected an error for a missing payload")
@@ -571,6 +1174,12 @@ func TestConvertUnknownPayload(t *testing.T) {
 	}
 	if _, err := convertSyscallPayload(&clisv.SyscallEventData{}); err == nil {
 		t.Error("expected an error for a missing syscall payload")
+	}
+	if _, err := convertKthreadPayload(&clisv.KthreadEventData{}); err == nil {
+		t.Error("expected an error for a missing kthread payload")
+	}
+	if _, err := convertWorkqueuePayload(&clisv.WorkqueueEventData{}); err == nil {
+		t.Error("expected an error for a missing workqueue payload")
 	}
 }
 
@@ -613,6 +1222,48 @@ func TestSubscribeSendsExpr(t *testing.T) {
 	}
 	if fake.request.GetBatchSize() != 7 {
 		t.Errorf("BatchSize = %d, want 7", fake.request.GetBatchSize())
+	}
+}
+
+func TestSubscribeSendsRuntimeSelector(t *testing.T) {
+	fake := &fakeRuntimeClient{}
+	service := eventService{c: &Client{events: fake}}
+	selector := model.RuntimeSelector{
+		TIDs:             []uint32{123},
+		TaskKinds:        []model.TaskKind{model.TaskKindKthread},
+		CorrIDs:          []uint64{0x1f3a},
+		OriginPIDs:       []uint32{555},
+		OriginRoleIDs:    []uint32{0, 7},
+		OriginRoleLabels: []string{"nginx"},
+		OriginContextIDs: []uint32{9},
+	}
+	if _, err := service.Subscribe(context.Background(), selector, nil,
+		api.SubscribeOptions{BatchSize: 7}); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	info := fake.request.GetInfo()
+	if got := info.GetTid(); !reflect.DeepEqual(got, []uint32{123}) {
+		t.Errorf("Tid = %v, want [123]", got)
+	}
+	if got := info.GetTaskKind(); !reflect.DeepEqual(got,
+		[]clisv.TaskKind{clisv.TaskKind_TASK_KIND_KTHREAD}) {
+		t.Errorf("TaskKind = %v, want [kthread]", got)
+	}
+	if got := info.GetCorrId(); !reflect.DeepEqual(got, []uint64{0x1f3a}) {
+		t.Errorf("CorrId = %v, want [0x1f3a]", got)
+	}
+	if got := info.GetOriginPid(); !reflect.DeepEqual(got, []uint32{555}) {
+		t.Errorf("OriginPid = %v, want [555]", got)
+	}
+	if got := info.GetOriginRoleId(); !reflect.DeepEqual(got, []uint32{0, 7}) {
+		t.Errorf("OriginRoleId = %v, want [0 7]", got)
+	}
+	if got := info.GetOriginRoleLabel(); !reflect.DeepEqual(got,
+		[]string{"nginx"}) {
+		t.Errorf("OriginRoleLabel = %v, want [nginx]", got)
+	}
+	if got := info.GetOriginContextId(); !reflect.DeepEqual(got, []uint32{9}) {
+		t.Errorf("OriginContextId = %v, want [9]", got)
 	}
 }
 

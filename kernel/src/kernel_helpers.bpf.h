@@ -77,4 +77,31 @@ static __always_inline __u32 decode_bpf_type(__u32 cmd, const void *attr)
     }
     return value;
 }
+
+/**
+ * @brief 按 __data_loc 描述符读取 tracepoint entry 里的字符串。
+ * @param[out] dst 目标缓冲。
+ * @param[in] sz 目标容量。
+ * @param[in] ctx tracepoint entry 起始地址。
+ * @param[in] loc __data_loc 字段值。
+ * @note 数据区必须落在 entry 内且不覆盖描述符自身；否则按空串处理。
+ */
+static __always_inline void hng_read_trace_loc(char *dst, __u32 sz,
+                                               const void *ctx, __u32 loc)
+{
+    if (!dst || sz == 0) {
+        return;
+    }
+    dst[0] = '\0';
+    if (!ctx) {
+        return;
+    }
+    __u32 data_off = loc & 0xffff;
+    __u32 data_len = loc >> 16;
+    if (data_len == 0 || data_off < 4 || data_off >= 4096) {
+        return;
+    }
+    bpf_probe_read_kernel_str(dst, sz, (const char *)ctx + data_off);
+}
+
 #endif

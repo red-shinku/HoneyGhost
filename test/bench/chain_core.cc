@@ -278,9 +278,9 @@ bool ChainRuntime::Impl::start(const ChainOptions& settings, std::string& error,
 
     try {
         hng::SemanticOptions semantic_settings;
-        semantic_settings.raw_syscall = &raw_channel->reader();
-        semantic_settings.out_syscall = &sem_channel->writer();
-        semantic = hng::SemanticFactory::create(semantic_settings);
+        hng::add_syscall_line(semantic_settings, &raw_channel->reader(),
+                              &sem_channel->writer());
+        semantic = hng::SemanticFactory::create(std::move(semantic_settings));
         if (!semantic) {
             error =
                 "failed to construct the semantic component: factory returned no "
@@ -289,14 +289,12 @@ bool ChainRuntime::Impl::start(const ChainOptions& settings, std::string& error,
         }
 
         hng::RuntimeEngineOptions engine_settings;
-        engine_settings.syscall_input  = &sem_channel->reader();
-        engine_settings.ctx_maintainer = &maintainer;
-        engine_settings.process_join   = process_join_target;
-        engine_settings.process_update = process_update_target;
-        engine_settings.process_lookup = process_lookup_target;
-        engine_settings.role_join      = &role_join;
-        engine_settings.role_lookup    = &role_lookup;
-        engine = hng::RuntimeEngineFactory::create(engine_settings);
+        hng::add_syscall_source(engine_settings, &sem_channel->reader(),
+                                &maintainer, process_join_target,
+                                process_update_target, process_lookup_target,
+                                &role_join, &role_lookup, nullptr);
+        engine =
+            hng::RuntimeEngineFactory::create(std::move(engine_settings));
         if (!engine) {
             error =
                 "failed to construct the engine: factory returned no instance";

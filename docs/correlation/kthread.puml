@@ -1,0 +1,39 @@
+@startuml
+title kthread：内核线程的诞生 / 改名 / 退出（无关联表）
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "创建者\n(kthreadd / kworker / 用户进程)" as P
+participant "wake_up_new_task 探针\n(PF_KTHREAD / PF_IO_WORKER 分支)" as B
+participant "令牌分配器" as A
+participant "KernelTaskRegistry\n(控制面)" as REG
+participant "task_rename 探针" as N
+participant "sched_process_exit 探针" as X
+participant "事件流" as U
+
+== 诞生 ==
+P -> B : wake_up_new_task(child)
+B -> B : hng_task_kind(child)
+alt TASK_KTHREAD
+  B -> A : 取一个 id（诞生这一跳分配一次）
+  A --> B : id
+  B -> U : BIRTH 事件（corr{id, kind=KTASK, initiator=创建者}）
+  B -> REG : upsert {pid, start_time, comm, class, creator}
+else TASK_IO_WORKER
+  B -> U : BIRTH 事件（主体=属主进程，tid=worker，不进 registry）
+end
+
+== 改名（comm 变化） ==
+P -> N : set_task_comm(target, name)
+N -> REG : 按 target pid 查
+REG --> N : {创建者}
+N -> U : RENAME 事件（corr.id=0，仅带 initiator/主体）
+
+== 退出 ==
+X -> X : hng_task_kind(current) != TASK_USER
+X -> REG : 按 pid/start_time 取条目
+REG --> X : {创建者}
+X -> REG : remove → 墓碑
+X -> U : EXIT 事件（存活时长 + exit_code）
+@enduml

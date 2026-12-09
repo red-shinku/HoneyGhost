@@ -4,7 +4,7 @@
  * @details
  * 用临时目录伪造 /proc 根，覆盖：
  *  - 正常解析：pid / ppid / starttime / exe，父 starttime 二次解析；
- *  - 僵尸（Z/X）与 PF_KTHREAD 跳过；
+ *  - 僵尸（Z/X）跳过；PF_KTHREAD 进入内核线程批次且不进用户进程批次；
  *  - comm 含空格与 ')'；
  *  - 父不在快照中：计 parent_missing，父 starttime 保持 0；
  *  - exe 不可读（链接不存在、非符号链接）为空并计数；
@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -125,6 +126,17 @@ const hng::ProcessSeedEntry* find_entry(const hng::ProcessSnapshot& snapshot,
     return nullptr;
 }
 
+const hng::KernelTaskSeedEntry* find_kthread(const hng::ProcessSnapshot& snapshot,
+                                             uint32_t pid)
+{
+    for (const hng::KernelTaskSeedEntry& entry : snapshot.kthreads.entries) {
+        if (entry.id.pid == pid) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
 void run_basic()
 {
     FakeProc proc_root;
@@ -140,7 +152,8 @@ void run_basic()
     CHECK(snapshot.batch.complete, "完整目录应标记为完整");
     CHECK(snapshot.anomalies.proc_seen == 2, "应看到两个数字目录");
     CHECK(snapshot.anomalies.zombie_skipped == 0, "不应跳过僵尸");
-    CHECK(snapshot.anomalies.kthread_skipped == 0, "不应跳过内核线程");
+    CHECK(snapshot.anomalies.kthread_seeded == 0, "不应看到内核线程");
+    CHECK(snapshot.kthreads.entries.empty(), "用户进程快照不应有内核线程");
     CHECK(snapshot.anomalies.stat_parse_failed == 0, "stat 应全部可解析");
     CHECK(snapshot.anomalies.exe_unreadable == 0, "两个 exe 都可读");
     CHECK(snapshot.anomalies.parent_missing == 0, "父进程在快照中");
@@ -213,12 +226,22 @@ void run_skips()
 
     CHECK(snapshot.anomalies.proc_seen == 4, "只统计数字目录名");
     CHECK(snapshot.anomalies.zombie_skipped == 2, "Z 与 X 都应跳过");
-    CHECK(snapshot.anomalies.kthread_skipped == 1, "PF_KTHREAD 应跳过");
+    CHECK(snapshot.anomalies.kthread_seeded == 1,
+          "PF_KTHREAD 应进入内核线程批次");
     CHECK(snapshot.anomalies.exe_unreadable == 0, "被跳过的进程不应尝试读取 exe");
-    CHECK(snapshot.batch.entries.size() == 1, "只保留普通进程");
+    CHECK(snapshot.batch.entries.size() == 1, "用户批次只保留普通进程");
+    CHECK(snapshot.kthreads.entries.size() == 1, "内核线程批次应有一条");
     const hng::ProcessSeedEntry* entry = find_entry(snapshot, 6);
     CHECK(entry != nullptr, "普通进程应在结果中");
     CHECK(entry != nullptr && entry->exe == "/bin/normal", "普通进程 exe 应可读");
+    CHECK(find_entry(snapshot, 5) == nullptr, "内核线程不得进入用户进程批次");
+
+    const hng::KernelTaskSeedEntry* kthread = find_kthread(snapshot, 5);
+    CHECK(kthread != nullptr, "内核线程应在内核线程批次中");
+    CHECK(kthread != nullptr && kthread->id.pid_start_time == 500,
+          "内核线程身份应取 stat 的 starttime");
+    CHECK(kthread != nullptr && std::string(kthread->comm) == "kthread",
+          "内核线程 comm 应取自 stat");
 }
 
 void run_comm_with_space_and_paren()
@@ -334,6 +357,22 @@ void run_malformed_stat()
           "stat 缺失（扫描期间退出）应静默跳过");
 }
 
+void run_process_identity()
+{
+    FakeProc proc_root;
+    proc_root.write_stat("77", stat_line(77, "hng_agent", 'S', 1, 0, 12345));
+
+    const std::optional<hng::Process> found =
+        read_process_identity(77, proc_root.path());
+    CHECK(found.has_value() && found->pid == 77 && found->pid_start_time == 12345,
+          "read_process_identity 应返回 pid 与 starttime");
+
+    CHECK(!read_process_identity(78, proc_root.path()).has_value(),
+          "目标不存在时应为空");
+    CHECK(!read_process_identity(0, proc_root.path()).has_value(),
+          "pid 0 应视为无效");
+}
+
 void run_root_unavailable()
 {
     const std::filesystem::path missing =
@@ -359,6 +398,7 @@ int main()
     run_parent_missing();
     run_exe_unreadable();
     run_malformed_stat();
+    run_process_identity();
     run_root_unavailable();
 
     if (g_fail) {

@@ -30,6 +30,26 @@ std::vector<std::unique_ptr<::CollectorType>> build_lines(
         lines.push_back(std::make_unique<::SyscallEventCollector>(
             *options.syscall_sink, *options.syscall_maps));
     }
+    if (options.kthread_sink && options.kthread_maps) {
+        lines.push_back(std::make_unique<::KthreadEventCollector>(
+            *options.kthread_sink, *options.kthread_maps));
+    }
+    if (options.io_uring_sink && options.io_uring_maps) {
+        lines.push_back(std::make_unique<::IoUringEventCollector>(
+            *options.io_uring_sink, *options.io_uring_maps));
+    }
+    if (options.workqueue_sink && options.workqueue_maps) {
+        lines.push_back(std::make_unique<::WorkqueueEventCollector>(
+            *options.workqueue_sink, *options.workqueue_maps));
+    }
+    if (options.net_sink && options.net_maps) {
+        lines.push_back(std::make_unique<::NetEventCollector>(*options.net_sink,
+                                                              *options.net_maps));
+    }
+    if (options.umh_sink && options.umh_maps) {
+        lines.push_back(std::make_unique<::UmhEventCollector>(*options.umh_sink,
+                                                              *options.umh_maps));
+    }
     return lines;
 }
 

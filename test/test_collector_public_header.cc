@@ -33,6 +33,10 @@ static_assert(!std::is_move_constructible_v<hng::CollectorComponent>);
 static_assert(!std::is_move_assignable_v<hng::CollectorComponent>);
 static_assert(std::has_virtual_destructor_v<hng::CollectorComponent>);
 static_assert(std::is_copy_constructible_v<hng::SyscallProbeMaps>);
+static_assert(std::is_copy_constructible_v<hng::NetProbeMaps>);
+static_assert(std::is_copy_assignable_v<hng::NetProbeMaps>);
+static_assert(std::is_copy_constructible_v<hng::UmhProbeMaps>);
+static_assert(std::is_copy_assignable_v<hng::UmhProbeMaps>);
 
 // 仅编译不链接；OBJECT 库不解析工厂与析构的符号。
 void verify_collector_public_header()

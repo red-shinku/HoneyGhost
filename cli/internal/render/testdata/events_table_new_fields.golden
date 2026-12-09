@@ -1,0 +1,2 @@
+TYPE       SUBTYPE      UID        EUID       PID        PPID       ROLE                     CTX        DETAIL
+workqueue  exec_start   0          0          2211       2          nginx:1.25               3          exec_start wq=xfs-buf/nvme0n1 func=xfs_buf_ioend cpu=3 flags=0x2 RET=0 COMM=kworker/u8:1 TID=2212 KIND=kthread CORR=work_item:0x1f3a9c07e4b2

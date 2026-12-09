@@ -1,18 +1,21 @@
 /**
  * @file semantic.cc
- * @brief 语义聚合的单线程轮转与停机排空。
+ * @brief 语义聚合的多线轮转与停机排空。
  */
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/log.hpp"
+#include "agent/util/include/utf8_sanitize.hpp"
 
 #include <cstdint>
+#include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace {
 
-/// 每轮最多处理的原始事件数
-constexpr std::size_t kBudget = 64;
+/// 每条语义线在单轮内最多处理的事件数
+constexpr std::size_t kBudgetPerSource = 64;
 
 const char* state_name(hng::ComponentState state) noexcept
 {
@@ -29,35 +32,46 @@ const char* state_name(hng::ComponentState state) noexcept
     return "UNKNOWN";
 }
 
-}  // namespace
-
-Semantic::Semantic(
+/// @brief 单条系统调用线的构造参数打包为线列表
+std::vector<std::unique_ptr<hng::SemanticLine>> make_syscall_lines(
     hng::EventChannelReader<struct syscall_event>* raw_syscall,
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
-    : raw_syscall_(raw_syscall), out_syscall_(out_syscall)
 {
-    const bool syscall_enabled =
-        raw_syscall_ != nullptr && out_syscall_ != nullptr;
+    std::vector<std::unique_ptr<hng::SemanticLine>> lines;
+    lines.push_back(hng::make_syscall_semantic_line(raw_syscall, out_syscall));
+    return lines;
+}
 
-    HNG_LOG_INFO("semantic created: syscall line {}",
-                 syscall_enabled ? "enabled" : "disabled");
-    if ((raw_syscall_ != nullptr) != (out_syscall_ != nullptr)) {
+}  // namespace
+
+SyscallSemanticLine::SyscallSemanticLine(
+    hng::EventChannelReader<struct syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::ModuleTextWatch* module_watch)
+    : raw_syscall_(raw_syscall),
+      out_syscall_(out_syscall),
+      module_watch_(module_watch)
+{
+    if ((raw_syscall_ == nullptr) != (out_syscall_ == nullptr)) {
         HNG_LOG_ERROR(
             "semantic syscall line misconfigured: raw and output channels must "
             "both be set");
     }
-    if (!syscall_enabled) {
-        HNG_LOG_WARN(
-            "semantic has no complete input line; run() will wait for stop");
-    }
-    HNG_LOG_DEBUG("semantic budget: {} events per round", kBudget);
 }
 
-Semantic::~Semantic() = default;
+const char* SyscallSemanticLine::name() const noexcept { return "syscall"; }
 
-std::size_t Semantic::drain_syscall(std::size_t budget)
+int SyscallSemanticLine::epoll_fd() const noexcept
 {
-    if (!raw_syscall_ || !out_syscall_) {
+    if (raw_syscall_ == nullptr || out_syscall_ == nullptr) {
+        return -1;
+    }
+    return raw_syscall_->fd();
+}
+
+std::size_t SyscallSemanticLine::drain(std::size_t budget)
+{
+    if (raw_syscall_ == nullptr || out_syscall_ == nullptr) {
         return 0;
     }
     std::size_t processed = 0;
@@ -68,6 +82,7 @@ std::size_t Semantic::drain_syscall(std::size_t budget)
         }
         hng::syscall_semantic_data out;
         syscall_tool_.transform_one(raw, out);
+        observe_module_event(raw);
         // 每条事件至多计一次；输出通道拒收不影响该计数
         if (hng::has_unresolved_path(raw)) {
             path_unresolved_.fetch_add(1, std::memory_order_relaxed);
@@ -76,14 +91,135 @@ std::size_t Semantic::drain_syscall(std::size_t budget)
         out_syscall_->push(std::move(out));
         ++processed;
     }
-    processed_syscall_.fetch_add(processed, std::memory_order_relaxed);
+    processed_.fetch_add(processed, std::memory_order_relaxed);
+    return processed;
+}
+
+void SyscallSemanticLine::close_sink() noexcept
+{
+    if (out_syscall_ != nullptr) {
+        out_syscall_->close();
+    }
+}
+
+std::uint64_t SyscallSemanticLine::module_updated() const noexcept
+{
+    return module_updated_.load(std::memory_order_relaxed);
+}
+
+void SyscallSemanticLine::observe_module_event(
+    const struct syscall_event& raw) noexcept
+{
+    if (module_watch_ == nullptr) {
+        return;
+    }
+    if (raw.hdr.name != SYSCALL_EVENT_MODULE_LOAD &&
+        raw.hdr.name != SYSCALL_EVENT_MODULE_FREE) {
+        return;
+    }
+
+    try {
+        const std::string module = hng::sanitize_utf8(
+            raw.kernel_event.module_name, sizeof(raw.kernel_event.module_name));
+        if (module.empty()) {
+            return;
+        }
+        if (raw.hdr.name == SYSCALL_EVENT_MODULE_FREE) {
+            module_watch_->on_unloaded(module);
+        }
+        else {
+            module_watch_->on_loaded(module);
+        }
+        module_updated_.fetch_add(1, std::memory_order_relaxed);
+    }
+    catch (const std::exception& error) {
+        HNG_LOG_WARN("module text watch failed: {}", error.what());
+    }
+    catch (...) {
+        HNG_LOG_WARN("module text watch failed with an unknown error");
+    }
+}
+
+hng::SemanticLineStats SyscallSemanticLine::stats() const
+{
+    hng::SemanticLineStats snapshot;
+    snapshot.line            = name();
+    snapshot.processed       = processed_.load(std::memory_order_relaxed);
+    snapshot.path_unresolved = path_unresolved_.load(std::memory_order_relaxed);
+    if (raw_syscall_ != nullptr) {
+        snapshot.raw_dropped  = raw_syscall_->dropped();
+        snapshot.raw_rejected = raw_syscall_->rejected();
+    }
+    if (out_syscall_ != nullptr) {
+        snapshot.out_dropped  = out_syscall_->dropped();
+        snapshot.out_rejected = out_syscall_->rejected();
+    }
+    return snapshot;
+}
+
+namespace hng {
+
+std::unique_ptr<hng::SemanticLine> make_syscall_semantic_line(
+    hng::EventChannelReader<struct syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::ModuleTextWatch* module_watch)
+{
+    return std::make_unique<SyscallSemanticLine>(raw_syscall, out_syscall,
+                                                 module_watch);
+}
+
+}  // namespace hng
+
+Semantic::Semantic(std::vector<std::unique_ptr<hng::SemanticLine>> lines)
+{
+    lines_.reserve(lines.size());
+    for (auto& line : lines) {
+        if (!line) {
+            continue;
+        }
+        lines_.push_back(std::move(line));
+    }
+
+    HNG_LOG_INFO("semantic created: {} line(s)", lines_.size());
+    if (lines_.empty()) {
+        HNG_LOG_WARN("semantic has no line; run() will wait for stop");
+    }
+    HNG_LOG_DEBUG("semantic budget: {} events per line per round",
+                  kBudgetPerSource);
+}
+
+Semantic::Semantic(
+    hng::EventChannelReader<struct syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
+    : Semantic(make_syscall_lines(raw_syscall, out_syscall))
+{
+}
+
+Semantic::~Semantic() = default;
+
+std::size_t Semantic::drain_lines(std::size_t budget)
+{
+    std::size_t processed = 0;
+    for (auto& line : lines_) {
+        processed += line->drain(budget);
+    }
     return processed;
 }
 
 void Semantic::register_sources()
 {
-    if (raw_syscall_ != nullptr && out_syscall_ != nullptr) {
-        loop_.add(raw_syscall_->fd(), kSyscallTag);
+    for (std::size_t i = 0; i < lines_.size(); ++i) {
+        const int fd = lines_[i]->epoll_fd();
+        if (fd >= 0) {
+            loop_.add(fd, i + 1);
+        }
+    }
+}
+
+void Semantic::close_sinks() noexcept
+{
+    for (auto& line : lines_) {
+        line->close_sink();
     }
 }
 
@@ -96,19 +232,16 @@ void Semantic::run()
         return;
     }
 
-    HNG_LOG_INFO("semantic running");
+    HNG_LOG_INFO("semantic running: {} line(s)", lines_.size());
 
-    std::size_t syscall_events = 0;
     try {
         register_sources();
         hng::EventLoop::Ready ready[hng::EventLoop::capacity()];
         while (!stopped_.load(std::memory_order_acquire)) {
-            const std::size_t syscall_count  = drain_syscall(kBudget);
-            syscall_events                  += syscall_count;
-            if (syscall_count != 0) {
+            if (drain_lines(kBudgetPerSource) != 0) {
                 continue;
             }
-            // 输入取空时交还了通知权，此处的阻塞不会丢唤醒。
+            // 所有线取空时交还了通知权，此处的阻塞不会丢唤醒。
             // 就绪源由下一轮的排空取走。
             (void)loop_.wait(ready, hng::EventLoop::capacity());
         }
@@ -117,29 +250,17 @@ void Semantic::run()
         HNG_LOG_ERROR("semantic event loop failed: {}; stopping", error.what());
     }
 
-    // 采集侧已停机后输入不再增长，排空后退出。
-    while (true) {
-        const std::size_t syscall_count  = drain_syscall(kBudget);
-        syscall_events                  += syscall_count;
-        if (syscall_count == 0) {
-            break;
-        }
+    // 采集侧已停机后输入不再增长，逐线排空后退出。
+    while (drain_lines(kBudgetPerSource) != 0) {
     }
+    close_sinks();
 
-    // 关闭输出通道：读端据此得知不会再有语义事件
-    if (out_syscall_ != nullptr) {
-        out_syscall_->close();
-    }
-
+    const hng::SemanticStats snapshot = stats();
     HNG_LOG_INFO("semantic stopped: processed {} syscall event(s)",
-                 syscall_events);
+                 snapshot.processed_syscall);
     HNG_LOG_INFO("semantic drops: raw syscall {}, out syscall {}",
-                 raw_syscall_ == nullptr
-                     ? 0
-                     : raw_syscall_->dropped() + raw_syscall_->rejected(),
-                 out_syscall_ == nullptr
-                     ? 0
-                     : out_syscall_->dropped() + out_syscall_->rejected());
+                 snapshot.raw_syscall_dropped + snapshot.raw_syscall_rejected,
+                 snapshot.out_syscall_dropped + snapshot.out_syscall_rejected);
 
     lifecycle_.store(hng::ComponentState::STOPPED, std::memory_order_release);
 }
@@ -182,16 +303,20 @@ hng::ComponentState Semantic::state() const
 hng::SemanticStats Semantic::stats() const
 {
     hng::SemanticStats snapshot;
-    snapshot.processed_syscall =
-        processed_syscall_.load(std::memory_order_relaxed);
-    snapshot.path_unresolved = path_unresolved_.load(std::memory_order_relaxed);
-    if (raw_syscall_ != nullptr) {
-        snapshot.raw_syscall_dropped  = raw_syscall_->dropped();
-        snapshot.raw_syscall_rejected = raw_syscall_->rejected();
-    }
-    if (out_syscall_ != nullptr) {
-        snapshot.out_syscall_dropped  = out_syscall_->dropped();
-        snapshot.out_syscall_rejected = out_syscall_->rejected();
+    snapshot.lines.reserve(lines_.size());
+    for (const auto& line : lines_) {
+        const hng::SemanticLineStats part = line->stats();
+        // 既有 CLI 消费方只看 syscall 线；按线名把所有 syscall 行汇总成
+        // 兼容视图，多线时与旧实现一致。
+        if (part.line == "syscall") {
+            snapshot.processed_syscall    += part.processed;
+            snapshot.raw_syscall_dropped  += part.raw_dropped;
+            snapshot.raw_syscall_rejected += part.raw_rejected;
+            snapshot.out_syscall_dropped  += part.out_dropped;
+            snapshot.out_syscall_rejected += part.out_rejected;
+            snapshot.path_unresolved      += part.path_unresolved;
+        }
+        snapshot.lines.push_back(part);
     }
     return snapshot;
 }

@@ -190,11 +190,27 @@ func (s eventService) Subscribe(ctx context.Context, sel model.RuntimeSelector,
 		request.Subtype = append(request.Subtype, converted)
 	}
 	if !sel.IsZero() {
+		taskKinds := make([]clisv.TaskKind, 0, len(sel.TaskKinds))
+		for _, taskKind := range sel.TaskKinds {
+			converted, err := toProtoTaskKind(taskKind)
+			if err != nil {
+				return nil, err
+			}
+			taskKinds = append(taskKinds, converted)
+		}
 		request.Info = &clisv.Runtimeinfo{
-			RoleID:    append([]uint32(nil), sel.RoleIDs...),
-			RoleLabel: append([]string(nil), sel.RoleLabels...),
-			ContextID: append([]uint32(nil), sel.ContextIDs...),
-			Pid:       append([]uint32(nil), sel.PIDs...),
+			RoleID:          append([]uint32(nil), sel.RoleIDs...),
+			RoleLabel:       append([]string(nil), sel.RoleLabels...),
+			ContextID:       append([]uint32(nil), sel.ContextIDs...),
+			Pid:             append([]uint32(nil), sel.PIDs...),
+			Tid:             append([]uint32(nil), sel.TIDs...),
+			TaskKind:        taskKinds,
+			CorrId:          append([]uint64(nil), sel.CorrIDs...),
+			OriginPid:       append([]uint32(nil), sel.OriginPIDs...),
+			OriginRoleId:    append([]uint32(nil), sel.OriginRoleIDs...),
+			OriginRoleLabel: append([]string(nil), sel.OriginRoleLabels...),
+			OriginContextId: append([]uint32(nil),
+				sel.OriginContextIDs...),
 		}
 	}
 	if opts.Expr != nil {

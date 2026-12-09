@@ -98,6 +98,14 @@ class RoleFilter final : public ::RoleLifecycleSink, public hng::Component {
      */
     void on_role_members_changed(const Role& role,
                                  const std::vector<Process>& added) override;
+    /**
+     * @brief 登记一条长期忽略身份并立即写入 map
+     * @param[in] process 完整进程身份；agent 自身等不随角色变化的进程
+     * @return 写入成功为 true；失败时保留重试记录并计数
+     * @pre 须在 run() 之前调用；map 后端已就绪
+     * @note 该身份不会随角色退出或成员变化被撤销。
+     */
+    bool add_persistent_ignore(Process process);
     /** @brief 入队一次立即刷新请求。 */
     void request_refresh();
     /**

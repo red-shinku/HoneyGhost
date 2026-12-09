@@ -1,0 +1,75 @@
+@startuml
+title workqueue：入队 → 执行 → 结束（三段链）
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "发起者任务\n(用户进程 / kworker)" as P
+participant "装载探针\nqueue_delayed_work_on\nmod_delayed_work_on" as Q
+participant "闸门\nhng_wq_admit" as G
+participant "令牌分配器\nepoch|cpu|seq" as A
+participant "hng_wq_timer\nkey=timer*" as T
+participant "hng_wq_claimed\nkey=work*" as C
+participant "workqueue_queue_work\n(tracepoint)" as TQ
+participant "hng_wq_pending\nkey=work*" as M
+participant "kworker" as K
+participant "execute_start 探针" as X
+participant "hng_wq_running\nkey=tid" as R
+participant "execute_end 探针" as E
+participant "事件流" as U
+
+== 延迟装载（delay > 0） ==
+P -> Q : queue_delayed_work(dwork, delay) / mod_delayed_work
+Q -> G : 忽略名单 + 队列名/函数关注
+alt 未放行 或 delay == 0
+  Q --> P : 不建表（delay == 0 由内核直接入队）
+else 放行
+  Q -> A : 取一个 id
+  A --> Q : id（链的起点，只生成这一次）
+  Q -> T : 按 &dwork->timer 写 {id, 发起者}
+end
+
+== 入队（唯一闸门） ==
+alt 定时器到期
+  K -> T : delayed_work_timer_fn(timer) 入口按 timer* 查
+  T --> K : {id, 发起者}
+  K -> C : 写 claimed[work] = {id, 发起者, func}
+  K -> T : 删除 timer 条目
+end
+K -> TQ : workqueue_queue_work(work)
+TQ -> C : 先按 work* 查交接表
+alt claimed 命中且 func 一致
+  C --> TQ : {id, 发起者, func}（flags 置 FROM_TIMER）
+  TQ -> C : 删除 claimed
+else 未命中
+  TQ -> G : 角色过滤 + 队列名/函数关注
+  alt 未放行
+    G --> TQ : 0
+    TQ --> U : （无事件，只计数）
+  else 放行
+    TQ -> A : 取一个 id
+    TQ -> T : 残留的装载项作废（corr_abort）
+  end
+end
+TQ -> M : 写 {id, 发起者, func, wq_name, req_cpu, flags}
+TQ -> U : ENQUEUE 事件 + event_corr{id, parent_id, kind=WORK_ITEM, initiator}
+
+== 执行 ==
+K -> X : execute_start(work)
+X -> M : 按 work* 查
+alt 命中且 func 一致
+  M --> X : {id, 发起者}
+  X -> M : 删除 pending
+  X -> R : 写 running[tid] = {id, 发起者, start_ts, func}
+  X -> U : EXECUTE_START 事件 + 同一个 event_corr.id
+else 未命中
+  X -> X : 未提交（闸门语义）或 func_mismatch++
+end
+
+== 结束 ==
+K -> E : execute_end(work)
+E -> R : 按 tid 查
+R --> E : {id, 发起者, start_ts}
+E -> R : 删除 running[tid]
+E -> U : EXECUTE_END 事件（同一 id + 延迟）
+@enduml

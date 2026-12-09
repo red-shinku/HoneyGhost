@@ -5,11 +5,22 @@
 #ifndef COLLECTOR_HPP
 #define COLLECTOR_HPP
 
+#include "agent/bpf_loader/include/io_uring_probe_maps.hpp"
+#include "agent/bpf_loader/include/kthread_probe_maps.hpp"
+#include "agent/bpf_loader/include/net_probe_maps.hpp"
 #include "agent/bpf_loader/include/syscall_probe_maps.hpp"
+#include "agent/bpf_loader/include/umh_probe_maps.hpp"
+#include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
+#include "agent/event_data/include/event_type.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
-#include "kernel/include/syscall_event_type.h"
+#include "kernel/include/io_uring_event.h"
+#include "kernel/include/kthread_event.h"
+#include "kernel/include/net_event.h"
+#include "kernel/include/syscall_event.h"
+#include "kernel/include/umh_event.h"
+#include "kernel/include/workqueue_event.h"
 
 #include <atomic>
 #include <cstddef>
@@ -19,17 +30,106 @@
 
 // ringbuf 与统计 map Reader 的资源归属及释放方式均为实现细节，定义只存在于 src/。
 namespace hng::detail {
+struct IoUringCollectorState;
+struct KthreadCollectorState;
+struct NetCollectorState;
 struct SyscallCollectorState;
+struct UmhCollectorState;
+struct WorkqueueCollectorState;
 
 /**
- * @brief 该 subtype 的 ringbuf 记录精确长度：事件头 + 定长载荷。
- * @param subtype 内核事件头里的 syscall 子类型。
- * @return 记录字节数；未知 subtype 返回 0。
- * @note 这是内核预留长度与采集器解析长度的唯一映射，两侧都取内核头的
- *       sizeof，故不会各自漂移。
+ * @brief 按 (type, subtype) 给出 ringbuf 记录的精确长度。
+ * @param type 事件头里的采集域。
+ * @param subtype 事件头里的语义子类型。
+ * @return 记录字节数：事件头 + 该子类型的定长载荷；未知组合返回 0。
+ * @note 这是内核预留与采集解析的唯一映射，两侧都取内核头的 sizeof，故不会
+ * 各自漂移。所有新 TYPE 的事件头都是 120 B。kthread 记录长度按 SUBTYPE 取
+ * 120 + 40/24/16（160/144/136）；io_uring 记录长度按 SUBTYPE 取
+ * 120 + 24/24/32/24/24（144/144/152/144/144）；workqueue 取 120 + 56/56/24
+ * （176/176/144）；net 取 120 + 16/64/96（136/184/216）；umh 取 120 + 64/24
+ * （184/144）。
  */
-constexpr std::size_t SyscallRecordSize(enum syscall_event_type subtype) noexcept
+constexpr std::size_t RecordSize(hng::EventType type, uint32_t subtype) noexcept
 {
+    if (type == hng::EventType::IO_URING_EVENT) {
+        switch (subtype) {
+            case IO_URING_RING_CREATE:
+                return sizeof(struct io_uring_event_head) +
+                       sizeof(struct io_uring_ring_create_event);
+            case IO_URING_REGISTER:
+                return sizeof(struct io_uring_event_head) +
+                       sizeof(struct io_uring_register_event);
+            case IO_URING_SUBMIT:
+                return sizeof(struct io_uring_event_head) +
+                       sizeof(struct io_uring_submit_event);
+            case IO_URING_ASYNC_START:
+                return sizeof(struct io_uring_event_head) +
+                       sizeof(struct io_uring_async_start_event);
+            case IO_URING_COMPLETE:
+                return sizeof(struct io_uring_event_head) +
+                       sizeof(struct io_uring_complete_event);
+            default:
+                return 0;
+        }
+    }
+    if (type == hng::EventType::WORKQUEUE_EVENT) {
+        switch (subtype) {
+            case WORKQUEUE_ENQUEUE:
+            case WORKQUEUE_EXECUTE_START:
+                return sizeof(struct workqueue_event_head) +
+                       sizeof(struct workqueue_lifecycle_event);
+            case WORKQUEUE_EXECUTE_END:
+                return sizeof(struct workqueue_event_head) +
+                       sizeof(struct workqueue_execute_end_event);
+            default:
+                return 0;
+        }
+    }
+    if (type == hng::EventType::NET_EVENT) {
+        switch (subtype) {
+            case NET_SOCKET_CREATE:
+                return sizeof(struct net_event_head) +
+                       sizeof(struct net_socket_create_event);
+            case NET_KERNEL_SEND:
+                return sizeof(struct net_event_head) +
+                       sizeof(struct net_kernel_send_event);
+            case NET_CTRL_CHANGE:
+                return sizeof(struct net_event_head) +
+                       sizeof(struct net_ctrl_change_event);
+            default:
+                return 0;
+        }
+    }
+    if (type == hng::EventType::UMH_EVENT) {
+        switch (subtype) {
+            case UMH_REQUEST:
+                return sizeof(struct umh_event_head) +
+                       sizeof(struct umh_request_event);
+            case UMH_EXEC:
+                return sizeof(struct umh_event_head) +
+                       sizeof(struct umh_exec_event);
+            default:
+                return 0;
+        }
+    }
+    if (type == hng::EventType::KTHREAD_EVENT) {
+        switch (subtype) {
+            case KTHREAD_BIRTH:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_birth_event);
+            case KTHREAD_EXIT:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_exit_event);
+            case KTHREAD_RENAME:
+                return sizeof(struct kthread_event_head) +
+                       sizeof(struct kthread_rename_event);
+            default:
+                return 0;
+        }
+    }
+    if (type != hng::EventType::SYSCALL_EVENT) {
+        return 0;
+    }
     switch (subtype) {
         case PROCESS_EVENT:
             return sizeof(struct syscall_event_head) +
@@ -56,35 +156,37 @@ constexpr std::size_t SyscallRecordSize(enum syscall_event_type subtype) noexcep
         case SIGNAL_EVENT:
             return sizeof(struct syscall_event_head) +
                    sizeof(struct signal_event);
-        case UNKNOWN_EVENT:
+        default:
             break;
     }
     return 0;
 }
 
 // ringbuf 记录格式与通道元素尺寸是跨内核/用户态的 ABI，锁定在编译期。
-static_assert(sizeof(struct syscall_event_head) == 80,
-              "ringbuf 记录头尺寸变化会破坏按 subtype 解析的载荷偏移");
+static_assert(sizeof(struct syscall_event_head) == 88,
+              "syscall_event_head size change breaks subtype payload offsets");
+static_assert(sizeof(struct event_head) == 80,
+              "event_head size change breaks the shared kernel/user ABI");
 static_assert(sizeof(struct process_event) == 304,
-              "PROCESS 载荷变化会改变 ringbuf 的 PROCESS 记录长度");
+              "PROCESS payload size change alters ringbuf record length");
 static_assert(sizeof(struct exec_event) == 904,
-              "EXEC 载荷变化会改变 ringbuf 的 EXEC 记录长度");
+              "EXEC payload size change alters ringbuf record length");
 static_assert(sizeof(struct credential_event) == 72,
-              "CREDENTIAL 载荷变化会改变 ringbuf 的 CREDENTIAL 记录长度");
+              "CREDENTIAL payload size change alters ringbuf record length");
 static_assert(sizeof(struct namespace_event) == 576,
-              "NAMESPACE 载荷变化会改变 ringbuf 的 NAMESPACE 记录长度");
+              "NAMESPACE payload size change alters ringbuf record length");
 static_assert(sizeof(struct file_event) == 584,
-              "FILE 载荷变化会改变 ringbuf 的 FILE 记录长度");
+              "FILE payload size change alters ringbuf record length");
 static_assert(sizeof(struct memory_event) == 312,
-              "MEMORY 载荷变化会改变 ringbuf 的 MEMORY 记录长度");
+              "MEMORY payload size change alters ringbuf record length");
 static_assert(sizeof(struct network_event) == 184,
-              "NETWORK 载荷变化会改变 ringbuf 的 NETWORK 记录长度");
+              "NETWORK payload size change alters ringbuf record length");
 static_assert(sizeof(struct kernel_event) == 184,
-              "KERNEL 载荷变化会改变 ringbuf 的 KERNEL 记录长度");
+              "KERNEL payload size change alters ringbuf record length");
 static_assert(sizeof(struct signal_event) == 16,
-              "SIGNAL 载荷变化会改变 ringbuf 的 SIGNAL 记录长度");
-static_assert(sizeof(syscall_event) == 984,
-              "用户态通道元素保持为 union 最大者的定长");
+              "SIGNAL payload size change alters ringbuf record length");
+static_assert(sizeof(struct syscall_event) == 992,
+              "user channel element must stay the largest union member size");
 static_assert(offsetof(syscall_event, process_event) ==
               sizeof(struct syscall_event_head));
 static_assert(offsetof(syscall_event, exec_event) ==
@@ -103,6 +205,117 @@ static_assert(offsetof(syscall_event, kernel_event) ==
               sizeof(struct syscall_event_head));
 static_assert(offsetof(syscall_event, signal_event) ==
               sizeof(struct syscall_event_head));
+
+// io_uring ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct io_uring_event_head) == 120,
+              "io_uring_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct io_uring_event_head, corr) == 80,
+              "io_uring_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct io_uring_event_head, subtype) == 112,
+              "io_uring_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct io_uring_ring_create_event) == 24,
+              "RING_CREATE payload size change alters ringbuf record length");
+static_assert(sizeof(struct io_uring_register_event) == 24,
+              "REGISTER payload size change alters ringbuf record length");
+static_assert(sizeof(struct io_uring_submit_event) == 32,
+              "SUBMIT payload size change alters ringbuf record length");
+static_assert(sizeof(struct io_uring_async_start_event) == 24,
+              "ASYNC_START payload size change alters ringbuf record length");
+static_assert(sizeof(struct io_uring_complete_event) == 24,
+              "COMPLETE payload size change alters ringbuf record length");
+static_assert(sizeof(struct io_uring_event) == 152,
+              "user channel element must hold the largest io_uring payload");
+static_assert(offsetof(io_uring_event, ring_create_event) ==
+              sizeof(struct io_uring_event_head));
+static_assert(offsetof(io_uring_event, register_event) ==
+              sizeof(struct io_uring_event_head));
+static_assert(offsetof(io_uring_event, submit_event) ==
+              sizeof(struct io_uring_event_head));
+static_assert(offsetof(io_uring_event, async_start_event) ==
+              sizeof(struct io_uring_event_head));
+static_assert(offsetof(io_uring_event, complete_event) ==
+              sizeof(struct io_uring_event_head));
+
+// workqueue ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct workqueue_event_head) == 120,
+              "workqueue_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct workqueue_event_head, corr) == 80,
+              "workqueue_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct workqueue_event_head, subtype) == 112,
+              "workqueue_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct workqueue_lifecycle_event) == 56,
+              "workqueue lifecycle payload size change alters record length");
+static_assert(sizeof(struct workqueue_execute_end_event) == 24,
+              "workqueue execute_end payload size change alters record length");
+static_assert(sizeof(struct workqueue_event) == 176,
+              "user channel element must hold the largest workqueue payload");
+static_assert(offsetof(workqueue_event, enqueue_event) ==
+              sizeof(struct workqueue_event_head));
+static_assert(offsetof(workqueue_event, execute_start_event) ==
+              sizeof(struct workqueue_event_head));
+static_assert(offsetof(workqueue_event, execute_end_event) ==
+              sizeof(struct workqueue_event_head));
+
+// kthread ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct kthread_event_head) == 120,
+              "kthread_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct kthread_event_head, corr) == 80,
+              "kthread_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct kthread_event_head, subtype) == 112,
+              "kthread_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct kthread_birth_event) == 40,
+              "KTHREAD_BIRTH payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_exit_event) == 24,
+              "KTHREAD_EXIT payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_rename_event) == 16,
+              "KTHREAD_RENAME payload size change alters ringbuf record length");
+static_assert(sizeof(struct kthread_event) == 160,
+              "user channel element must hold the largest kthread payload");
+static_assert(offsetof(kthread_event, birth_event) ==
+              sizeof(struct kthread_event_head));
+static_assert(offsetof(kthread_event, exit_event) ==
+              sizeof(struct kthread_event_head));
+static_assert(offsetof(kthread_event, rename_event) ==
+              sizeof(struct kthread_event_head));
+
+// net ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct net_event_head) == 120,
+              "net_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct net_event_head, corr) == 80,
+              "net_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct net_event_head, subtype) == 112,
+              "net_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct net_socket_create_event) == 16,
+              "SOCKET_CREATE payload size change alters ringbuf record length");
+static_assert(sizeof(struct net_kernel_send_event) == 64,
+              "KERNEL_SEND payload size change alters ringbuf record length");
+static_assert(sizeof(struct net_ctrl_change_event) == 96,
+              "CTRL_CHANGE payload size change alters ringbuf record length");
+static_assert(sizeof(struct net_event) == 216,
+              "user channel element must hold the largest net payload");
+static_assert(offsetof(net_event, socket_create_event) ==
+              sizeof(struct net_event_head));
+static_assert(offsetof(net_event, kernel_send_event) ==
+              sizeof(struct net_event_head));
+static_assert(offsetof(net_event, ctrl_change_event) ==
+              sizeof(struct net_event_head));
+
+// umh ringbuf 记录与通道元素尺寸同样锁定在编译期。
+static_assert(sizeof(struct umh_event_head) == 120,
+              "umh_event_head size change breaks ringbuf record length");
+static_assert(offsetof(struct umh_event_head, corr) == 80,
+              "umh_event_head.corr offset change breaks the kernel ABI");
+static_assert(offsetof(struct umh_event_head, subtype) == 112,
+              "umh_event_head.subtype offset change breaks the kernel ABI");
+static_assert(sizeof(struct umh_request_event) == 64,
+              "UMH_REQUEST payload size change alters ringbuf record length");
+static_assert(sizeof(struct umh_exec_event) == 24,
+              "UMH_EXEC payload size change alters ringbuf record length");
+static_assert(sizeof(struct umh_event) == 184,
+              "user channel element must hold the largest umh payload");
+static_assert(offsetof(umh_event, request_event) ==
+              sizeof(struct umh_event_head));
+static_assert(offsetof(umh_event, exec_event) == sizeof(struct umh_event_head));
 }  // namespace hng::detail
 
 /**
@@ -298,6 +511,142 @@ class SyscallEventCollector : public CollectorType {
     hng::EventChannelWriter<syscall_event>& syscall_sink;
     hng::SyscallProbeMaps maps_;
     std::unique_ptr<hng::detail::SyscallCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief 内核线程事件采集线；借用的通道写端必须比采集器活得更久。 */
+class KthreadEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与内核线程 map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit KthreadEventCollector(hng::EventChannelWriter<kthread_event>& sink,
+                                   hng::KthreadProbeMaps maps);
+    ~KthreadEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<kthread_event>& kthread_sink;
+    hng::KthreadProbeMaps maps_;
+    std::unique_ptr<hng::detail::KthreadCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief io_uring 事件采集线；借用的通道写端必须比采集器活得更久。 */
+class IoUringEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与 io_uring map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit IoUringEventCollector(hng::EventChannelWriter<io_uring_event>& sink,
+                                   hng::IoUringProbeMaps maps);
+    ~IoUringEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<io_uring_event>& io_uring_sink;
+    hng::IoUringProbeMaps maps_;
+    std::unique_ptr<hng::detail::IoUringCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief workqueue 事件采集线；借用的通道写端必须比采集器活得更久。 */
+class WorkqueueEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与 workqueue map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit WorkqueueEventCollector(
+        hng::EventChannelWriter<workqueue_event>& sink,
+        hng::WorkqueueProbeMaps maps);
+    ~WorkqueueEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<workqueue_event>& workqueue_sink;
+    hng::WorkqueueProbeMaps maps_;
+    std::unique_ptr<hng::detail::WorkqueueCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief net 事件采集线；借用的通道写端必须比采集器活得更久。 */
+class NetEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与 net map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit NetEventCollector(hng::EventChannelWriter<net_event>& sink,
+                               hng::NetProbeMaps maps);
+    ~NetEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<net_event>& net_sink;
+    hng::NetProbeMaps maps_;
+    std::unique_ptr<hng::detail::NetCollectorState> state_;
+    static int handle_rb_event(void* ctx, const void* data,
+                               std::size_t data_sz) noexcept;
+};
+
+/** @brief umh 事件采集线；借用的通道写端必须比采集器活得更久。 */
+class UmhEventCollector : public CollectorType {
+   public:
+    /**
+     * @brief 绑定输出通道与 umh map 视图
+     * @param sink 输出通道写端
+     * @param maps 由装配层提供的 map 视图快照
+     * @note 不管理 BPF 程序生命周期；视图只在对应 loader 存活期间有效。
+     */
+    explicit UmhEventCollector(hng::EventChannelWriter<umh_event>& sink,
+                               hng::UmhProbeMaps maps);
+    ~UmhEventCollector() override;
+
+    bool prepare() override;
+    int consume(std::size_t budget) override;
+    int epoll_fd() const noexcept override;
+    const char* name() const noexcept override;
+    hng::CollectorLineStats stats() const override;
+
+   private:
+    hng::EventChannelWriter<umh_event>& umh_sink;
+    hng::UmhProbeMaps maps_;
+    std::unique_ptr<hng::detail::UmhCollectorState> state_;
     static int handle_rb_event(void* ctx, const void* data,
                                std::size_t data_sz) noexcept;
 };
