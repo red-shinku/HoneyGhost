@@ -4,22 +4,13 @@
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![Go 1.26](https://img.shields.io/badge/-Go%201.26-00ADD8?logo=go&logoColor=white)
 ![eBPF](https://img.shields.io/badge/-eBPF-00AEEF?logo=ebpf&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-blue)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
 **English** | [简体中文](README.zh-cn.md)
 
-HoneyGhost is an eBPF-based Linux runtime observability agent. It can trace user-program system calls, cover kernel-level behavior from multiple angles—kernel threads, some kernel subsystems and modules—and correlate asynchronous work within subsystems. It currently produces six types of events:
+HoneyGhost is an eBPF-based Linux runtime observability agent. It can trace user-program system calls, cover kernel-level behavior from multiple angles—kernel threads, some kernel subsystems and modules—and correlate asynchronous work within subsystems. 
 
-| Event type | Coverage |
-| --- | --- |
-| `syscall` | Process lifecycle, exec, credentials, namespaces, files, memory, network, privileged operations such as kernel module/BPF/kexec/reboot, and signals |
-| `kthread` | Kernel thread creation, exit, rename |
-| `workqueue` | Work item enqueue, execution start, completion |
-| `io_uring` | Ring creation/registration, request submission, asynchronous execution, completion |
-| `net` | Kernel socket creation, send, control-plane changes |
-| `umh` | Kernel requests to execute user-space programs, exec landing |
-
-Events produced by the same asynchronous operation share a correlation token and initiator identity; nested work items also carry parent edges, so the event stream can be read as chains rather than as a set of isolated records. HoneyGhost maintains real-time views of processes, roles (systemd services and containerd containers), and contexts, and exposes these views and filtered correlated event streams to the `hghost` command-line client over a local Unix socket.
+HoneyGhost maintains real-time views of processes, roles (systemd services and containerd containers), and contexts, and exposes these views and filtered correlated event streams to the `hghost` command-line client over a local Unix socket.
 
 > **Project status**: Advanced features such as security policies and intrusion detection
 > are still in planning / development. Configuration, CLI output, and protocol formats may change between versions. See
@@ -34,6 +25,17 @@ Events produced by the same asynchronous operation share a correlation token and
 - **Control plane**: A process tree with a virtual root process, role discovery backed by systemd and containerd, and context derivation based on exec and environment information.
 - **Streaming query surface**: A gRPC server embedded in the agent (can be disabled at build time), per-stream queues and global concurrent stream quotas, and filtering by role, context, PID/TID, task category, correlation, and initiator identity, with support for boolean expressions.
 - **Local CLI**: `hghost` queries roles, contexts, processes, runtime statistics, and dropped-event counts, or outputs event streams in table / JSON Lines format.
+
+It currently produces six types of events:
+
+| Event type | Coverage |
+| --- | --- |
+| `syscall` | Process lifecycle, exec, credentials, namespaces, files, memory, network, privileged operations such as kernel module/BPF/kexec/reboot, and signals |
+| `kthread` | Kernel thread creation, exit, rename |
+| `workqueue` | Work item enqueue, execution start, completion |
+| `io_uring` | Ring creation/registration, request submission, asynchronous execution, completion |
+| `net` | Kernel socket creation, send, control-plane changes |
+| `umh` | Kernel requests to execute user-space programs, exec landing |
 
 ## Architecture
 
@@ -266,4 +268,4 @@ and `verify_role_containerd`.
 
 ## Credits and License
 
-[LINUX DO](https://linux.do/) ; [MIT](LICENSE)
+[LINUX DO](https://linux.do/) ; [Apache-2.0](LICENSE)
