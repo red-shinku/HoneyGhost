@@ -37,18 +37,21 @@ struct {
  * @note 所有计数都是 PERCPU_ARRAY 的 u64，用户态按 key 求和。
  */
 enum hng_iou_counter_index {
-    HNG_IOU_CNT_GATE_SUPPRESSED   = 0,
-    HNG_IOU_CNT_RING_WATCHED      = 1,
-    HNG_IOU_CNT_SUBMIT_SUBMITTED  = 2,
-    HNG_IOU_CNT_SUBMIT_SUPPRESSED = 3,
-    HNG_IOU_CNT_CORR_ORPHAN       = 4,
-    HNG_IOU_CNT_CORR_LOST         = 5,
-    HNG_IOU_CNT_CORR_COLLISION    = 6,
-    HNG_IOU_CNT_STATE_REJECT      = 7,
-    HNG_IOU_CNT_STACK_MISMATCH    = 8,
-    HNG_IOU_CNT_REQ_FAILED        = 9,
-    HNG_IOU_CNT_RESERVE_FAILURE   = 10,
-    HNG_IOU_CNT_MAX               = 16,
+    HNG_IOU_CNT_GATE_SUPPRESSED     = 0,
+    HNG_IOU_CNT_RING_WATCHED        = 1,
+    HNG_IOU_CNT_SUBMIT_SUBMITTED    = 2,
+    HNG_IOU_CNT_SUBMIT_SUPPRESSED   = 3,
+    HNG_IOU_CNT_CORR_ORPHAN         = 4,
+    HNG_IOU_CNT_CORR_LOST           = 5,
+    HNG_IOU_CNT_CORR_COLLISION      = 6,
+    HNG_IOU_CNT_STATE_REJECT        = 7,
+    HNG_IOU_CNT_STACK_MISMATCH      = 8,
+    HNG_IOU_CNT_REQ_FAILED          = 9,
+    HNG_IOU_CNT_RESERVE_FAILURE     = 10,
+    /// 被抑制 opcode 的后续跳：async_start / complete / req_failed；
+    /// 不属于关联丢失，不计入 corr_orphan。
+    HNG_IOU_CNT_SUPPRESSED_TERMINAL = 11,
+    HNG_IOU_CNT_MAX                 = 16,
 };
 
 /// @brief 计数 map；固定 16 个槽位，未用槽位恒 0。

@@ -159,6 +159,20 @@ static __always_inline int hng_iou_req_matches(
 }
 
 /**
+ * @brief 终态缺少关联证据时按 opcode 归类计数。
+ * @param opcode io_kiocb 的 IORING_OP_*。
+ * @note 被抑制 opcode 的终态属于预期内跳数，不计入 corr_orphan。
+ */
+static __always_inline void hng_iou_count_terminal_miss(__u8 opcode)
+{
+    if (hng_iou_opcode_suppressed(opcode)) {
+        hng_iou_count(HNG_IOU_CNT_SUPPRESSED_TERMINAL);
+        return;
+    }
+    hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+}
+
+/**
  * @brief 弹出当前任务栈顶的请求令牌；只在与终态表项一致时弹出。
  */
 static __always_inline void hng_iou_pop_req_frame(struct task_struct *task,
@@ -342,7 +356,6 @@ int trace_io_uring_submit(struct trace_event_raw_io_uring_submit_req *ctx)
     struct hng_iou_watch_value watch;
     if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
         hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
         return 0;
     }
     struct io_ring_ctx *req_ctx = (struct io_ring_ctx *)BPF_CORE_READ(req, ctx);
@@ -421,10 +434,16 @@ int trace_io_uring_async_start(
 
     struct hng_iou_ring_value ring;
     struct hng_iou_watch_value watch;
+    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
+        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
+
+    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
     struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
     if (!req) {
-        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
+        hng_iou_count_terminal_miss(miss_opcode);
         return 0;
     }
     __u64 now = bpf_ktime_get_ns();
@@ -433,14 +452,11 @@ int trace_io_uring_async_start(
         hng_iou_count(HNG_IOU_CNT_CORR_LOST);
         return 0;
     }
-    struct io_kiocb *req_obj = (struct io_kiocb *)req_key;
     struct io_ring_ctx *req_ctx =
         (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch) ||
-        (__u64)req_ctx != ring_key ||
+    if ((__u64)req_ctx != ring_key ||
         !hng_iou_req_matches(req, ring_key, opcode, &ring)) {
-        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        hng_iou_count_terminal_miss(opcode);
         return 0;
     }
 
@@ -502,9 +518,16 @@ int trace_io_uring_complete(struct trace_event_raw_io_uring_complete *ctx)
 
     struct hng_iou_ring_value ring;
     struct hng_iou_watch_value watch;
+    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
+        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
+
+    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
     struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
     if (!req) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
+        hng_iou_count_terminal_miss(miss_opcode);
         return 0;
     }
     __u64 now = bpf_ktime_get_ns();
@@ -513,14 +536,12 @@ int trace_io_uring_complete(struct trace_event_raw_io_uring_complete *ctx)
         hng_iou_count(HNG_IOU_CNT_CORR_LOST);
         return 0;
     }
-    struct io_kiocb *req_obj = (struct io_kiocb *)req_key;
     struct io_ring_ctx *req_ctx =
         (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
     __u8 req_opcode = BPF_CORE_READ(req_obj, opcode);
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch) ||
-        (__u64)req_ctx != ring_key ||
+    if ((__u64)req_ctx != ring_key ||
         !hng_iou_req_matches(req, ring_key, req_opcode, &ring)) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        hng_iou_count_terminal_miss(req_opcode);
         return 0;
     }
 
@@ -572,9 +593,16 @@ int trace_io_uring_req_failed(struct trace_event_raw_io_uring_req_failed *ctx)
 
     struct hng_iou_ring_value ring;
     struct hng_iou_watch_value watch;
+    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
+        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
+
+    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
     struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
     if (!req) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
+        hng_iou_count_terminal_miss(miss_opcode);
         return 0;
     }
     __u64 now = bpf_ktime_get_ns();
@@ -583,13 +611,11 @@ int trace_io_uring_req_failed(struct trace_event_raw_io_uring_req_failed *ctx)
         hng_iou_count(HNG_IOU_CNT_CORR_LOST);
         return 0;
     }
-    struct io_kiocb *req_obj = (struct io_kiocb *)req_key;
     struct io_ring_ctx *req_ctx =
         (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch) ||
-        (__u64)req_ctx != ring_key ||
+    if ((__u64)req_ctx != ring_key ||
         !hng_iou_req_matches(req, ring_key, opcode, &ring)) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+        hng_iou_count_terminal_miss(opcode);
         return 0;
     }
 
