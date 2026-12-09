@@ -382,18 +382,32 @@ void verify_attach_failure_accounting()
     const auto& sections = hng_test_program_sections(kSkeleton);
     REQUIRE(sections.size() > 1);
 
+    // 单程序挂载失败即整体失败：释放已挂链接，状态保持 PREPARED。
     {
         auto loader = hng::BpfLoaderFactory::create_syscall_probe(paths);
         REQUIRE(loader->prepare());
-        const int programs               = static_cast<int>(sections.size());
+        const auto programs = static_cast<std::uint64_t>(sections.size());
         hng_test_attach_failure_sections = {sections[1]};
+        REQUIRE(!loader->attach());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(loader->stats().attach_failed == 1);
+        REQUIRE(loader->stats().attached_programs == 0);
+        REQUIRE(hng_test_live_links == 0);
+
+        // 修正 mock 后可再次 attach；失败数保留累计值。
+        hng_test_attach_failure_sections.clear();
         REQUIRE(loader->attach());
         REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
         REQUIRE(loader->stats().attach_failed == 1);
-        REQUIRE(loader->stats().attached_programs ==
-                static_cast<std::uint64_t>(programs - 1));
-        REQUIRE(hng_test_live_links == programs - 1);
+        REQUIRE(loader->stats().attached_programs == programs);
+        REQUIRE(hng_test_live_links == static_cast<int>(programs));
+
         loader->detach();
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(loader->stats().attached_programs == 0);
+        REQUIRE(hng_test_live_links == 0);
+        loader->detach();
+        REQUIRE(hng_test_live_links == 0);
     }
     REQUIRE(hng_test_live_links == 0);
 

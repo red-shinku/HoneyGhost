@@ -511,9 +511,17 @@ void verify_attach_failure_stats()
         SyscallEventCollector collector(channel.writer(), loader->maps());
         REQUIRE(collector.prepare());
         hng_test_attach_failure_sections = {sections[1]};
+        // 单程序失败即整体失败：释放已挂链接，状态保持 PREPARED
+        REQUIRE(!loader->attach());
+        REQUIRE(loader->stats().attach_failed == 1);
+        REQUIRE(loader->stats().attached_programs == 0);
+        REQUIRE(hng_test_live_links == 0);
+
+        // 修正 mock 后可重试，失败数保留累计值
+        hng_test_attach_failure_sections.clear();
         REQUIRE(loader->attach());
         REQUIRE(loader->stats().attach_failed == 1);
-        REQUIRE(hng_test_live_links == programs - 1);
+        REQUIRE(hng_test_live_links == programs);
         loader->detach();
     }
     REQUIRE(hng_test_live_skeletons == 0);

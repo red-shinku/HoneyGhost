@@ -8,6 +8,7 @@
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
 
 #include "agent/bpf_loader/src/probe_attach.hpp"
+#include "agent/util/include/log.hpp"
 #include "agent/util/include/tracefs.hpp"
 
 #include <atomic>
@@ -153,8 +154,11 @@ bool SkeletonProgramLoader::attach()
     if (failures > 0) {
         impl_->attach_failed.fetch_add(static_cast<std::uint64_t>(failures),
                                        std::memory_order_relaxed);
-    }
-    if (failures > 0 && impl_->links.empty()) {
+        HNG_LOG_ERROR(
+            "line {}: {} probe(s) failed to attach after {} "
+            "attached; releasing all links",
+            impl_->ops.line, failures, impl_->links.size());
+        detach();
         return false;
     }
 

@@ -47,9 +47,9 @@ class BpfProgramLoader {
 
     /**
      * @brief 挂载全部 autoload 程序。
-     * @return 至少挂载一个程序，或没有需要挂载的程序时为 true；
-     *         全部失败为 false
-     * @note 单个程序失败只累加统计；失败后可重试。
+     * @return 全部程序挂载成功，或没有需要挂载的程序时为 true；任一失败为 false
+     * @note 失败时释放本次已挂链接并保持 PREPARED，失败数累加进统计；可重试。
+     * @see PREPARED 之后仍需确认链接齐全的调用方
      */
     virtual bool attach()                          = 0;
 
