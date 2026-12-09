@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+#include "agent/bpf_loader/include/bpf_map.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
@@ -34,7 +35,8 @@ struct syscall_semantic_data;
 struct umh_semantic_data;
 struct workqueue_semantic_data;
 
-class SemanticLine;  // 定义在 src/semantic_line.hpp，不对外暴露
+class SemanticLine;     // 定义在 src/semantic_line.hpp，不对外暴露
+class ModuleTextWatch;  // 定义在 src/module_text_watch.hpp，不对外暴露
 
 /**
  * @brief 语义组件的构造选项。
@@ -51,6 +53,10 @@ struct SemanticOptions {
 
     /// 各语义线；元素只能经 hng::add_syscall_line 等工厂追加
     std::vector<std::unique_ptr<hng::SemanticLine>> lines;
+
+    /// @brief 内部：模块符号字典与 workqueue 关注页
+    /// @note 由 add_syscall_line / add_workqueue_line 按需创建，调用方不设置
+    std::shared_ptr<hng::ModuleTextWatch> module_watch;
 };
 
 /// @brief 向选项追加一条系统调用语义线
@@ -62,6 +68,20 @@ void add_syscall_line(
     SemanticOptions& options,
     hng::EventChannelReader<::syscall_event>* raw_syscall,
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall);
+
+/// @brief 向选项追加一条带模块关注的系统调用语义线
+/// @details 模块加载/卸载时刷新共享符号字典，并把模块 text 页写入 page_watch。
+/// @param options 目标选项
+/// @param raw_syscall 系统调用原始事件通道读端；未接线传 nullptr
+/// @param out_syscall 系统调用语义事件通道写端；未接线传 nullptr
+/// @param page_watch workqueue 模块 text 页关注表
+/// @note 两端须同时为空或同时非空；通道须比语义组件活得更久；表须在组件
+///       存活期间有效
+void add_syscall_line(
+    SemanticOptions& options,
+    hng::EventChannelReader<::syscall_event>* raw_syscall,
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::BpfMapView page_watch);
 
 /// @brief 向选项追加一条内核线程语义线
 /// @param options 目标选项

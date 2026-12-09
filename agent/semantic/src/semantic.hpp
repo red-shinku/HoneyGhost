@@ -8,6 +8,7 @@
 #include "agent/event_data/include/umh_event.hpp"
 #include "agent/event_data/include/workqueue_event.hpp"
 #include "agent/semantic/src/function_symbolizer.hpp"
+#include "agent/semantic/src/module_text_watch.hpp"
 #include "agent/semantic/src/semantic_line.hpp"
 #include "agent/util/include/component.hpp"
 #include "agent/util/include/event_channel.hpp"
@@ -68,10 +69,12 @@ class SyscallSemanticLine final : public hng::SemanticLine {
      * @brief 绑定系统调用原始事件读端与语义事件写端。
      * @param raw_syscall 系统调用原始事件通道读端；未接线传 nullptr
      * @param out_syscall 系统调用语义事件通道写端；未接线传 nullptr
+     * @param module_watch 模块符号与页表维护者；可为空，须比本对象活得更久
      */
     SyscallSemanticLine(
         hng::EventChannelReader<struct syscall_event>* raw_syscall,
-        hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall);
+        hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+        hng::ModuleTextWatch* module_watch = nullptr);
 
     const char* name() const noexcept override;
     int epoll_fd() const noexcept override;
@@ -81,12 +84,21 @@ class SyscallSemanticLine final : public hng::SemanticLine {
     /// @brief 本线的累计计数快照；可从任意线程调用
     hng::SemanticLineStats stats() const override;
 
+    /// @brief 已成功处理的模块加载/卸载事件数
+    std::uint64_t module_updated() const noexcept;
+
    private:
+    /// @brief 处理模块加载/卸载事件；只处理 MODULE_LOAD/MODULE_FREE
+    /// @note 交给 module_watch_ 刷新符号与页表；异常在内部兜住，只记 WARN
+    void observe_module_event(const struct syscall_event& raw) noexcept;
+
     Semantic_syscall syscall_tool_;
     hng::EventChannelReader<struct syscall_event>* raw_syscall_;
     hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall_;
+    hng::ModuleTextWatch* module_watch_;
     std::atomic<std::uint64_t> processed_{0};
     std::atomic<std::uint64_t> path_unresolved_{0};
+    std::atomic<std::uint64_t> module_updated_{0};
 };
 
 /**
@@ -239,7 +251,11 @@ class NetSemanticLine final : public hng::SemanticLine {
  */
 class Semantic_workqueue {
    public:
-    Semantic_workqueue();
+    /**
+     * @brief 绑定 func_id → symbol 字典。
+     * @param symbolizer 共享字典；为空时自建一份（读默认 kallsyms）
+     */
+    explicit Semantic_workqueue(hng::FunctionSymbolizer* symbolizer = nullptr);
 
     /**
      * @brief 单条 workqueue 原始事件 → 语义事件（纯转换）。
@@ -250,8 +266,10 @@ class Semantic_workqueue {
                        hng::workqueue_semantic_data& out) const;
 
    private:
-    /// @brief func_id → symbol 字典
-    hng::FunctionSymbolizer symbolizer_;
+    /// @brief 未共享时才持有的字典
+    std::unique_ptr<hng::FunctionSymbolizer> owned_symbolizer_;
+    /// @brief func_id → symbol 字典；由系统调用线增量刷新
+    hng::FunctionSymbolizer* symbolizer_;
 };
 
 /**
@@ -265,10 +283,12 @@ class WorkqueueSemanticLine final : public hng::SemanticLine {
      * @brief 绑定 workqueue 原始事件读端与语义事件写端。
      * @param raw_workqueue workqueue 原始事件通道读端；未接线传 nullptr
      * @param out_workqueue workqueue 语义事件通道写端；未接线传 nullptr
+     * @param symbolizer func_id → symbol 字典；为空时本线自建一份
      */
     WorkqueueSemanticLine(
         hng::EventChannelReader<struct workqueue_event>* raw_workqueue,
-        hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue);
+        hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue,
+        hng::FunctionSymbolizer* symbolizer = nullptr);
 
     const char* name() const noexcept override;
     int epoll_fd() const noexcept override;

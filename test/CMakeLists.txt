@@ -553,6 +553,12 @@ add_executable(test_function_symbolizer test_function_symbolizer.cc)
 target_link_libraries(test_function_symbolizer PRIVATE hng_semantic)
 add_test(NAME test_function_symbolizer COMMAND test_function_symbolizer)
 
+# 系统调用线的模块关注：模块加载/卸载驱动符号字典与 text 页集合，无 IO /
+# 无特权
+add_executable(test_semantic_module_watch test_semantic_module_watch.cc)
+target_link_libraries(test_semantic_module_watch PRIVATE hng_semantic)
+add_test(NAME test_semantic_module_watch COMMAND test_semantic_module_watch)
+
 # 令牌分配器与关联表 ABI：纯常量与布局断言，无 IO / 无特权
 add_executable(test_corr_allocator test_corr_allocator.cc)
 target_include_directories(test_corr_allocator PRIVATE ${HNG_SOURCE_DIR})

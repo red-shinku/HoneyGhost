@@ -6,6 +6,7 @@
 #ifndef HNG_SEMANTIC_LINE_HPP_
 #define HNG_SEMANTIC_LINE_HPP_
 
+#include "agent/semantic/include/semantic_component.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 
 #include <cstddef>
@@ -24,6 +25,9 @@ template <class T>
 class EventChannelReader;
 template <class T>
 class EventChannelWriter;
+
+class FunctionSymbolizer;
+class ModuleTextWatch;
 
 struct io_uring_semantic_data;
 struct kthread_semantic_data;
@@ -66,12 +70,14 @@ class SemanticLine {
  * @brief 构造系统调用语义线。
  * @param raw_syscall 系统调用原始事件通道读端；未接线传 nullptr
  * @param out_syscall 系统调用语义事件通道写端；未接线传 nullptr
+ * @param module_watch 模块符号与页表维护者；可为空，须比返回的线活得更久
  * @return 一条系统调用语义线
  * @note 两端须同时为空或同时非空；通道须比返回的线活得更久。
  */
 std::unique_ptr<hng::SemanticLine> make_syscall_semantic_line(
     hng::EventChannelReader<::syscall_event>* raw_syscall,
-    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall);
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::ModuleTextWatch* module_watch = nullptr);
 
 /**
  * @brief 构造内核线程语义线。
@@ -99,12 +105,15 @@ std::unique_ptr<hng::SemanticLine> make_io_uring_semantic_line(
  * @brief 构造 workqueue 语义线。
  * @param raw_workqueue workqueue 原始事件通道读端；未接线传 nullptr
  * @param out_workqueue workqueue 语义事件通道写端；未接线传 nullptr
+ * @param symbolizer func_id → symbol 字典；为空时该线自建一份
  * @return 一条 workqueue 语义线
- * @note 两端须同时为空或同时非空；通道须比返回的线活得更久。
+ * @note 两端须同时为空或同时非空；通道须比返回的线活得更久；字典须与
+ *       系统调用线共用同一个实例才随模块加载刷新。
  */
 std::unique_ptr<hng::SemanticLine> make_workqueue_semantic_line(
     hng::EventChannelReader<::workqueue_event>* raw_workqueue,
-    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue);
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue,
+    hng::FunctionSymbolizer* symbolizer = nullptr);
 
 /**
  * @brief 构造网络语义线。

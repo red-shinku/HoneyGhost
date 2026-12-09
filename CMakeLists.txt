@@ -134,6 +134,8 @@ add_library(hng_semantic STATIC
     agent/semantic/src/semantic_kthread.cc
     agent/semantic/src/semantic_net.cc
     agent/semantic/src/function_symbolizer.cc
+    agent/semantic/src/kallsyms.cc
+    agent/semantic/src/module_text_watch.cc
     agent/semantic/src/semantic_syscall.cc
     agent/semantic/src/semantic_umh.cc
     agent/semantic/src/semantic_workqueue.cc
@@ -145,7 +147,7 @@ target_link_libraries(hng_semantic
     PUBLIC hng_event_data
            Threads::Threads
 )
-target_link_libraries(hng_semantic PRIVATE hng_log hng_util)
+target_link_libraries(hng_semantic PRIVATE hng_log hng_util hng_bpf_map)
 target_compile_definitions(hng_semantic PRIVATE HNG_LOG_TAG="semantic")
 
 # ============================================================

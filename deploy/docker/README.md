@@ -78,16 +78,18 @@ docker compose -f deploy/docker/docker-compose.yaml \
 
 ## 权限
 
-代理容器从 `cap_drop: ALL` 起步，只加四项：
+代理容器从 `cap_drop: ALL` 起步，只加五项：
 
 | 权能 | 用途 |
 | --- | --- |
 | `CAP_BPF` | 创建 map、加载探针 |
 | `CAP_PERFMON` | 加载 tracing 类程序、`perf_event_open` 挂载 |
 | `CAP_SYS_PTRACE` | 初始化快照读 `/proc/<pid>/exe`；非本进程 uid 的进程还须 AppArmor 放行 ptrace，见下 |
+| `CAP_SYSLOG` | 初始化阶段读 `/proc/kallsyms` 的符号地址（工作队列函数符号化）；句柄在初始化时打开并保留 |
 | `CAP_SETPCAP` | 清空 bounding set，使权能无法经 execve 带回 |
 
-初始化结束、探针挂载与快照都完成之后，进程会主动清空全部权能。
+初始化结束、探针挂载与快照都完成之后，进程会主动清空全部权能；运行期复用初始化阶段打开的
+kallsyms 句柄（内核按 open 时的凭据缓存地址可见性），因此不再需要任何权能。
 
 翻译进程只读写宿主 socket 与自建 socket，故 `cap_drop: ALL`。
 

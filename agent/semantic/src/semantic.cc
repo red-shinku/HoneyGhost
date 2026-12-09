@@ -4,8 +4,10 @@
  */
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/log.hpp"
+#include "agent/util/include/utf8_sanitize.hpp"
 
 #include <cstdint>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -44,8 +46,11 @@ std::vector<std::unique_ptr<hng::SemanticLine>> make_syscall_lines(
 
 SyscallSemanticLine::SyscallSemanticLine(
     hng::EventChannelReader<struct syscall_event>* raw_syscall,
-    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
-    : raw_syscall_(raw_syscall), out_syscall_(out_syscall)
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::ModuleTextWatch* module_watch)
+    : raw_syscall_(raw_syscall),
+      out_syscall_(out_syscall),
+      module_watch_(module_watch)
 {
     if ((raw_syscall_ == nullptr) != (out_syscall_ == nullptr)) {
         HNG_LOG_ERROR(
@@ -77,6 +82,7 @@ std::size_t SyscallSemanticLine::drain(std::size_t budget)
         }
         hng::syscall_semantic_data out;
         syscall_tool_.transform_one(raw, out);
+        observe_module_event(raw);
         // 每条事件至多计一次；输出通道拒收不影响该计数
         if (hng::has_unresolved_path(raw)) {
             path_unresolved_.fetch_add(1, std::memory_order_relaxed);
@@ -93,6 +99,44 @@ void SyscallSemanticLine::close_sink() noexcept
 {
     if (out_syscall_ != nullptr) {
         out_syscall_->close();
+    }
+}
+
+std::uint64_t SyscallSemanticLine::module_updated() const noexcept
+{
+    return module_updated_.load(std::memory_order_relaxed);
+}
+
+void SyscallSemanticLine::observe_module_event(
+    const struct syscall_event& raw) noexcept
+{
+    if (module_watch_ == nullptr) {
+        return;
+    }
+    if (raw.hdr.name != SYSCALL_EVENT_MODULE_LOAD &&
+        raw.hdr.name != SYSCALL_EVENT_MODULE_FREE) {
+        return;
+    }
+
+    try {
+        const std::string module = hng::sanitize_utf8(
+            raw.kernel_event.module_name, sizeof(raw.kernel_event.module_name));
+        if (module.empty()) {
+            return;
+        }
+        if (raw.hdr.name == SYSCALL_EVENT_MODULE_FREE) {
+            module_watch_->on_unloaded(module);
+        }
+        else {
+            module_watch_->on_loaded(module);
+        }
+        module_updated_.fetch_add(1, std::memory_order_relaxed);
+    }
+    catch (const std::exception& error) {
+        HNG_LOG_WARN("module text watch failed: {}", error.what());
+    }
+    catch (...) {
+        HNG_LOG_WARN("module text watch failed with an unknown error");
     }
 }
 
@@ -117,9 +161,11 @@ namespace hng {
 
 std::unique_ptr<hng::SemanticLine> make_syscall_semantic_line(
     hng::EventChannelReader<struct syscall_event>* raw_syscall,
-    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall)
+    hng::EventChannelWriter<hng::syscall_semantic_data>* out_syscall,
+    hng::ModuleTextWatch* module_watch)
 {
-    return std::make_unique<SyscallSemanticLine>(raw_syscall, out_syscall);
+    return std::make_unique<SyscallSemanticLine>(raw_syscall, out_syscall,
+                                                 module_watch);
 }
 
 }  // namespace hng

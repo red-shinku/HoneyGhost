@@ -300,8 +300,10 @@ void Assembly::Impl::build_pipeline()
             throw std::runtime_error("fail to prepare collector");
         }
         hng::SemanticOptions semantic_options;
+        // 模块符号字典与 text 页表都由语义组件内部维护，这里只给关注表
         hng::add_syscall_line(semantic_options, &raw_syscall_ch.reader(),
-                              &semantic_syscall_ch.writer());
+                              &semantic_syscall_ch.writer(),
+                              workqueue_loader->maps().page_watch_map());
         hng::add_kthread_line(semantic_options, &raw_kthread_ch.reader(),
                               &semantic_kthread_ch.writer());
         hng::add_io_uring_line(semantic_options, &raw_io_uring_ch.reader(),

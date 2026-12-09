@@ -6,36 +6,18 @@
 
 #include "kernel/include/corr_allocator.h"
 
-#include <fstream>
-#include <sstream>
-#include <string>
+#include <utility>
 
 namespace hng {
 
 FunctionSymbolizer::FunctionSymbolizer(const std::string& path)
 {
-    std::ifstream input(path);
-    if (!input) {
-        return;
-    }
-
-    std::string line;
-    while (std::getline(input, line)) {
-        std::istringstream fields(line);
-        std::string address;
-        std::string type;
-        std::string name;
-        if (!(fields >> address >> type >> name)) {
-            continue;
-        }
-        try {
-            const std::uint64_t value = std::stoull(address, nullptr, 16);
-            if (value != 0) {
-                symbols_[hng_corr_mix64(value)] = name;
-            }
-        }
-        catch (...) {
-            continue;
+    const std::vector<KallsymsEntry> entries = read_kallsyms(path);
+    for (const KallsymsEntry& entry : entries) {
+        const std::uint64_t func_id = hng_corr_mix64(entry.address);
+        symbols_[func_id]           = entry.name;
+        if (!entry.module.empty()) {
+            modules_[entry.module].push_back(func_id);
         }
     }
 }
@@ -44,6 +26,38 @@ std::string FunctionSymbolizer::resolve(std::uint64_t func_id) const
 {
     const auto found = symbols_.find(func_id);
     return found == symbols_.end() ? std::string{} : found->second;
+}
+
+void FunctionSymbolizer::add_symbols(std::string_view module,
+                                     const std::vector<KallsymsEntry>& entries)
+{
+    if (module.empty()) {
+        return;
+    }
+    remove_module(module);
+
+    std::vector<std::uint64_t>& ids = modules_[std::string(module)];
+    ids.reserve(entries.size());
+    for (const KallsymsEntry& entry : entries) {
+        if (entry.address == 0) {
+            continue;
+        }
+        const std::uint64_t func_id = hng_corr_mix64(entry.address);
+        symbols_[func_id]           = entry.name;
+        ids.push_back(func_id);
+    }
+}
+
+void FunctionSymbolizer::remove_module(std::string_view module)
+{
+    const auto found = modules_.find(std::string(module));
+    if (found == modules_.end()) {
+        return;
+    }
+    for (std::uint64_t func_id : found->second) {
+        symbols_.erase(func_id);
+    }
+    modules_.erase(found);
 }
 
 }  // namespace hng

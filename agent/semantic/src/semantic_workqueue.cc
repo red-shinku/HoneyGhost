@@ -8,6 +8,7 @@
 #include "agent/util/include/log.hpp"
 #include "agent/util/include/utf8_sanitize.hpp"
 
+#include <memory>
 #include <utility>
 
 namespace {
@@ -64,7 +65,13 @@ void exec_end_to_semantic(const struct workqueue_event& raw,
 
 }  // namespace
 
-Semantic_workqueue::Semantic_workqueue() = default;
+Semantic_workqueue::Semantic_workqueue(hng::FunctionSymbolizer* symbolizer)
+    : owned_symbolizer_(symbolizer == nullptr
+                            ? std::make_unique<hng::FunctionSymbolizer>()
+                            : nullptr),
+      symbolizer_(symbolizer == nullptr ? owned_symbolizer_.get() : symbolizer)
+{
+}
 
 /**
  * @brief 原始 workqueue 事件 → 语义事件纯转换。
@@ -103,13 +110,13 @@ void Semantic_workqueue::transform_one(const struct workqueue_event& raw,
 
     switch (raw.hdr.subtype) {
         case WORKQUEUE_ENQUEUE:
-            enqueue_to_semantic(raw, out, symbolizer_);
+            enqueue_to_semantic(raw, out, *symbolizer_);
             break;
         case WORKQUEUE_EXECUTE_START:
-            exec_start_to_semantic(raw, out, symbolizer_);
+            exec_start_to_semantic(raw, out, *symbolizer_);
             break;
         case WORKQUEUE_EXECUTE_END:
-            exec_end_to_semantic(raw, out, symbolizer_);
+            exec_end_to_semantic(raw, out, *symbolizer_);
             break;
         default:
             break;
@@ -118,8 +125,11 @@ void Semantic_workqueue::transform_one(const struct workqueue_event& raw,
 
 WorkqueueSemanticLine::WorkqueueSemanticLine(
     hng::EventChannelReader<struct workqueue_event>* raw_workqueue,
-    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue)
-    : raw_workqueue_(raw_workqueue), out_workqueue_(out_workqueue)
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue,
+    hng::FunctionSymbolizer* symbolizer)
+    : workqueue_tool_(symbolizer),
+      raw_workqueue_(raw_workqueue),
+      out_workqueue_(out_workqueue)
 {
     if ((raw_workqueue_ == nullptr) != (out_workqueue_ == nullptr)) {
         HNG_LOG_ERROR(
@@ -185,9 +195,11 @@ namespace hng {
 
 std::unique_ptr<hng::SemanticLine> make_workqueue_semantic_line(
     hng::EventChannelReader<::workqueue_event>* raw_workqueue,
-    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue)
+    hng::EventChannelWriter<hng::workqueue_semantic_data>* out_workqueue,
+    hng::FunctionSymbolizer* symbolizer)
 {
-    return std::make_unique<WorkqueueSemanticLine>(raw_workqueue, out_workqueue);
+    return std::make_unique<WorkqueueSemanticLine>(raw_workqueue, out_workqueue,
+                                                   symbolizer);
 }
 
 }  // namespace hng

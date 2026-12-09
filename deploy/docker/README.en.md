@@ -74,16 +74,19 @@ Relative paths are based on the directory containing `agent.conf`, so references
 
 ## Permissions
 
-The agent container starts from `cap_drop: ALL` and adds four capabilities:
+The agent container starts from `cap_drop: ALL` and adds five capabilities:
 
 | Capability | Purpose |
 | --- | --- |
 | `CAP_BPF` | creating maps and loading probes |
 | `CAP_PERFMON` | loading tracing programs and `perf_event_open` attach |
 | `CAP_SYS_PTRACE` | reading `/proc/<pid>/exe` for the startup snapshot; processes owned by another uid also need AppArmor to allow ptrace, see below |
+| `CAP_SYSLOG` | reading symbol addresses from `/proc/kallsyms` during initialization (workqueue function names); the handle is opened then and kept |
 | `CAP_SETPCAP` | clearing the bounding set so capabilities cannot come back through `execve` |
 
-Once initialization finishes — probes attached and snapshot read — the process will drops every capability.
+Once initialization finishes — probes attached and snapshot read — the process drops every
+capability; it keeps re-reading the kallsyms handle opened before the drop (the kernel caches
+address visibility from the credentials at open time), so runtime needs no capability.
 
 ### AppArmor
 
