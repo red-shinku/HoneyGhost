@@ -815,12 +815,11 @@ int trace_fchmodat(struct trace_event_raw_sys_enter *ctx)
     if (!event) return 0;
 
     //! @note args[0]: int dirfd, args[1]: const char *filename,
-    //!       args[2]: umode_t mode, args[3]: int flags (AT_SYMLINK_NOFOLLOW)
+    //!       args[2]: umode_t mode；flags 属于 fchmodat2，此调用没有
     event->file_event.dirfd = (s32)ctx->args[0];
     hng_fill_file_paths(&event->file_event, (const void *)ctx->args[1],
                         (int)ctx->args[0], NULL, AT_FDCWD);
-    event->file_event.mode     = (u32)ctx->args[2];
-    event->file_event.at_flags = (u32)ctx->args[3];
+    event->file_event.mode = (u32)ctx->args[2];
 
     hng_stash_pending(event);
     return 0;
