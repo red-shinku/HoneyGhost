@@ -122,7 +122,7 @@ export HINDSIGHT_HOME=/path/to/.hindsight
 ## 已知限制
 
 - accuracy 依赖人工/agent 回填 verdicts；literal 覆盖只证明页面包含字面量，不等于语义正确。
-- 不提供自动调度；A/B 实验需按 `workflows/task-ab.md` 人工执行。
+- 不提供自动调度；A/B 实验按 `workflows/task-ab.md` 执行（人工独立会话，或 DSH headless 自动化；subagent 只能得到 control 行为）。
 - 日志指标依赖本机插件日志；diag 中无 bank 且无 session 映射的事件无法归属，单列 `unattributed_events` 与 `unattributed_event_counts`，不计入事件计数；若存在未归属的 `inject_pages` 或 `inject_pages_failed`，`inject_fail_ratio` 为 `null`（该 check 记为 unknown）。
 - 页面字符数按 rune 计；文档长度使用接口 `text_length`；`status` 字段暂不参与过滤。
 - 仅支持 `GET` 只读端点；不修改 Hindsight 服务或数据，不写入 `assets/`。

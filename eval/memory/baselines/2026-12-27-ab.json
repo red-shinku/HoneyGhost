@@ -1,0 +1,338 @@
+{
+  "name": "2026-12-27-ab",
+  "created_at": "2026-12-27T10:42:42Z",
+  "run_id": "2026-12-27-ab",
+  "total_score": 49.44,
+  "dimensions": [
+    {
+      "id": "coverage",
+      "weight": 20,
+      "score": 78.05,
+      "pass": 0,
+      "fail": 1,
+      "unknown": 0,
+      "description": "Share of required project knowledge that the memory actually captures."
+    },
+    {
+      "id": "accuracy",
+      "weight": 20,
+      "score": 0,
+      "pass": 0,
+      "fail": 1,
+      "unknown": 0,
+      "description": "Whether what the memory states matches the repository truth at the relevant commit."
+    },
+    {
+      "id": "freshness",
+      "weight": 15,
+      "score": 100,
+      "pass": 4,
+      "fail": 0,
+      "unknown": 0,
+      "description": "Whether pages, consolidation and refreshes track the current repository state."
+    },
+    {
+      "id": "retrieval",
+      "weight": 15,
+      "score": 0,
+      "pass": 0,
+      "fail": 3,
+      "unknown": 0,
+      "description": "Whether agent-style queries find the right knowledge pages at the top of the results."
+    },
+    {
+      "id": "structure",
+      "weight": 10,
+      "score": 33.33,
+      "pass": 1,
+      "fail": 2,
+      "unknown": 0,
+      "description": "Whether pages stay within size, linking and refresh-configuration budgets."
+    },
+    {
+      "id": "governance",
+      "weight": 10,
+      "score": 80,
+      "pass": 4,
+      "fail": 1,
+      "unknown": 1,
+      "description": "Health of capture, consolidation, error and usage signals."
+    },
+    {
+      "id": "cost",
+      "weight": 5,
+      "score": 100,
+      "pass": 2,
+      "fail": 0,
+      "unknown": 0,
+      "description": "Token and injected-context cost of keeping and using the memory."
+    },
+    {
+      "id": "utility",
+      "weight": 5,
+      "score": 50,
+      "pass": 1,
+      "fail": 1,
+      "unknown": 0,
+      "description": "Measured effect of memory on task success and effort in A/B runs."
+    }
+  ],
+  "checks": [
+    {
+      "id": "claims_coverage",
+      "dimension": "coverage",
+      "value": 0.8611,
+      "threshold": 0.9,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "weighted literal claim coverage"
+    },
+    {
+      "id": "verdict_accuracy",
+      "dimension": "accuracy",
+      "value": 0.7,
+      "threshold": 0.9,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "agent verdict accuracy"
+    },
+    {
+      "id": "core_pages_fresh",
+      "dimension": "freshness",
+      "value": 1,
+      "threshold": 1,
+      "op": "==",
+      "status": "pass",
+      "note": "fresh core pages ratio"
+    },
+    {
+      "id": "consolidation_lag_days",
+      "dimension": "freshness",
+      "value": 1.32,
+      "threshold": 2,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "days since last consolidation"
+    },
+    {
+      "id": "stale_overdue_pages",
+      "dimension": "freshness",
+      "value": 0,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "stale pages older than topic_page_age_days"
+    },
+    {
+      "id": "paused_pages",
+      "dimension": "freshness",
+      "value": 0,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "pages with a refresh failure"
+    },
+    {
+      "id": "top1_rate",
+      "dimension": "retrieval",
+      "value": 0.5667,
+      "threshold": 0.8,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "first result hits an expected page"
+    },
+    {
+      "id": "recall5_rate",
+      "dimension": "retrieval",
+      "value": 0.8667,
+      "threshold": 0.9,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "top 5 results hit an expected page"
+    },
+    {
+      "id": "mrr",
+      "dimension": "retrieval",
+      "value": 0.7056,
+      "threshold": 0.75,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "mean reciprocal rank"
+    },
+    {
+      "id": "oversized_pages",
+      "dimension": "structure",
+      "value": 10,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "fail",
+      "note": "pages above oversized_page_chars"
+    },
+    {
+      "id": "stub_pages",
+      "dimension": "structure",
+      "value": 2,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "fail",
+      "note": "pages below stub_page_chars"
+    },
+    {
+      "id": "initiative_index_link_ratio",
+      "dimension": "structure",
+      "value": 1,
+      "threshold": 0.8,
+      "op": "\u003e=",
+      "status": "pass",
+      "note": "index links to Initiatives children"
+    },
+    {
+      "id": "failed_operations_recent",
+      "dimension": "governance",
+      "value": 0,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "failed Hindsight operations in the recent window"
+    },
+    {
+      "id": "pending_consolidation",
+      "dimension": "governance",
+      "value": 0,
+      "threshold": 0,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "pending consolidation items"
+    },
+    {
+      "id": "inject_fail_ratio",
+      "dimension": "governance",
+      "value": null,
+      "threshold": 0.05,
+      "op": "\u003c=",
+      "status": "unknown",
+      "note": "failed injections / injection attempts"
+    },
+    {
+      "id": "usage_credited_ratio",
+      "dimension": "governance",
+      "value": 0.1925,
+      "threshold": 0.2,
+      "op": "\u003e=",
+      "status": "fail",
+      "note": "credited turns / turns in window"
+    },
+    {
+      "id": "calls_per_session",
+      "dimension": "governance",
+      "value": 8.79,
+      "threshold": 1,
+      "op": "\u003e=",
+      "status": "pass",
+      "note": "memory tool calls per session in window"
+    },
+    {
+      "id": "retain_sessions",
+      "dimension": "governance",
+      "value": 1,
+      "threshold": 1,
+      "op": "==",
+      "status": "pass",
+      "note": "1 = retainSessions enabled"
+    },
+    {
+      "id": "inject_chars_p95",
+      "dimension": "cost",
+      "value": 13303,
+      "threshold": 40000,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "p95 injected chars"
+    },
+    {
+      "id": "llm_tokens_30d",
+      "dimension": "cost",
+      "value": 4591232,
+      "threshold": 5000000,
+      "op": "\u003c=",
+      "status": "pass",
+      "note": "LLM tokens in the stats window"
+    },
+    {
+      "id": "utility_memory_success_rate",
+      "dimension": "utility",
+      "value": 1,
+      "threshold": 0.6,
+      "op": "\u003e=",
+      "status": "pass",
+      "note": "memory success rate vs control"
+    },
+    {
+      "id": "utility_memory_avg_steps",
+      "dimension": "utility",
+      "value": 35.2,
+      "threshold": 31.4,
+      "op": "\u003c=",
+      "status": "fail",
+      "note": "memory average steps vs control"
+    }
+  ],
+  "verdicts": {
+    "present": true,
+    "total": 10,
+    "judged": 10,
+    "covered": 7,
+    "accurate": 7,
+    "verdict_coverage": 0.7,
+    "verdict_accuracy": 0.7
+  },
+  "utility": {
+    "present": true,
+    "tasks": 5,
+    "memory": {
+      "n": 5,
+      "success_rate": 1,
+      "avg_steps": 35.2,
+      "avg_minutes": 1.65
+    },
+    "control": {
+      "n": 5,
+      "success_rate": 0.6,
+      "avg_steps": 31.4,
+      "avg_minutes": 1.5
+    }
+  },
+  "snapshot": {
+    "calls_per_session": 8.79,
+    "claims_coverage": 0.8611,
+    "commits_since_memory_start": 260,
+    "consolidation_lag_days": 1.32,
+    "core_fresh_ratio": 1,
+    "failed_operations": 37,
+    "failed_operations_recent": 0,
+    "head": "8c4ba8db2d3d1fa4bc3dd14cce450e82d4465cae",
+    "head_age_days": 0.08,
+    "initiative_index_link_ratio": 1,
+    "inject_chars_p95": 13303,
+    "inject_fail_ratio": null,
+    "is_stale_pages": 0,
+    "llm_tokens_total": 4591232,
+    "memory_start": "2026-10-22T06:28:43.654591Z",
+    "missing_cron_pages": 36,
+    "mrr": 0.7056,
+    "oversized_pages": 10,
+    "pages_total": 36,
+    "paused_pages": 0,
+    "pending_consolidation": 0,
+    "recall5_rate": 0.8667,
+    "stale_overdue_pages": 0,
+    "stub_pages": 2,
+    "top1_rate": 0.5667,
+    "total_commits": 542,
+    "usage_credited_ratio": 0.1925,
+    "utility_control_success_rate": 0.6,
+    "utility_memory_success_rate": 1,
+    "verdict_accuracy": 0.7,
+    "verdict_coverage": 0.7
+  }
+}
