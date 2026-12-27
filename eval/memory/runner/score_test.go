@@ -328,3 +328,27 @@ func TestRunScoreMissingInputsUnknown(t *testing.T) {
 		t.Fatalf("baseline should be nil")
 	}
 }
+
+func TestBuildChecksRequireRefreshCron(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	audit := passingAudit(now)
+	audit.Pages.MissingCronPages = 3
+	in := scoreInputs{audit: audit}
+	th := Thresholds{MissingCronPagesMax: 5}
+	find := func(checks []Check, id string) (Check, bool) {
+		for _, check := range checks {
+			if check.ID == id {
+				return check, true
+			}
+		}
+		return Check{}, false
+	}
+	withCron, _, _ := buildChecks(in, th, true)
+	if check, ok := find(withCron, "missing_cron_pages"); !ok || check.Value == nil || *check.Value != 3 {
+		t.Fatalf("require=true missing_cron_pages = %+v ok=%v", check, ok)
+	}
+	withoutCron, _, _ := buildChecks(in, th, false)
+	if _, ok := find(withoutCron, "missing_cron_pages"); ok {
+		t.Fatalf("require=false should omit missing_cron_pages")
+	}
+}

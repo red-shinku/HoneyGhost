@@ -4,17 +4,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Config 对应 eval/memory/config.json。
 type Config struct {
-	Bank       string     `json:"bank"`
-	APIURL     string     `json:"api_url"`
-	CorePages  []string   `json:"core_pages"`
-	Thresholds Thresholds `json:"thresholds"`
-	Windows    Windows    `json:"windows"`
-	ResultsDir string     `json:"results_dir"`
+	Bank                string     `json:"bank"`
+	APIURL              string     `json:"api_url"`
+	CorePages           []string   `json:"core_pages"`
+	InitiativeIndexPage string     `json:"initiative_index_page"`
+	RequireRefreshCron  bool       `json:"require_refresh_cron"`
+	Thresholds          Thresholds `json:"thresholds"`
+	Windows             Windows    `json:"windows"`
+	ResultsDir          string     `json:"results_dir"`
 }
+
+const defaultInitiativeIndexPage = "Initiatives and enhancements"
 
 // Thresholds 保存 score 使用的全部通过阈值。
 type Thresholds struct {
@@ -75,7 +80,8 @@ func baselinesDir(repoRoot string) string {
 
 func loadConfig(repoRoot string) (Config, error) {
 	path := filepath.Join(memoryEvalDir(repoRoot), "config.json")
-	var cfg Config
+	// 缺省为 true，只有显式写入 false 才关闭刷新 cron 要求。
+	cfg := Config{RequireRefreshCron: true}
 	found, err := readJSONIfExists(path, &cfg)
 	if err != nil {
 		return cfg, fmt.Errorf("load config: %w", err)
@@ -91,6 +97,9 @@ func loadConfig(repoRoot string) (Config, error) {
 	}
 	if cfg.Windows.LogsDays <= 0 {
 		cfg.Windows.LogsDays = 30
+	}
+	if strings.TrimSpace(cfg.InitiativeIndexPage) == "" {
+		cfg.InitiativeIndexPage = defaultInitiativeIndexPage
 	}
 	if cfg.Windows.FailedOpsDays <= 0 {
 		cfg.Windows.FailedOpsDays = 7

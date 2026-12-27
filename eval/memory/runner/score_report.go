@@ -230,7 +230,7 @@ func runScore(app *App) (*scoreResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	checks, verdicts, utility := buildChecks(inputs, app.Config.Thresholds)
+	checks, verdicts, utility := buildChecks(inputs, app.Config.Thresholds, app.Config.RequireRefreshCron)
 	var claimsCoverage *float64
 	if inputs.claims != nil {
 		claimsCoverage = inputs.claims.Coverage.Ratio

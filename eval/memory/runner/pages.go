@@ -10,10 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-const (
-	initiativesFolderName = "Initiatives"
-	initiativesIndexName  = "Initiatives and enhancements"
-)
+const initiativesFolderName = "Initiatives"
 
 var pageLinkPattern = regexp.MustCompile("\\[\\[page:([^\\]]+)\\]\\]")
 
@@ -188,7 +185,10 @@ func pickBool(primary, fallback *bool) *bool {
 	return nil
 }
 
-func buildPagesReport(ds pageDataset, bodies map[string]string, models []mentalModel, corePages []string, thresholds Thresholds, now time.Time) PagesReport {
+func buildPagesReport(ds pageDataset, bodies map[string]string, models []mentalModel, corePages []string, initiativeIndexPage string, requireRefreshCron bool, thresholds Thresholds, now time.Time) PagesReport {
+	if strings.TrimSpace(initiativeIndexPage) == "" {
+		initiativeIndexPage = defaultInitiativeIndexPage
+	}
 	byID := make(map[string]mentalModel, len(models))
 	byName := make(map[string]mentalModel, len(models))
 	for _, mm := range models {
@@ -205,7 +205,7 @@ func buildPagesReport(ds pageDataset, bodies map[string]string, models []mentalM
 		InitiativeIndex: InitiativeIndexInfo{
 			Folder:      initiativesFolderName,
 			FolderFound: ds.InitiativesFolderFound,
-			Page:        initiativesIndexName,
+			Page:        initiativeIndexPage,
 			Children:    len(ds.InitiativesChildren),
 		},
 	}
@@ -312,8 +312,12 @@ func buildPagesReport(ds pageDataset, bodies map[string]string, models []mentalM
 			report.Core = append(report.Core, item)
 			ageOK := item.AgeDays != nil && *item.AgeDays <= thresholds.CorePageAgeDays
 			failedOK := item.LastRefreshFailedAt == nil || strings.TrimSpace(*item.LastRefreshFailedAt) == ""
-			cronOK := item.RefreshCron != nil && strings.TrimSpace(*item.RefreshCron) != ""
-			if ageOK && failedOK && cronOK {
+			isFresh := ageOK && failedOK
+			if requireRefreshCron {
+				cronOK := item.RefreshCron != nil && strings.TrimSpace(*item.RefreshCron) != ""
+				isFresh = isFresh && cronOK
+			}
+			if isFresh {
 				fresh++
 			}
 		}
@@ -324,7 +328,7 @@ func buildPagesReport(ds pageDataset, bodies map[string]string, models []mentalM
 	indexInfo := &report.InitiativeIndex
 	var indexPage *treeNode
 	for i := range ds.Pages {
-		if ds.Pages[i].Name == initiativesIndexName {
+		if ds.Pages[i].Name == initiativeIndexPage {
 			indexPage = &ds.Pages[i]
 			break
 		}

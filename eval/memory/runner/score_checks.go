@@ -42,7 +42,7 @@ func newCheck(id, dimension string, value, threshold *float64, op, note string) 
 	}
 }
 
-func buildChecks(in scoreInputs, th Thresholds) ([]Check, *VerdictMetrics, *UtilityMetrics) {
+func buildChecks(in scoreInputs, th Thresholds, requireRefreshCron bool) ([]Check, *VerdictMetrics, *UtilityMetrics) {
 	checks := []Check{}
 	verdicts := computeVerdictMetrics(in.verdicts, in.verdictsFound)
 	utility := computeUtilityMetrics(in.taskResults, in.taskResultsFound)
@@ -116,17 +116,22 @@ func buildChecks(in scoreInputs, th Thresholds) ([]Check, *VerdictMetrics, *Util
 	checks = append(checks, newCheck("mrr", "retrieval", mrr, floatPtr(th.MRRMin), ">=", "mean reciprocal rank"))
 
 	// 结构
-	var oversized, stubs, indexRatio, missingCron *float64
+	var oversized, stubs, indexRatio *float64
 	if pages != nil {
 		oversized = floatPtr(float64(len(pages.Oversized)))
 		stubs = floatPtr(float64(len(pages.Stubs)))
 		indexRatio = pages.InitiativeIndexLinkRatio
-		missingCron = floatPtr(float64(pages.MissingCronPages))
 	}
 	checks = append(checks, newCheck("oversized_pages", "structure", oversized, floatPtr(float64(th.OversizedPagesMax)), "<=", "pages above oversized_page_chars"))
 	checks = append(checks, newCheck("stub_pages", "structure", stubs, floatPtr(float64(th.StubPagesMax)), "<=", "pages below stub_page_chars"))
 	checks = append(checks, newCheck("initiative_index_link_ratio", "structure", indexRatio, floatPtr(th.InitiativeIndexLinkRatioMin), ">=", "index links to Initiatives children"))
-	checks = append(checks, newCheck("missing_cron_pages", "structure", missingCron, floatPtr(float64(th.MissingCronPagesMax)), "<=", "pages without refresh cron"))
+	if requireRefreshCron {
+		var missingCron *float64
+		if pages != nil {
+			missingCron = floatPtr(float64(pages.MissingCronPages))
+		}
+		checks = append(checks, newCheck("missing_cron_pages", "structure", missingCron, floatPtr(float64(th.MissingCronPagesMax)), "<=", "pages without refresh cron"))
+	}
 
 	// 治理
 	var failedOpsRecent, pendingConsolidation, injectFailRatio, creditedRatio, callsPerSession *float64

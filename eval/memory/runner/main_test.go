@@ -82,3 +82,53 @@ func TestRunScriptExecutable(t *testing.T) {
 		t.Fatalf("run.sh is not executable: %v", info.Mode().Perm())
 	}
 }
+
+func TestLoadConfigInitiativeIndexPage(t *testing.T) {
+	repo := t.TempDir()
+	cfgPath := filepath.Join(repo, "eval", "memory", "config.json")
+	writeFile(t, cfgPath, "{\"bank\":\"b\",\"thresholds\":{},\"windows\":{}}\n")
+	cfg, err := loadConfig(repo)
+	if err != nil {
+		t.Fatalf("loadConfig default: %v", err)
+	}
+	if cfg.InitiativeIndexPage != "Initiatives and enhancements" {
+		t.Fatalf("default initiative index page = %q", cfg.InitiativeIndexPage)
+	}
+	writeFile(t, cfgPath, "{\"bank\":\"b\",\"initiative_index_page\":\"Initiatives index\",\"thresholds\":{},\"windows\":{}}\n")
+	cfg2, err := loadConfig(repo)
+	if err != nil {
+		t.Fatalf("loadConfig custom: %v", err)
+	}
+	if cfg2.InitiativeIndexPage != "Initiatives index" {
+		t.Fatalf("custom initiative index page = %q", cfg2.InitiativeIndexPage)
+	}
+}
+
+func TestLoadConfigRequireRefreshCron(t *testing.T) {
+	repo := t.TempDir()
+	cfgPath := filepath.Join(repo, "eval", "memory", "config.json")
+	writeFile(t, cfgPath, "{\"bank\":\"b\",\"thresholds\":{},\"windows\":{}}\n")
+	cfg, err := loadConfig(repo)
+	if err != nil {
+		t.Fatalf("loadConfig absent: %v", err)
+	}
+	if !cfg.RequireRefreshCron {
+		t.Fatalf("require_refresh_cron should default to true")
+	}
+	writeFile(t, cfgPath, "{\"bank\":\"b\",\"require_refresh_cron\":false,\"thresholds\":{},\"windows\":{}}\n")
+	cfg2, err := loadConfig(repo)
+	if err != nil {
+		t.Fatalf("loadConfig false: %v", err)
+	}
+	if cfg2.RequireRefreshCron {
+		t.Fatalf("require_refresh_cron should be false when explicitly set")
+	}
+	writeFile(t, cfgPath, "{\"bank\":\"b\",\"require_refresh_cron\":true,\"thresholds\":{},\"windows\":{}}\n")
+	cfg3, err := loadConfig(repo)
+	if err != nil {
+		t.Fatalf("loadConfig true: %v", err)
+	}
+	if !cfg3.RequireRefreshCron {
+		t.Fatalf("require_refresh_cron should be true when explicitly set")
+	}
+}

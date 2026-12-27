@@ -221,7 +221,7 @@ func runAudit(ctx context.Context, app *App) (*AuditReport, error) {
 			}
 			bodies[node.ID] = detail.Body
 		}
-		pagesReport := buildPagesReport(ds, bodies, models, app.Config.CorePages, app.Config.Thresholds, now)
+		pagesReport := buildPagesReport(ds, bodies, models, app.Config.CorePages, app.Config.InitiativeIndexPage, app.Config.RequireRefreshCron, app.Config.Thresholds, now)
 		report.Pages = &pagesReport
 	}
 

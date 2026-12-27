@@ -71,11 +71,11 @@ export HINDSIGHT_HOME=/path/to/.hindsight
 - `documents`：总数；`by_source` 按每个 `source:*` 标签分别计数（同一文档可同时落入多个来源），无来源标签记 `no_source`；`by_month` 按 `created_at` 的 `YYYY-MM`；文本长度总和与中位数（偶数取中间两数平均）。
 - `pages`：从 `/knowledge-base/tree` 展平页面与 Initiatives 文件夹子页；从 `/mental-models` 取 `last_refreshed_at/last_refresh_failed_at/is_stale/tags/trigger`（列表缺少 trigger 时补拉详情）；正文取 `/knowledge-base/pages/{id}`，字符数按 Unicode rune 统计。
   - `age_days` = 当前时间 − `last_refreshed_at`（缺失回退页面 `timestamp`）。
-  - `fresh_core_ratio` = 满足「age ≤ `core_page_age_days` 且无 `last_refresh_failed_at` 且 `refresh_cron` 非空」的 core 页数 / `core_pages` 总数（缺页算不新鲜）。
+  - `fresh_core_ratio` = 满足「age ≤ `core_page_age_days` 且无 `last_refresh_failed_at`（当 `config.require_refresh_cron=true` 时还要求 `refresh_cron` 非空）」的 core 页数 / `core_pages` 总数（缺页算不新鲜）。`require_refresh_cron` 缺省为 `true`，只有显式写 `false` 才关闭 cron 要求；关闭后 `missing_cron_pages` 仍在 `audit.pages` 中输出作为信息项。
   - `is_stale_pages` 仅为信息项（`is_stale` 是相对新记忆的陈旧标记，cron 刷新前常为 true，不直接判 fail）。
   - `stale_overdue_pages` = `is_stale==true` 且 `age_days > topic_page_age_days` 的页面数。
   - `paused_pages` = `last_refresh_failed_at` 非空的页面数。
-  - `initiative_index_link_ratio` = 索引页正文中 `[[page:<node_id 或页面名>]]` 命中的子页数（去重后）/ Initiatives 文件夹子页数；分子、分母与比例同时输出在 `pages.initiative_index.linked/children/link_ratio`；`links` 字段统计页面中 `[[page:...]]` 出现次数。
+  - `initiative_index_link_ratio` = 索引页正文中 `[[page:<node_id 或页面名>]]` 命中的子页数（去重后）/ Initiatives 文件夹子页数；索引页名称由 `config.initiative_index_page` 指定（为空时回退旧名 `Initiatives and enhancements`）；分子、分母与比例同时输出在 `pages.initiative_index.linked/children/link_ratio`；`links` 字段统计页面中 `[[page:...]]` 出现次数。
 - `plugin_config`：解析 `<hindsight-home>/coding-agent.json` 的 bank 覆盖值，缺失回退顶层；`pages_disabled` 收集值为 `false` 或 `enabled:false/disabled:true` 的页面名；文件存在但未写 `retainSessions` 时按插件默认 `true`；文件不存在时为 `null`。
 - `bank_config`：`/config` 的 `enable_auto_consolidation、enable_observations、mental_model_min_refresh_interval_seconds`。
 - `operations`：pending/processing/failed 计数（优先取 `/operations?status=...` 列表 total，失败回退 stats）；`failed_operations_recent` = failed 列表中 `created_at` 落在最近 `windows.failed_ops_days`（默认 7）天内的条数；`failed_operations` 取最新 5 条（按 `created_at` 倒序，`error_message` 截断 240 字符，`page` 由 `mental_model_id` 映射页面名）；`processing_zombies` = processing 且 `created_at` 超过 24 小时的条数。
@@ -83,7 +83,7 @@ export HINDSIGHT_HOME=/path/to/.hindsight
   - `usage`：按 bank 精确过滤；`turns`、`sessions`、`calls_total`、`calls_by_tool`、`credited_turns`、`credited_ratio`（credited/turns）、`sessions_with_calls`（有调用的去重 session 数）、`calls_per_session`（`calls_total/sessions`）。
   - `diag`：事件归属优先 `bank` 字段，否则用 `usage.jsonl` 的 session→bank 映射；无法归属的事件不计入本 bank，单列 `unattributed_events`（总数）与 `unattributed_event_counts`（按事件名计数）；`event_counts` 始终包含注入/刷新/保留/反思/deepen 的必需事件键，缺失补 0；`inject_chars` 统计 `inject_ok.chars` 的 count/sum/p50/p95（最近秩百分位）；`inject_attribution_complete` 在存在未归属的 `inject_pages` 或 `inject_pages_failed` 时为 `false`，此时 `inject_fail_ratio` 为 `null` 并写 `ratio_note: "unattributed injection events present"`；否则为 `true` 并按 `inject_pages_failed / (inject_ok + inject_unchanged + inject_pages_failed)` 计算（分母为 0 时为 `null`）。
   - 文件缺失时相关字段为 `null`，`notes` 说明原因。
-- `llm`：`/llm-requests/stats?period=windows.llm_stats_period` 累计 bucket 数、请求数、tokens 的 input/output/total。
+- `llm`：`/llm-requests/stats?period=windows.llm_stats_period` 累计 bucket 数、请求数、tokens 的 input/output/total。注意 Hindsight 会按自身保留策略清理 `llm_requests`（实测约 24h），该指标只覆盖 API 当前保留窗口的数据。
 - `errors`：非致命采集失败（接口、git、插件配置等）汇总。
 
 ### retrieval.json
@@ -106,7 +106,7 @@ export HINDSIGHT_HOME=/path/to/.hindsight
   - accuracy：`verdict_accuracy >= literal_coverage_min`（无 verdicts 为 unknown）
   - freshness：`core_pages_fresh == 1`、`consolidation_lag_days <= consolidation_lag_days_max`、`stale_overdue_pages <= stale_pages_max`、`paused_pages <= paused_pages_max`
   - retrieval：`top1_rate >= top1_min`、`recall5_rate >= recall5_min`、`mrr >= mrr_min`
-  - structure：`oversized_pages <= oversized_pages_max`、`stub_pages <= stub_pages_max`、`initiative_index_link_ratio >= initiative_index_link_ratio_min`、`missing_cron_pages <= missing_cron_pages_max`
+  - structure：`oversized_pages <= oversized_pages_max`、`stub_pages <= stub_pages_max`、`initiative_index_link_ratio >= initiative_index_link_ratio_min`、`missing_cron_pages <= missing_cron_pages_max`（仅当 `require_refresh_cron=true` 时生成，否则不加入 checks）
   - governance：`failed_operations_recent <= failed_ops_max`、`pending_consolidation <= pending_consolidation_max`、`inject_fail_ratio <= inject_fail_ratio_max`、`usage_credited_ratio >= usage_credited_min_ratio`、`calls_per_session >= usage_calls_min_per_session`、`retain_sessions == 1`（插件配置不可得为 unknown）
   - cost：`inject_chars_p95 <= inject_chars_p95_max`、`llm_tokens_30d <= llm_tokens_30d_max`
   - utility：有 `task_results.json` 时比较 `memory` 与 `control` 两组：成功率 `memory >= control`、平均步骤 `memory <= control`；否则 unknown。

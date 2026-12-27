@@ -29,7 +29,7 @@ func TestBuildPagesReport(t *testing.T) {
 	roots := []treeNode{
 		{ID: "kp-component", Kind: "page", Name: "Component map", Timestamp: &old, IsStale: boolPtr(true), Trigger: &modelTrigger{RefreshCron: &cron}},
 		{ID: "kp-conventions", Kind: "page", Name: "Conventions and patterns", Timestamp: &fresh, IsStale: boolPtr(false), Trigger: &modelTrigger{RefreshCron: &cron}},
-		{ID: "kp-index", Kind: "page", Name: "Initiatives and enhancements", Timestamp: &indexFresh, IsStale: boolPtr(false), Trigger: &modelTrigger{RefreshCron: &cron}},
+		{ID: "kp-index", Kind: "page", Name: "Initiatives index", Timestamp: &indexFresh, IsStale: boolPtr(false), Trigger: &modelTrigger{RefreshCron: &cron}},
 		{ID: "kf-init", Kind: "folder", Name: "Initiatives", Children: []treeNode{
 			{ID: "kp-topic-a", Kind: "page", Name: "Topic A", Timestamp: &topicFresh, IsStale: boolPtr(false), Trigger: &modelTrigger{RefreshCron: &cron}},
 			{ID: "kp-topic-b", Kind: "page", Name: "Topic B", Timestamp: &old, IsStale: boolPtr(true), LastRefreshFailedAt: &failedAt, Trigger: &modelTrigger{RefreshCron: &emptyCron}},
@@ -52,8 +52,8 @@ func TestBuildPagesReport(t *testing.T) {
 		OversizedPageChars: 500,
 		StubPageChars:      10,
 	}
-	core := []string{"Component map", "Conventions and patterns", "Initiatives and enhancements", "Missing page"}
-	report := buildPagesReport(ds, bodies, nil, core, thresholds, now)
+	core := []string{"Component map", "Conventions and patterns", "Initiatives index", "Missing page"}
+	report := buildPagesReport(ds, bodies, nil, core, "Initiatives index", true, thresholds, now)
 	if report.Total != 5 || report.TotalChars <= 0 || report.MedianChars == nil {
 		t.Fatalf("totals = %+v", report)
 	}
@@ -79,11 +79,63 @@ func TestBuildPagesReport(t *testing.T) {
 		t.Fatalf("index info = %+v", report.InitiativeIndex)
 	}
 	for _, item := range report.Items {
-		if item.Name == "Initiatives and enhancements" && item.Links != 2 {
+		if item.Name == "Initiatives index" && item.Links != 2 {
 			t.Fatalf("index links = %d", item.Links)
 		}
 		if item.Name == "Component map" && (item.AgeDays == nil || *item.AgeDays <= 30) {
 			t.Fatalf("component age = %v", item.AgeDays)
 		}
+	}
+}
+
+func TestBuildPagesReportDefaultIndexPageName(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	ts := "2026-12-25T00:00:00Z"
+	ds := pageDataset{
+		Pages: []treeNode{
+			{ID: "kp-index", Kind: "page", Name: defaultInitiativeIndexPage, Timestamp: &ts},
+		},
+		InitiativesChildren:    []treeNode{{ID: "kp-a", Name: "Topic A"}},
+		InitiativesFolderFound: true,
+	}
+	bodies := map[string]string{"kp-index": "[[page:kp-a]]"}
+	report := buildPagesReport(ds, bodies, nil, nil, "", true, Thresholds{}, now)
+	if report.InitiativeIndex.Page != defaultInitiativeIndexPage {
+		t.Fatalf("index page name = %q", report.InitiativeIndex.Page)
+	}
+	if report.InitiativeIndexLinkRatio == nil || *report.InitiativeIndexLinkRatio != 1 || report.InitiativeIndex.Linked != 1 {
+		t.Fatalf("default index ratio = %v info=%+v", report.InitiativeIndexLinkRatio, report.InitiativeIndex)
+	}
+}
+
+func TestBuildPagesReportRequireRefreshCron(t *testing.T) {
+	now := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	ts := "2026-12-25T00:00:00Z"
+	failedAt := "2026-12-01T00:00:00Z"
+	emptyCron := ""
+	ds := pageDataset{
+		Pages: []treeNode{
+			{ID: "kp-nocron", Kind: "page", Name: "Fresh No Cron", Timestamp: &ts, Trigger: &modelTrigger{RefreshCron: &emptyCron}},
+			{ID: "kp-failed", Kind: "page", Name: "Failed No Cron", Timestamp: &ts, LastRefreshFailedAt: &failedAt, Trigger: &modelTrigger{RefreshCron: &emptyCron}},
+		},
+		InitiativesChildren: []treeNode{},
+	}
+	bodies := map[string]string{"kp-nocron": "body", "kp-failed": "body"}
+	core := []string{"Fresh No Cron", "Failed No Cron"}
+	thresholds := Thresholds{CorePageAgeDays: 14, TopicPageAgeDays: 30}
+
+	withCron := buildPagesReport(ds, bodies, nil, core, "", true, thresholds, now)
+	if withCron.FreshCoreRatio == nil || *withCron.FreshCoreRatio != 0 {
+		t.Fatalf("with require_refresh_cron fresh ratio = %v", withCron.FreshCoreRatio)
+	}
+	if withCron.MissingCronPages != 2 {
+		t.Fatalf("with require_refresh_cron missing_cron_pages = %d", withCron.MissingCronPages)
+	}
+	withoutCron := buildPagesReport(ds, bodies, nil, core, "", false, thresholds, now)
+	if withoutCron.FreshCoreRatio == nil || *withoutCron.FreshCoreRatio != 0.5 {
+		t.Fatalf("without require_refresh_cron fresh ratio = %v", withoutCron.FreshCoreRatio)
+	}
+	if withoutCron.MissingCronPages != 2 {
+		t.Fatalf("without require_refresh_cron missing_cron_pages = %d", withoutCron.MissingCronPages)
 	}
 }

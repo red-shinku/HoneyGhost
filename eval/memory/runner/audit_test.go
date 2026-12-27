@@ -35,7 +35,7 @@ func TestRunAuditEndToEnd(t *testing.T) {
 		{id: "kp-conventions", name: "Conventions and patterns", mmID: "mm-conventions", timestamp: "2026-12-25T00:00:00Z", body: strings.Repeat("x", 1200), cron: &cron},
 		{id: "kp-core", name: "Core concepts", mmID: "mm-core", timestamp: "2026-12-26T00:00:00Z", body: strings.Repeat("x", 1200), cron: &cron},
 		{id: "kp-decisions", name: "Key decisions and rationale", mmID: "mm-decisions", timestamp: "2026-12-20T00:00:00Z", body: strings.Repeat("x", 1200), cron: &cron},
-		{id: "kp-index", name: "Initiatives and enhancements", mmID: "mm-index", timestamp: "2026-12-20T00:00:00Z", body: "index [[page:kp-topic-a]] " + strings.Repeat("x", 1200), cron: &cron},
+		{id: "kp-index", name: "Initiatives index", mmID: "mm-index", timestamp: "2026-12-20T00:00:00Z", body: "index [[page:kp-topic-a]] " + strings.Repeat("x", 1200), cron: &cron},
 		{id: "kp-topic-a", name: "Topic A", mmID: "mm-topic-a", timestamp: "2026-12-24T00:00:00Z", body: strings.Repeat("y", 8100), cron: &cron},
 		{id: "kp-topic-b", name: "Topic B", mmID: "mm-topic-b", timestamp: old, stale: true, failedAt: &failedAt, body: "tiny", cron: &emptyCron},
 	}
@@ -117,7 +117,7 @@ func TestRunAuditEndToEnd(t *testing.T) {
 				{ID: "kp-conventions", Kind: "page", Name: "Conventions and patterns", MentalModelID: stringPtr("mm-conventions"), Timestamp: &pages[1].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
 				{ID: "kp-core", Kind: "page", Name: "Core concepts", MentalModelID: stringPtr("mm-core"), Timestamp: &pages[2].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
 				{ID: "kp-decisions", Kind: "page", Name: "Key decisions and rationale", MentalModelID: stringPtr("mm-decisions"), Timestamp: &pages[3].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
-				{ID: "kp-index", Kind: "page", Name: "Initiatives and enhancements", MentalModelID: stringPtr("mm-index"), Timestamp: &pages[4].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
+				{ID: "kp-index", Kind: "page", Name: "Initiatives index", MentalModelID: stringPtr("mm-index"), Timestamp: &pages[4].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
 				{ID: "kf-init", Kind: "folder", Name: "Initiatives", Children: []treeNode{
 					{ID: "kp-topic-a", Kind: "page", Name: "Topic A", MentalModelID: stringPtr("mm-topic-a"), Timestamp: &pages[5].timestamp, Trigger: &modelTrigger{RefreshCron: &cron}},
 					{ID: "kp-topic-b", Kind: "page", Name: "Topic B", MentalModelID: stringPtr("mm-topic-b"), Timestamp: &pages[6].timestamp, IsStale: boolPtr(true), LastRefreshFailedAt: &failedAt, Trigger: &modelTrigger{RefreshCron: &emptyCron}},
@@ -193,6 +193,9 @@ func TestRunAuditEndToEnd(t *testing.T) {
 
 	repo := t.TempDir()
 	cfg := copyRealConfig(t, repo)
+	cfg.CorePages = []string{"Component map", "Conventions and patterns", "Core concepts", "Key decisions and rationale", "Initiatives index"}
+	cfg.InitiativeIndexPage = "Initiatives index"
+	cfg.RequireRefreshCron = true
 	runGit := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
@@ -291,6 +294,9 @@ func TestRunAuditEndToEnd(t *testing.T) {
 	}
 	if report.Pages.InitiativeIndexLinkRatio == nil || *report.Pages.InitiativeIndexLinkRatio != 0.5 || report.Pages.InitiativeIndex.Linked != 1 || report.Pages.InitiativeIndex.Children != 2 {
 		t.Fatalf("index = %+v", report.Pages.InitiativeIndex)
+	}
+	if report.Pages.InitiativeIndex.Page != "Initiatives index" || !report.Pages.InitiativeIndex.IndexFound {
+		t.Fatalf("index page = %+v", report.Pages.InitiativeIndex)
 	}
 	if report.PluginConfig == nil || report.PluginConfig.RetainSessions == nil || *report.PluginConfig.RetainSessions {
 		t.Fatalf("plugin config = %+v", report.PluginConfig)
