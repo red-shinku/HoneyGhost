@@ -1,0 +1,41 @@
+{
+  "bank": "coding-agent::HoneyGhost",
+  "api_url": "http://localhost:8888",
+  "core_pages": [
+    "Component map",
+    "Conventions and patterns",
+    "Core concepts",
+    "Key decisions and rationale",
+    "Initiatives and enhancements"
+  ],
+  "thresholds": {
+    "core_page_age_days": 14,
+    "topic_page_age_days": 30,
+    "oversized_page_chars": 8000,
+    "stub_page_chars": 1000,
+    "top1_min": 0.8,
+    "recall5_min": 0.9,
+    "mrr_min": 0.75,
+    "literal_coverage_min": 0.9,
+    "failed_ops_max": 0,
+    "pending_consolidation_max": 0,
+    "consolidation_lag_days_max": 2,
+    "stale_pages_max": 0,
+    "paused_pages_max": 0,
+    "oversized_pages_max": 0,
+    "stub_pages_max": 0,
+    "missing_cron_pages_max": 0,
+    "initiative_index_link_ratio_min": 0.8,
+    "inject_fail_ratio_max": 0.05,
+    "inject_chars_p95_max": 40000,
+    "llm_tokens_30d_max": 5000000,
+    "usage_credited_min_ratio": 0.2,
+    "usage_calls_min_per_session": 1.0
+  },
+  "windows": {
+    "logs_days": 30,
+    "failed_ops_days": 7,
+    "llm_stats_period": "30d"
+  },
+  "results_dir": ""
+}

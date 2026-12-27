@@ -1,0 +1,44 @@
+{
+  "dimensions": [
+    {
+      "id": "coverage",
+      "weight": 20,
+      "description": "Share of required project knowledge that the memory actually captures."
+    },
+    {
+      "id": "accuracy",
+      "weight": 20,
+      "description": "Whether what the memory states matches the repository truth at the relevant commit."
+    },
+    {
+      "id": "freshness",
+      "weight": 15,
+      "description": "Whether pages, consolidation and refreshes track the current repository state."
+    },
+    {
+      "id": "retrieval",
+      "weight": 15,
+      "description": "Whether agent-style queries find the right knowledge pages at the top of the results."
+    },
+    {
+      "id": "structure",
+      "weight": 10,
+      "description": "Whether pages stay within size, linking and refresh-configuration budgets."
+    },
+    {
+      "id": "governance",
+      "weight": 10,
+      "description": "Health of capture, consolidation, error and usage signals."
+    },
+    {
+      "id": "cost",
+      "weight": 5,
+      "description": "Token and injected-context cost of keeping and using the memory."
+    },
+    {
+      "id": "utility",
+      "weight": 5,
+      "description": "Measured effect of memory on task success and effort in A/B runs."
+    }
+  ]
+}
