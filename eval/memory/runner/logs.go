@@ -124,21 +124,41 @@ type diagLine struct {
 	Chars   *float64 `json:"chars"`
 }
 
+// retrievalTools 是插件用于记忆检索的工具名集合。
+var retrievalTools = map[string]struct{}{
+	"hindsight_search_knowledge_pages": {},
+	"hindsight_read_knowledge_page":    {},
+	"hindsight_list_knowledge_pages":   {},
+	"hindsight_reflect":                {},
+}
+
+func hasRetrievalCall(calls []string) bool {
+	for _, tool := range calls {
+		if _, ok := retrievalTools[tool]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // UsageReport 汇总窗口内该 bank 的 usage.jsonl 记录。
 type UsageReport struct {
-	Available         bool           `json:"available"`
-	Path              string         `json:"path"`
-	WindowDays        int            `json:"window_days"`
-	WindowStart       string         `json:"window_start"`
-	Turns             *int           `json:"turns"`
-	Sessions          *int           `json:"sessions"`
-	CallsTotal        *int           `json:"calls_total"`
-	CallsByTool       map[string]int `json:"calls_by_tool"`
-	CreditedTurns     *int           `json:"credited_turns"`
-	CreditedRatio     *float64       `json:"credited_ratio"`
-	SessionsWithCalls *int           `json:"sessions_with_calls"`
-	CallsPerSession   *float64       `json:"calls_per_session"`
-	Note              string         `json:"note,omitempty"`
+	Available                  bool           `json:"available"`
+	Path                       string         `json:"path"`
+	WindowDays                 int            `json:"window_days"`
+	WindowStart                string         `json:"window_start"`
+	Turns                      *int           `json:"turns"`
+	Sessions                   *int           `json:"sessions"`
+	CallsTotal                 *int           `json:"calls_total"`
+	CallsByTool                map[string]int `json:"calls_by_tool"`
+	CreditedTurns              *int           `json:"credited_turns"`
+	CreditedRatio              *float64       `json:"credited_ratio"`
+	TurnsWithRetrieval         *int           `json:"turns_with_retrieval"`
+	CreditedTurnsWithRetrieval *int           `json:"credited_turns_with_retrieval"`
+	CreditedRatioRetrieval     *float64       `json:"credited_ratio_retrieval"`
+	SessionsWithCalls          *int           `json:"sessions_with_calls"`
+	CallsPerSession            *float64       `json:"calls_per_session"`
+	Note                       string         `json:"note,omitempty"`
 }
 
 // CharStats 描述成功注入时的字符数分布。
@@ -171,6 +191,164 @@ type LogsReport struct {
 	Usage      UsageReport `json:"usage"`
 	Diag       DiagReport  `json:"diag"`
 	Notes      []string    `json:"notes,omitempty"`
+}
+
+const (
+	injectContextWindow = 10 * time.Second
+	injectPairWindow    = 5 * time.Minute
+)
+
+// diagEvent 是窗口内一条已解析的 diag 记录。
+type diagEvent struct {
+	ts      time.Time
+	harness string
+	event   string
+	session string
+	bank    string
+	chars   *float64
+}
+
+func isInjectResultEvent(ev string) bool {
+	return ev == "inject_ok" || ev == "inject_unchanged" || ev == "inject_empty"
+}
+
+func isInjectPagesEvent(ev string) bool {
+	return ev == "inject_pages" || ev == "inject_pages_failed"
+}
+
+// loadDiagEvents 读取窗口内的 diag 记录并按时间升序排列。
+func loadDiagEvents(path string, start time.Time) ([]diagEvent, int, error) {
+	events := []diagEvent{}
+	malformed := 0
+	err := scanJSONL(path, func(raw []byte) error {
+		var line diagLine
+		if err := json.Unmarshal(raw, &line); err != nil {
+			malformed++
+			return nil
+		}
+		t, ok := parseTime(line.TS)
+		if !ok {
+			malformed++
+			return nil
+		}
+		if t.Before(start) {
+			return nil
+		}
+		ev := line.Event
+		if ev == "" {
+			ev = line.Level
+		}
+		if ev == "" {
+			ev = "unknown"
+		}
+		events = append(events, diagEvent{
+			ts:      t,
+			harness: line.Harness,
+			event:   ev,
+			session: line.Session,
+			bank:    line.Bank,
+			chars:   line.Chars,
+		})
+		return nil
+	})
+	sort.SliceStable(events, func(i, j int) bool {
+		return events[i].ts.Before(events[j].ts)
+	})
+	return events, malformed, err
+}
+
+// nearestExplicitBank 返回同 harness 中绝对时间最近的显式 bank；同最小时间差出现不同 bank 时返回空。
+func nearestExplicitBank(events []diagEvent, idx int, window time.Duration) string {
+	best := window + time.Nanosecond
+	bank := ""
+	conflict := false
+	for j := range events {
+		if j == idx || events[j].harness != events[idx].harness || events[j].bank == "" {
+			continue
+		}
+		diff := events[j].ts.Sub(events[idx].ts)
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > window {
+			continue
+		}
+		switch {
+		case diff < best:
+			best = diff
+			bank = events[j].bank
+			conflict = false
+		case diff == best && events[j].bank != bank:
+			conflict = true
+		}
+	}
+	if conflict {
+		return ""
+	}
+	return bank
+}
+
+// pairedResultBank 返回时间上之后第一个同 harness 注入结果事件的最终归属 bank。
+func pairedResultBank(events []diagEvent, idx int, banks []string, window time.Duration) string {
+	for j := idx + 1; j < len(events); j++ {
+		if events[j].harness != events[idx].harness || !isInjectResultEvent(events[j].event) {
+			continue
+		}
+		if events[j].ts.Sub(events[idx].ts) > window {
+			return ""
+		}
+		return banks[j]
+	}
+	return ""
+}
+
+// resolveDiagBanks 按直接字段、上下文锚点、序列配对的顺序解析每条事件的 bank；events 需按时间升序。
+// 上下文锚点解析出带 session 的事件后会把 session→bank 补入映射并迭代解析，序列配对使用最终结果。
+func resolveDiagBanks(events []diagEvent, sessionBank map[string]string) []string {
+	known := make(map[string]string, len(sessionBank))
+	for session, b := range sessionBank {
+		known[session] = b
+	}
+	banks := make([]string, len(events))
+	for {
+		changed := false
+		for i, e := range events {
+			if banks[i] != "" {
+				continue
+			}
+			switch {
+			case e.bank != "":
+				banks[i] = e.bank
+				changed = true
+			case e.session != "" && known[e.session] != "":
+				banks[i] = known[e.session]
+				changed = true
+			}
+		}
+		for i, e := range events {
+			if banks[i] != "" || !isInjectResultEvent(e.event) {
+				continue
+			}
+			b := nearestExplicitBank(events, i, injectContextWindow)
+			if b == "" {
+				continue
+			}
+			banks[i] = b
+			changed = true
+			if e.session != "" && known[e.session] == "" {
+				known[e.session] = b
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	for i, e := range events {
+		if banks[i] == "" && isInjectPagesEvent(e.event) {
+			banks[i] = pairedResultBank(events, i, banks, injectPairWindow)
+		}
+	}
+	return banks
 }
 
 var requiredDiagEvents = []string{
@@ -235,6 +413,8 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 	sessionBank := make(map[string]string)
 	turns := 0
 	credited := 0
+	turnsWithRetrieval := 0
+	creditedTurnsWithRetrieval := 0
 	callsTotal := 0
 	malformedUsage := 0
 	sessionSet := make(map[string]struct{})
@@ -268,6 +448,12 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 		if line.Credited {
 			credited++
 		}
+		if hasRetrievalCall(line.Calls) {
+			turnsWithRetrieval++
+			if line.Credited {
+				creditedTurnsWithRetrieval++
+			}
+		}
 		callsTotal += len(line.Calls)
 		if line.Session != "" && len(line.Calls) > 0 {
 			sessionsWithCalls[line.Session] = struct{}{}
@@ -291,6 +477,8 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 		report.Usage.Sessions = intPtr(len(sessionSet))
 		report.Usage.CallsTotal = intPtr(callsTotal)
 		report.Usage.CreditedTurns = intPtr(credited)
+		report.Usage.TurnsWithRetrieval = intPtr(turnsWithRetrieval)
+		report.Usage.CreditedTurnsWithRetrieval = intPtr(creditedTurnsWithRetrieval)
 		report.Usage.SessionsWithCalls = intPtr(len(sessionsWithCalls))
 		if callsByTool == nil {
 			callsByTool = map[string]int{}
@@ -298,6 +486,9 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 		report.Usage.CallsByTool = callsByTool
 		if turns > 0 {
 			report.Usage.CreditedRatio = floatPtr(round4(float64(credited) / float64(turns)))
+		}
+		if turnsWithRetrieval > 0 {
+			report.Usage.CreditedRatioRetrieval = floatPtr(round4(float64(creditedTurnsWithRetrieval) / float64(turnsWithRetrieval)))
 		}
 		if len(sessionSet) > 0 {
 			report.Usage.CallsPerSession = floatPtr(round2(float64(callsTotal) / float64(len(sessionSet))))
@@ -314,46 +505,7 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 	var injectChars []float64
 	unattributed := 0
 	unattributedCounts := make(map[string]int)
-	malformedDiag := 0
-	diagErr := scanJSONL(diagPath, func(raw []byte) error {
-		var line diagLine
-		if err := json.Unmarshal(raw, &line); err != nil {
-			malformedDiag++
-			return nil
-		}
-		t, ok := parseTime(line.TS)
-		if !ok {
-			malformedDiag++
-			return nil
-		}
-		if t.Before(start) {
-			return nil
-		}
-		ev := line.Event
-		if ev == "" {
-			ev = line.Level
-		}
-		if ev == "" {
-			ev = "unknown"
-		}
-		b := line.Bank
-		if b == "" && line.Session != "" {
-			b = sessionBank[line.Session]
-		}
-		if b == "" {
-			unattributed++
-			unattributedCounts[ev]++
-			return nil
-		}
-		if b != bank {
-			return nil
-		}
-		eventCounts[ev]++
-		if ev == "inject_ok" && line.Chars != nil {
-			injectChars = append(injectChars, *line.Chars)
-		}
-		return nil
-	})
+	diagEvents, malformedDiag, diagErr := loadDiagEvents(diagPath, start)
 	if diagErr != nil {
 		if os.IsNotExist(diagErr) {
 			report.Diag.Note = "diag.jsonl not found"
@@ -363,6 +515,22 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 			notes = append(notes, report.Diag.Note)
 		}
 	} else {
+		banks := resolveDiagBanks(diagEvents, sessionBank)
+		for i, e := range diagEvents {
+			b := banks[i]
+			if b == "" {
+				unattributed++
+				unattributedCounts[e.event]++
+				continue
+			}
+			if b != bank {
+				continue
+			}
+			eventCounts[e.event]++
+			if e.event == "inject_ok" && e.chars != nil {
+				injectChars = append(injectChars, *e.chars)
+			}
+		}
 		report.Diag.Available = true
 		report.Diag.EventCounts = eventCounts
 		report.Diag.UnattributedEvents = intPtr(unattributed)
@@ -381,7 +549,10 @@ func collectLogs(hindsightHome, bank string, logsDays int, now time.Time) LogsRe
 			stats.P95 = &v
 		}
 		report.Diag.InjectChars = stats
-		complete := unattributedCounts["inject_pages"] == 0 && unattributedCounts["inject_pages_failed"] == 0
+		complete := unattributedCounts["inject_pages"] == 0 &&
+			unattributedCounts["inject_pages_failed"] == 0 &&
+			unattributedCounts["inject_ok"] == 0 &&
+			unattributedCounts["inject_unchanged"] == 0
 		report.Diag.InjectAttributionComplete = &complete
 		if !complete {
 			report.Diag.RatioNote = "unattributed injection events present"

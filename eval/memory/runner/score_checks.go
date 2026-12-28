@@ -143,7 +143,7 @@ func buildChecks(in scoreInputs, th Thresholds, requireRefreshCron bool) ([]Chec
 			failedOpsRecent = floatPtr(float64(*audit.Operations.FailedOperationsRecent))
 		}
 		injectFailRatio = audit.Logs.Diag.InjectFailRatio
-		creditedRatio = audit.Logs.Usage.CreditedRatio
+		creditedRatio = audit.Logs.Usage.CreditedRatioRetrieval
 		callsPerSession = audit.Logs.Usage.CallsPerSession
 	}
 	var retainValue *float64
@@ -159,7 +159,7 @@ func buildChecks(in scoreInputs, th Thresholds, requireRefreshCron bool) ([]Chec
 	checks = append(checks, newCheck("failed_operations_recent", "governance", failedOpsRecent, floatPtr(float64(th.FailedOpsMax)), "<=", "failed Hindsight operations in the recent window"))
 	checks = append(checks, newCheck("pending_consolidation", "governance", pendingConsolidation, floatPtr(float64(th.PendingConsolidationMax)), "<=", "pending consolidation items"))
 	checks = append(checks, newCheck("inject_fail_ratio", "governance", injectFailRatio, floatPtr(th.InjectFailRatioMax), "<=", "failed injections / injection attempts"))
-	checks = append(checks, newCheck("usage_credited_ratio", "governance", creditedRatio, floatPtr(th.UsageCreditedMinRatio), ">=", "credited turns / turns in window"))
+	checks = append(checks, newCheck("usage_credited_ratio", "governance", creditedRatio, floatPtr(th.UsageCreditedMinRatio), ">=", "credited retrieval turns / turns with retrieval calls"))
 	checks = append(checks, newCheck("calls_per_session", "governance", callsPerSession, floatPtr(th.UsageCallsMinPerSession), ">=", "memory tool calls per session in window"))
 	checks = append(checks, newCheck("retain_sessions", "governance", retainValue, floatPtr(1), "==", retainNote))
 
@@ -332,7 +332,7 @@ func buildSnapshot(in scoreInputs, verdicts *VerdictMetrics, utility *UtilityMet
 		if in.audit.Logs.Diag.InjectChars != nil {
 			snap["inject_chars_p95"] = in.audit.Logs.Diag.InjectChars.P95
 		}
-		snap["usage_credited_ratio"] = in.audit.Logs.Usage.CreditedRatio
+		snap["usage_credited_ratio"] = in.audit.Logs.Usage.CreditedRatioRetrieval
 		snap["calls_per_session"] = in.audit.Logs.Usage.CallsPerSession
 		if in.audit.LLM != nil {
 			snap["llm_tokens_total"] = in.audit.LLM.TokensTotal

@@ -38,7 +38,7 @@ func passingAudit(now time.Time) *AuditReport {
 		PluginConfig: &PluginConfigReport{RetainSessions: boolPtr(true)},
 		Logs: LogsReport{
 			WindowDays: 30,
-			Usage:      UsageReport{Available: true, CreditedRatio: floatPtr(0.5), CallsPerSession: floatPtr(2)},
+			Usage:      UsageReport{Available: true, CreditedRatio: floatPtr(0.3333), CreditedRatioRetrieval: floatPtr(0.5), CallsPerSession: floatPtr(2)},
 			Diag: DiagReport{
 				Available:       true,
 				InjectFailRatio: floatPtr(0),
@@ -159,6 +159,9 @@ func TestRunScoreWithVerdicts(t *testing.T) {
 	if c := checkByID(t, sc.Checks, "retain_sessions"); c.Status != "pass" {
 		t.Fatalf("retain_sessions = %+v", c)
 	}
+	if c := checkByID(t, sc.Checks, "usage_credited_ratio"); c.Status != "pass" || c.Value == nil || *c.Value != 0.5 || c.Note != "credited retrieval turns / turns with retrieval calls" {
+		t.Fatalf("usage_credited_ratio = %+v", c)
+	}
 	if !hasFailedChecks(sc.Checks) {
 		t.Fatalf("expected failed checks")
 	}
@@ -245,6 +248,9 @@ func TestRunScoreUtilityAndBaseline(t *testing.T) {
 	}
 	if baseline.Snapshot["claims_coverage"] != 0.95 {
 		t.Fatalf("baseline snapshot claims_coverage = %v", baseline.Snapshot["claims_coverage"])
+	}
+	if baseline.Snapshot["usage_credited_ratio"] != 0.5 {
+		t.Fatalf("baseline snapshot usage_credited_ratio = %v", baseline.Snapshot["usage_credited_ratio"])
 	}
 
 	// 第二次运行使用更差的检索结果，验证与最新 baseline 对比。

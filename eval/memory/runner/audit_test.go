@@ -228,13 +228,15 @@ func TestRunAuditEndToEnd(t *testing.T) {
 		"}\n")
 	logsDir := filepath.Join(home, "coding-agents-logs")
 	writeFile(t, filepath.Join(logsDir, "usage.jsonl"),
-		"{\"ts\":\"2026-12-20T00:00:00Z\",\"session\":\"s1\",\"bank\":\"coding-agent::HoneyGhost\",\"turn\":1,\"calls\":[\"a\",\"b\"],\"credited\":true}\n"+
+		"{\"ts\":\"2026-12-20T00:00:00Z\",\"session\":\"s1\",\"bank\":\"coding-agent::HoneyGhost\",\"turn\":1,\"calls\":[\"hindsight_search_knowledge_pages\",\"hindsight_read_knowledge_page\"],\"credited\":true}\n"+
 			"{\"ts\":\"2026-12-21T00:00:00Z\",\"session\":\"s1\",\"bank\":\"coding-agent::HoneyGhost\",\"turn\":2,\"calls\":[],\"credited\":false}\n"+
-			"{\"ts\":\"2026-12-22T00:00:00Z\",\"session\":\"s2\",\"bank\":\"coding-agent::HoneyGhost\",\"turn\":1,\"calls\":[\"a\"],\"credited\":false}\n"+
-			"{\"ts\":\"2026-12-22T00:00:00Z\",\"session\":\"s3\",\"bank\":\"other\",\"turn\":1,\"calls\":[\"x\"],\"credited\":false}\n")
+			"{\"ts\":\"2026-12-22T00:00:00Z\",\"session\":\"s2\",\"bank\":\"coding-agent::HoneyGhost\",\"turn\":1,\"calls\":[\"hindsight_reflect\"],\"credited\":false}\n"+
+			"{\"ts\":\"2026-12-22T00:00:00Z\",\"session\":\"s3\",\"bank\":\"other\",\"turn\":1,\"calls\":[\"hindsight_search_knowledge_pages\"],\"credited\":false}\n")
 	writeFile(t, filepath.Join(logsDir, "diag.jsonl"),
 		"{\"ts\":\"2026-12-20T00:00:00Z\",\"session\":\"s1\",\"event\":\"inject_ok\",\"chars\":100}\n"+
 			"{\"ts\":\"2026-12-20T00:00:00Z\",\"session\":\"s1\",\"event\":\"inject_ok\",\"chars\":300}\n"+
+			"{\"ts\":\"2026-12-20T00:00:01Z\",\"harness\":\"dsh\",\"event\":\"inject_pages\"}\n"+
+			"{\"ts\":\"2026-12-20T00:00:02Z\",\"harness\":\"dsh\",\"bank\":\"coding-agent::HoneyGhost\",\"event\":\"inject_empty\"}\n"+
 			"{\"ts\":\"2026-12-21T00:00:00Z\",\"session\":\"s2\",\"event\":\"inject_unchanged\"}\n"+
 			"{\"ts\":\"2026-12-21T00:00:00Z\",\"session\":\"s2\",\"event\":\"inject_pages_failed\"}\n"+
 			"{\"ts\":\"2026-12-21T00:00:00Z\",\"bank\":\"coding-agent::HoneyGhost\",\"event\":\"pages_failed\"}\n"+
@@ -336,8 +338,14 @@ func TestRunAuditEndToEnd(t *testing.T) {
 	if usage.CallsPerSession == nil || *usage.CallsPerSession != 1.5 || usage.CreditedRatio == nil || *usage.CreditedRatio != 0.3333 {
 		t.Fatalf("usage ratios = %+v", usage)
 	}
+	if usage.TurnsWithRetrieval == nil || *usage.TurnsWithRetrieval != 2 || usage.CreditedTurnsWithRetrieval == nil || *usage.CreditedTurnsWithRetrieval != 1 || usage.CreditedRatioRetrieval == nil || *usage.CreditedRatioRetrieval != 0.5 {
+		t.Fatalf("usage retrieval ratios = %+v", usage)
+	}
 	if !report.Logs.Diag.Available || *report.Logs.Diag.InjectFailRatio != 0.25 || *report.Logs.Diag.UnattributedEvents != 1 {
 		t.Fatalf("diag = %+v", report.Logs.Diag)
+	}
+	if report.Logs.Diag.EventCounts["inject_pages"] != 1 || report.Logs.Diag.EventCounts["inject_empty"] != 1 {
+		t.Fatalf("diag paired event counts = %v", report.Logs.Diag.EventCounts)
 	}
 	if report.Logs.Diag.UnattributedEventCounts["pages_ok"] != 1 || report.Logs.Diag.InjectAttributionComplete == nil || !*report.Logs.Diag.InjectAttributionComplete || report.Logs.Diag.RatioNote != "" {
 		t.Fatalf("diag attribution = %+v", report.Logs.Diag)
