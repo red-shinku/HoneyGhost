@@ -1,30 +1,30 @@
-{"id": "Q-001", "query": "数据面采集到引擎之间的事件怎么通知，空闲时怎么避免忙轮询", "type": "locate", "expected_pages": ["数据面事件通道：EventChannel 与 epoll 唤醒"], "notes": "EventChannel/EventLoop、eventfd 合并唤醒与取空阻塞"}
-{"id": "Q-002", "query": "为什么 EventWakeup 的 consume 之后必须复查数据源，会不会丢唤醒", "type": "why", "expected_pages": ["数据面事件通道：EventChannel 与 epoll 唤醒"], "notes": "通知权 pending、consume 后复查、多余就绪不丢数据"}
-{"id": "Q-003", "query": "ProcessManager 和 ContextManager 的存储为什么拆出去，Store 怎么划分", "type": "locate", "expected_pages": ["控制平面存储层独立（ProcessManager / ContextManager → Store）"], "notes": "Store 存储层独立"}
-{"id": "Q-004", "query": "README 说支持 kernel 5.11 以上，哪些版本实际能加载全部探针", "type": "why", "expected_pages": ["内核 5.11+ 探针兼容矩阵"], "notes": "探针兼容矩阵与实测结论"}
-{"id": "Q-005", "query": "事件 TYPE 和 SUBTYPE 的编号怎么分，新增事件要守什么规则", "type": "contract", "expected_pages": ["事件模型收敛与语义补全（plan16）", "概念：事件模型与语义层"], "notes": "TYPE/SUBTYPE 编号与跨层一致性"}
-{"id": "Q-006", "query": "ringbuf 原始事件由谁聚合，语义各条线怎么轮转", "type": "locate", "expected_pages": ["Collector/Semantic 聚合单线程与 ringbuf 唤醒"], "notes": "Collector/Semantic 单线程聚合与 ringbuf 唤醒"}
-{"id": "Q-007", "query": "BPF 程序加载和 map 读写封装在哪，为什么 collector 不直接碰 libbpf", "type": "contract", "expected_pages": ["BPF 程序加载器与 Reader/Writer"], "notes": "bpf_loader 模块、Reader/Writer 与依赖方向"}
-{"id": "Q-008", "query": "hghost events 把事件写文件用什么参数，stdout 还会输出吗", "type": "contract", "expected_pages": ["CLI events 落盘（-w）"], "notes": "-w/--write、--tee 与 stdout 行为"}
-{"id": "Q-009", "query": "CLI 事件流一条消息最多和默认带多少条事件，丢的事件在哪里统计", "type": "contract", "expected_pages": ["CLI 事件流批量投递与运行期丢事件统计"], "notes": "--batch 与运行期丢事件统计"}
-{"id": "Q-010", "query": "CLI 服务端怎么接入 agent，组件名和配置项有哪些", "type": "locate", "expected_pages": ["CLI 服务端接入（第一版）"], "notes": "CLI 服务端组件与配置"}
-{"id": "Q-011", "query": "agent 镜像瘦身都剪掉了什么，怎么验证体积效果", "type": "why", "expected_pages": ["agent 镜像体积优化（plan14）"], "notes": "镜像剪枝与体积验证"}
-{"id": "Q-012", "query": "workqueue 的函数名怎么符号化，text 页关注表怎么增量更新", "type": "locate", "expected_pages": ["workqueue 模块 text 页关注与符号化增量刷新"], "notes": "workqueue text 页关注与符号化"}
-{"id": "Q-013", "query": "kthread、io_uring、workqueue、net、umh 这些事件覆盖做到什么程度，还缺什么", "type": "risk", "expected_pages": ["内核侧事件覆盖（0.2.0）", "组件：内核采集与数据面"], "notes": "内核侧事件覆盖状态与缺口"}
-{"id": "Q-014", "query": "事件流分段压测程序怎么跑，测哪些分段，结果看什么", "type": "locate", "expected_pages": ["用户态事件流分段压测程序（test/bench）"], "notes": "分段压测程序与指标"}
-{"id": "Q-015", "query": "进程启动时先 seed 哪些状态，父先子后的初始化计划怎么落地", "type": "locate", "expected_pages": ["系统初始化落地方案（features #1）"], "notes": "系统初始化与 seed 计划"}
-{"id": "Q-016", "query": "日志怎么统一封装，为什么用 spdlog，配置项在哪", "type": "locate", "expected_pages": ["统一日志封装（spdlog 后端）"], "notes": "统一日志封装与后端"}
-{"id": "Q-017", "query": "各组件怎么通过工厂构造，装配层第三阶段怎么组织", "type": "contract", "expected_pages": ["装配层与模块工厂（第三阶段）"], "notes": "模块工厂与装配层"}
-{"id": "Q-018", "query": "初始化窗口为什么收紧，R1–R3 重构改了什么", "type": "why", "expected_pages": ["装配层重构 R1–R3 与初始化窗口收紧"], "notes": "初始化窗口与装配层重构"}
-{"id": "Q-019", "query": "什么角色的事件默认不采集，黑名单和白名单谁优先", "type": "why", "expected_pages": ["角色过滤默认策略反转为默认捕获"], "notes": "默认捕获、黑名单/白名单优先级"}
-{"id": "Q-020", "query": "CLI 订阅事件能按哪些字段过滤，表达式和字段维度怎么组合", "type": "contract", "expected_pages": ["运行时事件订阅过滤强化"], "notes": "订阅过滤字段与表达式"}
-{"id": "Q-021", "query": "HNG_CONFIG 环境变量怎么覆盖配置，未知配置项会怎样", "type": "convention", "expected_pages": ["配置来源：文件与环境变量"], "notes": "配置优先级与环境变量"}
-{"id": "Q-022", "query": "镜像发到哪些仓库，tag 规则是什么，什么时候推进 latest", "type": "convention", "expected_pages": ["CI/CD 与发布维护（镜像双仓库）"], "notes": "镜像双仓库、tag 与 latest"}
-{"id": "Q-023", "query": "clang-format 的 include 排序为什么关掉，ctest 目标怎么注册", "type": "convention", "expected_pages": ["约定：代码结构与接口", "约定：测试、错误处理与并发", "约定：流程、构建与发布"], "notes": "格式约定与测试注册"}
-{"id": "Q-024", "query": "容器部署时 AppArmor、SELinux 和 capabilities 怎么配", "type": "risk", "expected_pages": ["约定：流程、构建与发布", "决策：配置、构建与运行安全"], "notes": "部署安全约束与决策"}
-{"id": "Q-025", "query": "initiatives 总览：已经完成和正在进行的工作", "type": "locate", "expected_pages": ["Initiatives index"], "notes": "总体工作线与状态"}
-{"id": "Q-026", "query": "运行时加固：capabilities 和 AppArmor MAC policy 的取舍理由", "type": "why", "expected_pages": ["决策：配置、构建与运行安全"], "notes": "运行时加固的决策理由"}
-{"id": "Q-027", "query": "HoneyGhost 各层模块分别负责什么，怎么依赖", "type": "locate", "expected_pages": ["组件：内核采集与数据面", "组件：控制平面与角色/上下文", "组件：查询面、装配与构建"], "notes": "模块职责与依赖关系"}
-{"id": "Q-028", "query": "怎么在不丢事件的前提下让整条数据面空闲下来，原来是哪两个问题导致的 100% CPU 和 1ms 睡眠", "type": "why", "expected_pages": ["数据面事件通道：EventChannel 与 epoll 唤醒", "Collector/Semantic 聚合单线程与 ringbuf 唤醒"], "notes": "空闲策略统一与原有问题"}
-{"id": "Q-029", "query": "为什么 contextID 只能用于事件归因，进程最终归属应该查哪里", "type": "why", "expected_pages": ["概念：进程、上下文与角色", "决策：运行时与控制平面"], "notes": "lookup_contextID 的边界"}
-{"id": "Q-030", "query": "被 SIGTERM 杀掉的进程会从 role 成员里消失吗，退出是在哪里检测的", "type": "risk", "expected_pages": ["内核侧事件覆盖（0.2.0）", "决策：内核探针与事件模型", "决策：运行时与控制平面"], "notes": "进程退出检测覆盖信号终止"}
+{"id":"Q-001","query":"数据面采集到引擎之间的事件怎么通知，空闲时怎么避免忙轮询","type":"locate","expected_pages":["数据面事件通道：EventChannel 与 epoll 唤醒","组件：事件通道与事件循环","架构：数据面事件流"],"notes":"EventChannel/EventLoop、eventfd 合并唤醒与取空阻塞"}
+{"id":"Q-002","query":"为什么 EventWakeup 的 consume 之后必须复查数据源，会不会丢唤醒","type":"why","expected_pages":["数据面事件通道：EventChannel 与 epoll 唤醒","组件：事件通道与事件循环"],"notes":"通知权 pending、consume 后复查、多余就绪不丢数据"}
+{"id":"Q-003","query":"ProcessManager 和 ContextManager 的存储为什么拆出去，Store 怎么划分","type":"locate","expected_pages":["控制平面存储层独立（ProcessManager / ContextManager → Store）","模块：控制平面（control_plane）"],"notes":"Store 存储层独立"}
+{"id":"Q-004","query":"README 说支持 kernel 5.11 以上，哪些版本实际能加载全部探针","type":"why","expected_pages":["内核 5.11+ 探针兼容矩阵","概念：内核子系统探针"],"notes":"探针兼容矩阵与实测结论"}
+{"id":"Q-005","query":"事件 TYPE 和 SUBTYPE 的编号怎么分，新增事件要守什么规则","type":"contract","expected_pages":["事件模型收敛与语义补全（plan16）","概念：事件模型"],"notes":"TYPE/SUBTYPE 编号与跨层一致性"}
+{"id":"Q-006","query":"ringbuf 原始事件由谁聚合，语义各条线怎么轮转","type":"locate","expected_pages":["Collector/Semantic 聚合单线程与 ringbuf 唤醒","模块：事件收集与聚合（collector）","模块：语义层（semantic）"],"notes":"Collector/Semantic 单线程聚合与 ringbuf 唤醒"}
+{"id":"Q-007","query":"BPF 程序加载和 map 读写封装在哪，为什么 collector 不直接碰 libbpf","type":"contract","expected_pages":["BPF 程序加载器与 Reader/Writer","模块：BPF 程序加载器（bpf_loader）"],"notes":"bpf_loader 模块、Reader/Writer 与依赖方向"}
+{"id":"Q-008","query":"hghost events 把事件写文件用什么参数，stdout 还会输出吗","type":"contract","expected_pages":["CLI events 落盘（-w）","架构：查询链路与事件订阅"],"notes":"-w/--write、--tee 与 stdout 行为"}
+{"id":"Q-009","query":"CLI 事件流一条消息最多和默认带多少条事件，丢的事件在哪里统计","type":"contract","expected_pages":["CLI 事件流批量投递与运行期丢事件统计","架构：查询链路与事件订阅","概念：查询面"],"notes":"--batch 与运行期丢事件统计"}
+{"id":"Q-010","query":"CLI 服务端怎么接入 agent，组件名和配置项有哪些","type":"locate","expected_pages":["CLI 服务端接入（第一版）","架构：查询链路与事件订阅"],"notes":"CLI 服务端组件与配置"}
+{"id":"Q-011","query":"agent 镜像瘦身都剪掉了什么，怎么验证体积效果","type":"why","expected_pages":["agent 镜像体积优化（plan14）","运维：构建、依赖、CI 与发布"],"notes":"镜像剪枝与体积验证"}
+{"id":"Q-012","query":"workqueue 的函数名怎么符号化，text 页关注表怎么增量更新","type":"locate","expected_pages":["workqueue 模块 text 页关注与符号化增量刷新","模块：语义层（semantic）"],"notes":"workqueue text 页关注与符号化"}
+{"id":"Q-013","query":"kthread、io_uring、workqueue、net、umh 这些事件覆盖做到什么程度，还缺什么","type":"risk","expected_pages":["内核侧事件覆盖（0.2.0）","概念：内核子系统探针","模块：事件收集与聚合（collector）"],"notes":"内核侧事件覆盖状态与缺口"}
+{"id":"Q-014","query":"事件流分段压测程序怎么跑，测哪些分段，结果看什么","type":"locate","expected_pages":["用户态事件流分段压测程序（test/bench）"],"notes":"分段压测程序与指标"}
+{"id":"Q-015","query":"进程启动时先 seed 哪些状态，父先子后的初始化计划怎么落地","type":"locate","expected_pages":["系统初始化落地方案（features #1）","架构：装配层与模块工厂","模块：控制平面（control_plane）"],"notes":"系统初始化与 seed 计划"}
+{"id":"Q-016","query":"日志怎么统一封装，为什么用 spdlog，配置项在哪","type":"locate","expected_pages":["统一日志封装（spdlog 后端）","运维：配置加载与覆盖"],"notes":"统一日志封装与后端"}
+{"id":"Q-017","query":"各组件怎么通过工厂构造，装配层第三阶段怎么组织","type":"contract","expected_pages":["装配层与模块工厂（第三阶段）","架构：装配层与模块工厂"],"notes":"模块工厂与装配层"}
+{"id":"Q-018","query":"初始化窗口为什么收紧，R1–R3 重构改了什么","type":"why","expected_pages":["装配层重构 R1–R3 与初始化窗口收紧","架构：装配层与模块工厂"],"notes":"初始化窗口与装配层重构"}
+{"id":"Q-019","query":"什么角色的事件默认不采集，黑名单和白名单谁优先","type":"why","expected_pages":["角色过滤默认策略反转为默认捕获","模块：角色发现与过滤（role_discovery / role_filter）"],"notes":"默认捕获、黑名单/白名单优先级"}
+{"id":"Q-020","query":"CLI 订阅事件能按哪些字段过滤，表达式和字段维度怎么组合","type":"contract","expected_pages":["运行时事件订阅过滤强化","概念：查询面","架构：查询链路与事件订阅"],"notes":"订阅过滤字段与表达式"}
+{"id":"Q-021","query":"HNG_CONFIG 环境变量怎么覆盖配置，未知配置项会怎样","type":"convention","expected_pages":["配置来源：文件与环境变量","运维：配置加载与覆盖"],"notes":"配置优先级与环境变量"}
+{"id":"Q-022","query":"镜像发到哪些仓库，tag 规则是什么，什么时候推进 latest","type":"convention","expected_pages":["CI/CD 与发布维护（镜像双仓库）","运维：构建、依赖、CI 与发布"],"notes":"镜像双仓库、tag 与 latest"}
+{"id":"Q-023","query":"clang-format 的 include 排序为什么关掉，ctest 目标怎么注册","type":"convention","expected_pages":["约定：代码结构与接口","约定：测试、错误处理与并发","运维：构建、依赖、CI 与发布"],"notes":"格式约定与测试注册"}
+{"id":"Q-024","query":"容器部署时 AppArmor、SELinux 和 capabilities 怎么配","type":"risk","expected_pages":["运维：容器部署与运行安全","决策：构建、部署与运行安全"],"notes":"部署安全约束与决策"}
+{"id":"Q-025","query":"initiatives 总览：已经完成和正在进行的工作","type":"locate","expected_pages":["Initiatives index"],"notes":"总体工作线与状态"}
+{"id":"Q-026","query":"运行时加固：capabilities 和 AppArmor MAC policy 的取舍理由","type":"why","expected_pages":["决策：构建、部署与运行安全","运维：容器部署与运行安全"],"notes":"运行时加固的决策理由"}
+{"id":"Q-027","query":"HoneyGhost 各层模块分别负责什么，怎么依赖","type":"locate","expected_pages":["架构：系统总览与模块地图"],"notes":"模块职责与依赖关系"}
+{"id":"Q-028","query":"怎么在不丢事件的前提下让整条数据面空闲下来，原来是哪两个问题导致的 100% CPU 和 1ms 睡眠","type":"why","expected_pages":["数据面事件通道：EventChannel 与 epoll 唤醒","Collector/Semantic 聚合单线程与 ringbuf 唤醒","组件：事件通道与事件循环","架构：数据面事件流"],"notes":"空闲策略统一与原有问题"}
+{"id":"Q-029","query":"为什么 contextID 只能用于事件归因，进程最终归属应该查哪里","type":"why","expected_pages":["概念：进程、上下文与角色","模块：上下文维护（context_maintainer）","模块：控制平面（control_plane）","决策：控制面与归属"],"notes":"lookup_contextID 的边界"}
+{"id":"Q-030","query":"被 SIGTERM 杀掉的进程会从 role 成员里消失吗，退出是在哪里检测的","type":"risk","expected_pages":["内核侧事件覆盖（0.2.0）","概念：进程、上下文与角色","模块：控制平面（control_plane）","决策：控制面与归属"],"notes":"进程退出检测覆盖信号终止"}
