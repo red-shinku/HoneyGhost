@@ -169,6 +169,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  claims     evaluate literal claims in assets/claims.jsonl")
 	fmt.Fprintln(os.Stderr, "  sample     write packets/claims-review.json for agent-review claims")
 	fmt.Fprintln(os.Stderr, "  score      compute scorecard.json and report.md from existing run outputs")
+	fmt.Fprintln(os.Stderr, "  pilot      write pilot.json offline from content-review.json and/or graded-retrieval.json")
 	fmt.Fprintln(os.Stderr, "  evaluate   run audit, retrieval, claims and score in one run")
 }
 
@@ -195,6 +196,14 @@ func runCommand(cmd string, args []string, now time.Time) (int, error) {
 			return 2, nil
 		}
 		return 2, err
+	}
+	if cmd == "pilot" {
+		if baselineSet {
+			return 2, fmt.Errorf("pilot does not support --write-baseline")
+		}
+		if flagWasSet(fs, "strict") {
+			return 2, fmt.Errorf("pilot does not support --strict")
+		}
 	}
 	app, err := newApp(cf, baselineSet, now)
 	if err != nil {
@@ -247,6 +256,13 @@ func runCommand(cmd string, args []string, now time.Time) (int, error) {
 		if app.Strict && hasFailedChecks(result.Scorecard.Checks) {
 			return 1, nil
 		}
+		return 0, nil
+	case "pilot":
+		path, err := runPilot(app)
+		if err != nil {
+			return 1, err
+		}
+		fmt.Printf("pilot: %s\n", path)
 		return 0, nil
 	case "evaluate":
 		if _, err := runAudit(ctx, app); err != nil {

@@ -1,6 +1,6 @@
 # 记忆质量评估（eval/memory）
 
-只读评估 Hindsight 记忆库（bank `coding-agent::HoneyGhost`）当前质量；所有命令只发 GET 请求，不修改记忆、页面或服务端数据。评测资产与运行产物分离：资产进仓库并随代码评审，运行产物落本地。
+只读评估 Hindsight 记忆库（bank `coding-agent::HoneyGhost`）当前质量；联网命令只发 GET 请求，不修改记忆、页面或服务端数据。评测资产与运行产物分离：资产进仓库并随代码评审，运行产物落本地。
 
 ## 目录
 
@@ -12,6 +12,7 @@ eval/memory/
   runner/                 # Go 1.24 标准库实现，module hng-memory-eval
   workflows/accuracy.md   # agent 断言复核工作流
   workflows/task-ab.md    # A/B 任务实验协议
+  workflows/pilot.md      # 内容与分级检索的离线试评
   assets/                 # 只读输入：claims.jsonl / queries.jsonl / tasks.jsonl
   baselines/              # 可选：人工确认后的基线快照
 ```
@@ -51,6 +52,14 @@ export HINDSIGHT_HOME=/path/to/.hindsight
 | `--limit` | 全部 | `sample` 最多取前 N 条 `check.type=agent` 的断言 |
 
 宿主 Go 1.24.4 可直接跑；`run.sh` 已强制 `GOWORK=off`（仓库根 `go.work` 要求 1.26.3）。
+
+### 离线试评（pilot）
+
+```sh
+./eval/memory/run.sh pilot --results-dir /tmp/mem-eval --run-id pilot-demo
+```
+
+先在 `<results-dir>/<run-id>/` 准备 `content-review.json`（内容复核）或 `graded-retrieval.json`（分级检索）；两个输入分别可选，但至少提供一个。`pilot` 不联网，只输出同目录下的 `pilot.json`（`version: 1`）。不支持 `--strict` 或 `--write-baseline`，不参与 `score` / `evaluate` 或旧基线；旧指标口径不变。输入示例和判定规则见 [pilot 工作流](workflows/pilot.md)。
 
 ## 资产 schema（只读）
 
@@ -117,7 +126,7 @@ export HINDSIGHT_HOME=/path/to/.hindsight
 
 ## 运行产物
 
-`<run-dir>/` 下按需生成：`audit.json`、`retrieval.json`、`claims.json`、`packets/claims-review.json`、`scorecard.json`、`report.md`。输入文件：`verdicts.json`、`task_results.json`。所有子命令都会打印 `run dir: <path>`。
+`<run-dir>/` 下按需生成：`audit.json`、`retrieval.json`、`claims.json`、`packets/claims-review.json`、`scorecard.json`、`report.md`。输入文件：`verdicts.json`、`task_results.json`。离线试评的独立产物为 `pilot.json`。所有子命令都会打印 `run dir: <path>`。
 
 ## 已知限制
 
