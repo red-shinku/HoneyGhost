@@ -117,8 +117,7 @@ image:
 		-t $(IMAGE_PREFIX)/honeyghost-containerd-bridge:$(IMAGE_VERSION) \
 		$(BRIDGE_DIR)
 
-# 只清 .gitignore 覆盖的产物。kernel/include/vmlinux.h 不删：重生成需 bpftool，
-# 且内核未升级前其内容有效。
+# 只清 .gitignore 覆盖的构建产物。
 clean:
 	$(CMAKE) -E remove_directory $(BUILD_DIR)
 	$(CMAKE) -E remove_directory $(BIN_DIR)

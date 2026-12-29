@@ -139,7 +139,7 @@ Other container security settings remain at their defaults: the agent needs to w
 ## Known Limitations
 
 - **x86_64 only**: the probes in `kernel/CMakeLists.txt` hardcode `-D__TARGET_ARCH_x86`.
-- **Image is tied to the build machine's kernel**: `vmlinux.h` is generated from the build machine's BTF, so artifacts are not byte-identical across builds; probes relocate against the target host's BTF, so one image runs on any kernel 5.11 or newer.
+- **Target host BTF required**: image builds use the repository's x86_64 type definitions, but CO-RE relocation still needs the target kernel's BTF.
 - **CLI socket is owned by root**: the socket is created by root inside the container, so non-root host users need `sudo` to connect.
 - **Stale sockets**: after the container is force-killed, socket files remain under `/run/honeyghost`; before restarting,
   `sudo rm -f /run/honeyghost/*.sock`.

@@ -9,8 +9,8 @@
  * @date 2026.12.07
  */
 
-#include "kernel/include/vmlinux.h"
-#include "kernel/src/vmlinux_field.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
+#include "kernel/src/compat/net_uapi.h"
 
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/net_event.h"

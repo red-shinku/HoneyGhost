@@ -9,7 +9,7 @@
  * @date 2026.12.10
  */
 
-#include "kernel/include/vmlinux.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/umh_event.h"

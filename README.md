@@ -212,14 +212,14 @@ make test-go # Go unit tests
 A first build inside the dev container:
 
 ```sh
-make ebpf                  # generate vmlinux.h and *.skel.h
+make ebpf                  # build eBPF probes and generate *.skel.h
 scripts/install-userver.sh # install userver into the container volume
 make agent
 make go
 ```
 
-`vmlinux.h` is generated from the build host's BTF, so artifacts built on
-different kernels are not byte-identical.
+Probes build against `kernel/src/compat/vmlinux_x86_64.h` without the build
+host's BTF. CO-RE relocation still requires the target kernel's BTF.
 
 The CLI server is enabled by default, which makes `make agent` require userver.
 Point CMake at an existing install with `-Duserver_ROOT=<prefix>`, or disable
