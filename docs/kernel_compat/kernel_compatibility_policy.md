@@ -6,7 +6,7 @@
 
 - 构建使用仓库固定的架构类型基线，不读取构建机 BTF。差异字段用 `___hng` CO-RE 私有视图，用户 ABI 用独立定宽定义。探针调用按语义命名的接口；不改变事件 ABI。
 - BPF 侧用 `bpf_core_field_exists`、`bpf_core_type_exists`、`bpf_core_enum_value_exists` 选择可重定位分支；检查宽度、位域和编码。缺字段与读取失败分开处理，身份、关联键、清理条件不得用默认值冒充。
-- Loader 将能力事实（`KernelCapabilities`）与启用决策（`ProbePlan`）分开。注册对象前确定启用线；open 后、load 前按方案选互斥实现、裁剪程序，核对状态的写入、消费和清理是否配套。记录原因和覆盖损失，零挂载不算启用。
+- Loader 将能力事实（`KernelCapabilities`）与启用决策（`ProbePlan`）分开。先登记候选 loader，open 后按对象的实际 section 检测挂点、选择互斥实现，核对状态的写入、消费和清理是否配套。load 前按方案裁剪程序，整线禁用则直接释放骨架；prepare 后按启用集合接线。记录原因和覆盖损失，零挂载不算启用。
 - 只有确认缺失才降级。检测报错、未知依赖、设置 autoload 失败、意外 load/attach 失败均报告并中止，释放已取得的资源。
 - 禁用须同时消除不可用指令、重定位、外部引用和 map 创建依赖；只跳过 attach 不够。按方案校验 map。整对象停用需另确认装配接线：只为启用线创建读写端、同步过滤、播种 epoch；无 workqueue 时使用不带 `page_watch` 的 `add_syscall_line`。
 

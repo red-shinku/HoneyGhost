@@ -1,11 +1,12 @@
 /**
  * @file probe_attach.hpp
- * @brief BPF 程序的可选探针挂载设施
- * @note 仅供 agent/bpf_loader/src 内部使用。
+ * @brief 声明 BPF 对象的挂点检测、启用方案应用和探针挂载接口。
  */
 
 #ifndef HNG_BPF_LOADER_PROBE_ATTACH_HPP_
 #define HNG_BPF_LOADER_PROBE_ATTACH_HPP_
+
+#include "agent/bpf_loader/src/compat/probe_plan.hpp"
 
 #include <bpf/libbpf.h>
 
@@ -15,34 +16,24 @@
 namespace hng::detail {
 
 /**
- * @brief 关闭 tracepoint 不存在的程序的 autoload
- * @param obj 已打开、尚未加载的 BPF 对象
- * @param tracefs_root tracefs 根；为空表示无法判定，不关闭任何程序
- * @return 被关闭 autoload 的程序数
- * @note 只处理 section 形如 tracepoint/<group>/<event> 的程序；
- *       必须在 bpf_object__load 之前调用。
+ * @brief 采集已打开对象的 tracepoint 与 kprobe/kretprobe 挂点能力。
+ * @note 显式空 kallsyms 路径关闭符号预检；只读取对象实际需要的检测源。
+ * @throws std::exception 检测源不可用、格式错误或 section 无法识别。
  */
-int skip_missing_tracepoints(bpf_object* obj,
-                             const std::filesystem::path& tracefs_root);
+KernelCapabilities detect_capabilities(bpf_object* obj,
+                                       const std::filesystem::path& tracefs_root,
+                                       const std::filesystem::path& kallsyms);
 
 /**
- * @brief 关闭 kallsyms 中不存在的 kprobe/kretprobe 程序的 autoload
- * @param obj 已打开、尚未加载的 BPF 对象
- * @param kallsyms kallsyms 文件路径；为空或不可读时不关闭任何程序
- * @return 被关闭 autoload 的程序数
- * @note 只处理 section 形如 kprobe/<symbol> 或 kretprobe/<symbol> 的程序；
- *       section 中的 +offset 后缀会被剥离。必须在 bpf_object__load 之前调用。
+ * @brief 在 load 前关闭计划裁剪的程序，整线禁用时不操作对象。
+ * @return 跳过的程序数，含同一 section 下的各个程序。
+ * @throws std::exception 计划无效或关闭 autoload 失败，调用方须销毁对象。
  */
-int skip_missing_kprobes(bpf_object* obj, const std::filesystem::path& kallsyms);
+std::size_t apply_probe_plan(bpf_object* obj, const ProbePlan& plan);
 
 /**
- * @brief 逐个挂载已 autoload 的程序
- * @param obj 已加载的 BPF 对象
- * @param links 输出：成功挂载的链接，由调用方用 bpf_link__destroy 释放
- * @return 挂载失败的程序数
- * @note 单个程序失败不中断后续程序；obj 为空时返回 0。
- * @note 挂载完成后校验每个已挂载的 sys_enter_<x> 是否有已挂载的
- *       sys_exit_<x>，不匹配只记 warn，不影响返回值与统计。
+ * @brief 挂载全部 autoload 程序，成功的链接由调用方释放。
+ * @return 挂载失败的程序数；调用方负责失败回滚。
  */
 int attach_programs(bpf_object* obj, std::vector<bpf_link*>& links);
 

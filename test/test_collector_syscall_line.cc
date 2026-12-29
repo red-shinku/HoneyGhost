@@ -270,7 +270,7 @@ void verify_line(const std::filesystem::path& tracefs_root)
 {
     reset_stub();
     hng::EventChannel<syscall_event> channel(4);
-    auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs_root);
+    auto loader = hng::BpfLoaderFactory::create_syscall_probe({tracefs_root, {}});
     REQUIRE(loader->prepare());
     SyscallEventCollector collector(channel.writer(), loader->maps());
 
@@ -381,7 +381,7 @@ void verify_record_framing(const std::filesystem::path& tracefs_root)
     reset_stub();
     reset_consume();
     hng::EventChannel<syscall_event> channel(16);
-    auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs_root);
+    auto loader = hng::BpfLoaderFactory::create_syscall_probe({tracefs_root, {}});
     REQUIRE(loader->prepare());
     SyscallEventCollector collector(channel.writer(), loader->maps());
     REQUIRE(collector.prepare());
@@ -465,19 +465,13 @@ void verify_skipped_stats()
     REQUIRE(!tracefs.root.empty());
     add_syscall_programs(tracefs);
     const auto& sections = hng_test_program_sections(kSkeleton);
-    std::string missing;
-    for (const std::string& section : sections) {
-        if (section.rfind("tracepoint/", 0) == 0) {
-            missing = section;
-            break;
-        }
-    }
-    REQUIRE(!missing.empty());
+    const std::string missing = "tracepoint/task/task_rename";
     tracefs.remove(missing);
 
     {
         hng::EventChannel<syscall_event> channel(4);
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader =
+            hng::BpfLoaderFactory::create_syscall_probe({tracefs.root, {}});
         REQUIRE(loader->prepare());
         SyscallEventCollector collector(channel.writer(), loader->maps());
         REQUIRE(collector.prepare());
@@ -506,7 +500,8 @@ void verify_attach_failure_stats()
 
     {
         hng::EventChannel<syscall_event> channel(4);
-        auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs.root);
+        auto loader =
+            hng::BpfLoaderFactory::create_syscall_probe({tracefs.root, {}});
         REQUIRE(loader->prepare());
         SyscallEventCollector collector(channel.writer(), loader->maps());
         REQUIRE(collector.prepare());
@@ -533,7 +528,7 @@ void verify_prepare_failure_cleanup(const std::filesystem::path& tracefs_root)
 {
     reset_stub();
     hng::EventChannel<syscall_event> channel(4);
-    auto loader = hng::BpfLoaderFactory::create_syscall_probe(tracefs_root);
+    auto loader = hng::BpfLoaderFactory::create_syscall_probe({tracefs_root, {}});
     REQUIRE(loader->prepare());
     SyscallEventCollector collector(channel.writer(), loader->maps());
 

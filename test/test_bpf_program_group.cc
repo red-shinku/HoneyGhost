@@ -53,6 +53,9 @@ class FakeLoader final : public hng::BpfProgramLoader {
 
     hng::BpfProgramState state() const noexcept override
     {
+        if (prepared_ && disabled) {
+            return hng::BpfProgramState::DISABLED;
+        }
         if (attached_) {
             return hng::BpfProgramState::ATTACHED;
         }
@@ -62,6 +65,7 @@ class FakeLoader final : public hng::BpfProgramLoader {
 
     hng::BpfProgramStats stats() const noexcept override { return stats_; }
 
+    bool disabled       = false;
     bool prepare_result = true;
     bool attach_result  = true;
     hng::BpfProgramStats stats_;
@@ -133,6 +137,36 @@ void verify_attach_rollback()
     REQUIRE(log == expected);
 }
 
+void verify_disabled_line()
+{
+    std::vector<std::string> log;
+    FakeLoader first("first", log), off("off", log), last("last", log);
+    off.disabled              = true;
+    off.attach_result         = false;
+    off.stats_.total_programs = off.stats_.skipped_probes = 3;
+    hng::BpfProgramGroup group;
+    group.add(first);
+    group.add(off);
+    group.add(last);
+    REQUIRE(group.prepare_all());
+    REQUIRE(off.state() == hng::BpfProgramState::DISABLED);
+    const auto stats = group.stats();
+    REQUIRE(stats.size() == 3 && stats[1].skipped_probes == 3);
+    const std::vector<std::string> expected = {"attach:first", "attach:last",
+                                               "detach:first", "detach:last"};
+    log.clear();
+    last.attach_result = false;
+    REQUIRE(!group.attach_all());
+    REQUIRE(log == expected);
+    REQUIRE(first.state() == hng::BpfProgramState::PREPARED);
+    log.clear();
+    last.attach_result = true;
+    REQUIRE(group.attach_all());
+    group.detach_all();
+    REQUIRE(log == expected);
+    REQUIRE(off.state() == hng::BpfProgramState::DISABLED);
+}
+
 void verify_detach_idempotent()
 {
     std::vector<std::string> log;
@@ -183,6 +217,7 @@ int main()
         verify_prepare_order_and_fail_fast();
         verify_attach_order();
         verify_attach_rollback();
+        verify_disabled_line();
         verify_detach_idempotent();
         verify_stats_order();
         std::printf("PASS: bpf program group, %d checks\n", checks);

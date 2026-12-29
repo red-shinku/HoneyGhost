@@ -1,3 +1,8 @@
+/**
+ * @file io_uring.bpf.h
+ * @brief 通过 CO-RE 读取 io_uring 异步工作事件的 rw 字段，字段缺失时返回 0。
+ */
+
 #ifndef HNG_COMPAT_IO_URING_BPF_H_
 #define HNG_COMPAT_IO_URING_BPF_H_
 

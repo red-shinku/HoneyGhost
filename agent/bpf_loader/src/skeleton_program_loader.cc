@@ -117,27 +117,43 @@ bool SkeletonProgramLoader::prepare()
         const std::filesystem::path tracefs_root = impl_->tracefs_root.empty()
                                                        ? find_tracefs_root()
                                                        : impl_->tracefs_root;
-        int skipped  = skip_missing_tracepoints(object, tracefs_root);
-        skipped     += skip_missing_kprobes(object, impl_->kallsyms);
+        const auto capabilities =
+            detect_capabilities(object, tracefs_root, impl_->kallsyms);
+        const auto plan    = make_probe_plan(impl_->ops.line, capabilities);
+        const auto total   = count_programs(object);
+        const auto skipped = apply_probe_plan(object, plan);
+        impl_->total_programs.store(total, std::memory_order_relaxed);
+        impl_->skipped_probes.store(skipped, std::memory_order_relaxed);
+        if (!plan.enabled()) {
+            HNG_LOG_WARN("line {} disabled: no usable programs", impl_->ops.line);
+            skeleton.reset();
+            impl_->state.store(BpfProgramState::DISABLED,
+                               std::memory_order_release);
+            return true;
+        }
+        impl_->links.reserve(total - skipped);
 
-        if (impl_->ops.load(skeleton.get()) != 0) {
+        const int load_error = impl_->ops.load(skeleton.get());
+        if (load_error != 0) {
+            HNG_LOG_ERROR("line {} load failed: {}", impl_->ops.line, load_error);
             return false;
         }
         if (!impl_->ops.validate_maps(object)) {
+            HNG_LOG_ERROR("line {} map validation failed", impl_->ops.line);
             return false;
         }
 
-        impl_->links.clear();
-        impl_->total_programs.store(count_programs(object),
-                                    std::memory_order_relaxed);
-        impl_->attached_programs.store(0, std::memory_order_relaxed);
-        impl_->skipped_probes.store(static_cast<std::uint64_t>(skipped),
-                                    std::memory_order_relaxed);
         impl_->skeleton = skeleton.release();
         impl_->state.store(BpfProgramState::PREPARED, std::memory_order_release);
         return true;
     }
+    catch (const std::exception& error) {
+        HNG_LOG_ERROR("line {} prepare failed: {}", impl_->ops.line,
+                      error.what());
+        return false;
+    }
     catch (...) {
+        HNG_LOG_ERROR("line {} prepare failed: unknown error", impl_->ops.line);
         return false;
     }
 }
@@ -150,14 +166,17 @@ bool SkeletonProgramLoader::attach()
     }
 
     ::bpf_object* object = impl_->ops.object(impl_->skeleton);
-    const int failures   = attach_programs(object, impl_->links);
-    if (failures > 0) {
-        impl_->attach_failed.fetch_add(static_cast<std::uint64_t>(failures),
-                                       std::memory_order_relaxed);
+    const auto expected  = impl_->total_programs.load(std::memory_order_relaxed) -
+                          impl_->skipped_probes.load(std::memory_order_relaxed);
+    const auto failures = attach_programs(object, impl_->links);
+    if (failures > 0 || impl_->links.empty() || impl_->links.size() != expected) {
+        const auto missed =
+            expected > impl_->links.size() ? expected - impl_->links.size() : 0;
+        impl_->attach_failed.fetch_add(missed, std::memory_order_relaxed);
         HNG_LOG_ERROR(
-            "line {}: {} probe(s) failed to attach after {} "
-            "attached; releasing all links",
-            impl_->ops.line, failures, impl_->links.size());
+            "line {}: attached {} of {} planned probes, {} attach errors; "
+            "releasing all links",
+            impl_->ops.line, impl_->links.size(), expected, failures);
         detach();
         return false;
     }

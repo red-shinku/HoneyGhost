@@ -226,6 +226,7 @@ struct ring_buffer {
 
 inline bool hng_test_open_failure            = false;
 inline bool hng_test_load_failure            = false;
+inline bool hng_test_set_autoload_failure    = false;
 inline bool hng_test_attach_failure          = false;
 inline bool hng_test_ring_failure            = false;
 inline bool hng_test_bad_cleanup_order       = false;
@@ -382,7 +383,7 @@ inline bool bpf_program__autoload(const bpf_program* program)
 inline int bpf_program__set_autoload(bpf_program* program, bool autoload)
 {
     ++hng_test_set_autoload_calls;
-    if (!program) return -EINVAL;
+    if (!program || hng_test_set_autoload_failure) return -EINVAL;
     program->autoload = autoload;
     return 0;
 }
@@ -568,9 +569,10 @@ inline const std::vector<std::string>& hng_test_program_sections(
     if (skeleton == "syscalls_collector") return syscalls;
     static const std::vector<std::string> kthread = {
         "kprobe/wake_up_new_task",
-        "kretprobe/kthread_create_on_node",
+        "kprobe/kthread_create_on_node",
+        "kprobe/kernel_thread",
         "tracepoint/sched/sched_process_exit",
-        "tracepoint/task/task_rename",
+        "kprobe/__set_task_comm",
     };
     if (skeleton == "kthread_collector") return kthread;
     static const std::vector<std::string> io_uring = {
@@ -585,6 +587,7 @@ inline const std::vector<std::string>& hng_test_program_sections(
     static const std::vector<std::string> workqueue = {
         "kprobe/queue_delayed_work_on",
         "kprobe/mod_delayed_work_on",
+        "kprobe/delayed_work_timer_fn",
         "tracepoint/workqueue/workqueue_queue_work",
         "tracepoint/workqueue/workqueue_execute_start",
         "tracepoint/workqueue/workqueue_execute_end",

@@ -17,14 +17,13 @@ namespace hng {
 
 /**
  * @brief workqueue 骨架的加载器。
- * @details 管理骨架、探针链接与采集所需 map；map 视图只在 loader 存活且
- *          已 prepare() 后有效。
+ * @details 管理骨架、探针链接与采集所需 map。
  */
 class WorkqueueProbeLoader final : public BpfProgramLoader {
    public:
     ~WorkqueueProbeLoader() override;
 
-    /// @brief 打开、跳过缺失探针、加载并校验采集 map
+    /// @see BpfProgramLoader::prepare
     bool prepare() override;
     /// @brief 挂载全部 autoload 程序
     bool attach() override;
@@ -37,7 +36,7 @@ class WorkqueueProbeLoader final : public BpfProgramLoader {
     /**
      * @brief 采集与配置所需 map 视图的快照
      * @return 值对象；视图只在 loader 存活期间有效
-     * @throws std::logic_error prepare() 尚未成功
+     * @throws std::logic_error 加载器不处于 PREPARED 或 ATTACHED 状态
      */
     WorkqueueProbeMaps maps() const;
 

@@ -1,7 +1,6 @@
 /**
  * @file test_bpf_loader.cc
- * @brief syscall/kthread loader 的生命周期、map 校验、统计、kallsyms
- *        预检与资源释放测试。
+ * @brief 六类探针的挂点检测、成组裁剪、加载生命周期、map 校验与资源释放测试。
  * @note 使用骨架与 libbpf 替身；只用于读取 map ABI，无特权。
  */
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
@@ -146,10 +145,11 @@ struct TempKallsyms {
         }
         root = pattern;
         file = root / "kallsyms";
-        write({"wake_up_new_task", "kthread_create_on_node",
-               "queue_delayed_work_on", "mod_delayed_work_on", "sock_create_kern",
-               "sock_sendmsg", "call_usermodehelper_exec",
-               "call_usermodehelper_exec_async", "____call_usermodehelper"});
+        write({"wake_up_new_task", "kthread_create_on_node", "kernel_thread",
+               "__set_task_comm", "queue_delayed_work_on", "mod_delayed_work_on",
+               "delayed_work_timer_fn", "sock_create_kern", "sock_sendmsg",
+               "call_usermodehelper_exec", "call_usermodehelper_exec_async",
+               "____call_usermodehelper"});
     }
 
     ~TempKallsyms()
@@ -231,6 +231,7 @@ void reset_stub()
 {
     hng_test_open_failure                     = false;
     hng_test_load_failure                     = false;
+    hng_test_set_autoload_failure             = false;
     hng_test_attach_failure                   = false;
     hng_test_ring_failure                     = false;
     hng_test_bad_cleanup_order                = false;
@@ -339,14 +340,7 @@ void verify_skips_missing_tracepoint()
     add_syscall_programs(tracefs);
     const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
     const auto& sections = hng_test_program_sections(kSkeleton);
-    std::string missing;
-    for (const std::string& section : sections) {
-        if (section.rfind("tracepoint/", 0) == 0) {
-            missing = section;
-            break;
-        }
-    }
-    REQUIRE(!missing.empty());
+    const std::string missing = "tracepoint/task/task_rename";
     tracefs.remove(missing);
 
     {
@@ -759,6 +753,28 @@ void verify_net_lifecycle()
     REQUIRE(!hng_test_bad_cleanup_order);
 }
 
+template <class Loader>
+void require_disabled(Loader& loader, const char* skeleton)
+{
+    const int loads   = hng_test_load_calls;
+    const int changes = hng_test_set_autoload_calls;
+    REQUIRE(loader->prepare());
+    REQUIRE(loader->state() == hng::BpfProgramState::DISABLED);
+    REQUIRE(loader->stats().total_programs ==
+            hng_test_program_sections(skeleton).size());
+    REQUIRE(loader->stats().skipped_probes == loader->stats().total_programs);
+    REQUIRE(loader->stats().attached_programs == 0);
+    REQUIRE(loader->stats().attach_failed == 0);
+    REQUIRE(hng_test_load_calls == loads);
+    REQUIRE(hng_test_set_autoload_calls == changes);
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(hng_test_live_links == 0);
+    require_logic_error([&] { (void)loader->maps(); });
+    REQUIRE(!loader->attach());
+    loader->detach();
+    REQUIRE(loader->state() == hng::BpfProgramState::DISABLED);
+}
+
 void verify_umh_lifecycle()
 {
     reset_stub();
@@ -782,7 +798,11 @@ void verify_umh_lifecycle()
         const hng::BpfProgramStats prepared = loader->stats();
         REQUIRE(prepared.line == "umh");
         REQUIRE(prepared.total_programs == programs);
-        REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(prepared.skipped_probes == 1);
+        auto* async  = find_program("kprobe/call_usermodehelper_exec_async");
+        auto* legacy = find_program("kprobe/____call_usermodehelper");
+        REQUIRE(async && async->autoload);
+        REQUIRE(legacy && !legacy->autoload);
         REQUIRE(prepared.attach_failed == 0);
 
         const hng::UmhProbeMaps maps = loader->maps();
@@ -801,8 +821,9 @@ void verify_umh_lifecycle()
 
         REQUIRE(loader->attach());
         REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
-        REQUIRE(loader->stats().attached_programs == programs);
-        REQUIRE(hng_test_live_links == static_cast<int>(programs));
+        REQUIRE(loader->stats().attached_programs == programs - 1);
+        REQUIRE(hng_test_live_links == static_cast<int>(programs) - 1);
+        REQUIRE(async->attached && !legacy->attached);
         loader->detach();
         REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
         REQUIRE(hng_test_live_links == 0);
@@ -810,36 +831,197 @@ void verify_umh_lifecycle()
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
 
-    // 缺少 sched_process_exec tracepoint 只关闭对应程序。
+    // 实测样本只有 async，缺少旧符号不影响请求、出生、落地。
     {
-        tracefs.remove("tracepoint/sched/sched_process_exec");
+        kallsyms.write(
+            {"call_usermodehelper_exec", "call_usermodehelper_exec_async"});
         auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
         REQUIRE(loader->prepare());
         REQUIRE(loader->stats().skipped_probes == 1);
+        auto* request = find_program("kprobe/call_usermodehelper_exec");
+        auto* async   = find_program("kprobe/call_usermodehelper_exec_async");
+        auto* legacy  = find_program("kprobe/____call_usermodehelper");
+        REQUIRE(request && request->autoload);
+        REQUIRE(async && async->autoload);
+        REQUIRE(legacy && !legacy->autoload);
         REQUIRE(loader->attach());
         REQUIRE(loader->stats().attached_programs == programs - 1);
+        REQUIRE(request->attached && !legacy->attached && async->attached);
         loader->detach();
     }
-
-    // 缺少出生/兼容符号只关闭对应 kprobe，请求与 tracepoint 仍挂载。
     {
-        add_umh_programs(tracefs);
-        kallsyms.write({"call_usermodehelper_exec"});
+        tracefs.remove("tracepoint/sched/sched_process_exec");
         auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
-        REQUIRE(loader->prepare());
-        REQUIRE(loader->stats().skipped_probes == 2);
-        bpf_program* request = find_program("kprobe/call_usermodehelper_exec");
-        bpf_program* async =
-            find_program("kprobe/call_usermodehelper_exec_async");
-        bpf_program* legacy = find_program("kprobe/____call_usermodehelper");
-        REQUIRE(request != nullptr && request->autoload);
-        REQUIRE(async != nullptr && !async->autoload);
-        REQUIRE(legacy != nullptr && !legacy->autoload);
-        REQUIRE(loader->attach());
-        loader->detach();
+        require_disabled(loader, kUmhSkeleton);
+    }
+    add_umh_programs(tracefs);
+    // 旧符号存在不等于已经验证其子任务语义。
+    {
+        kallsyms.write({"call_usermodehelper_exec", "____call_usermodehelper"});
+        auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
+        require_disabled(loader, kUmhSkeleton);
+    }
+    for (const auto* symbol :
+         {"call_usermodehelper_exec", "call_usermodehelper_exec_async"}) {
+        kallsyms.write({symbol});
+        auto loader = hng::BpfLoaderFactory::create_umh_probe(paths);
+        require_disabled(loader, kUmhSkeleton);
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_dependency_groups()
+{
+    using hng::detail::KernelCapabilities;
+    using hng::detail::make_probe_plan;
+    const auto check = [](const char* line, const char* skeleton,
+                          const std::vector<std::string>& group,
+                          const std::vector<std::string>& dependents = {}) {
+        KernelCapabilities caps;
+        for (const auto& section : hng_test_program_sections(skeleton)) {
+            caps.sections.emplace(section, true);
+        }
+        for (const auto& missing : group) {
+            caps.sections.at(missing) = false;
+            const auto plan           = make_probe_plan(line, caps);
+            REQUIRE(plan.error.empty());
+            REQUIRE(plan.disabled.size() == group.size() + dependents.size());
+            REQUIRE(plan.enabled() ==
+                    (plan.disabled.size() < caps.sections.size()));
+            for (const auto& item : group) {
+                REQUIRE(!plan.disabled.at(item).empty());
+            }
+            for (const auto& item : dependents) {
+                REQUIRE(!plan.disabled.at(item).empty());
+            }
+            caps.sections.at(missing) = true;
+        }
+    };
+    check("syscall", kSkeleton,
+          {"tracepoint/syscalls/sys_enter_openat",
+           "tracepoint/syscalls/sys_exit_openat"});
+    check("syscall", kSkeleton,
+          {"tracepoint/module/module_load", "tracepoint/module/module_free"});
+    check("kthread", kKthreadSkeleton,
+          {"kprobe/kthread_create_on_node", "kprobe/kernel_thread"});
+    check("kthread", kKthreadSkeleton, {"kprobe/__set_task_comm"});
+    check("io_uring", kIoUringSkeleton,
+          {"tracepoint/io_uring/io_uring_submit_req",
+           "tracepoint/io_uring/io_uring_complete",
+           "tracepoint/io_uring/io_uring_req_failed"},
+          {"tracepoint/io_uring/io_uring_queue_async_work"});
+    check("io_uring", kIoUringSkeleton,
+          {"tracepoint/io_uring/io_uring_queue_async_work"});
+    check("io_uring", kIoUringSkeleton,
+          {"tracepoint/io_uring/io_uring_register"});
+    check("workqueue", kWorkqueueSkeleton,
+          {"kprobe/queue_delayed_work_on", "kprobe/mod_delayed_work_on",
+           "kprobe/delayed_work_timer_fn"});
+    check("net", kNetSkeleton,
+          {"kprobe/sock_create_kern", "kretprobe/sock_create_kern"});
+    check("net", kNetSkeleton, {"tracepoint/syscalls/sys_enter_sendmsg"});
+    check("net", kNetSkeleton, {"tracepoint/syscalls/sys_enter_setsockopt"});
+    REQUIRE(!make_probe_plan("unknown", {}).error.empty());
+}
+
+void verify_disabled_lines()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    add_io_uring_programs(tracefs);
+    tracefs.remove("tracepoint/io_uring/io_uring_create");
+    auto iou = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+    require_disabled(iou, kIoUringSkeleton);
+    for (const auto* section : {"tracepoint/workqueue/workqueue_queue_work",
+                                "tracepoint/workqueue/workqueue_execute_start",
+                                "tracepoint/workqueue/workqueue_execute_end"}) {
+        add_workqueue_programs(tracefs);
+        tracefs.remove(section);
+        auto wq = hng::BpfLoaderFactory::create_workqueue_probe(paths);
+        require_disabled(wq, kWorkqueueSkeleton);
+    }
+    auto no_exit = hng::BpfLoaderFactory::create_kthread_probe(paths);
+    require_disabled(no_exit, kKthreadSkeleton);
+    add_kthread_programs(tracefs);
+    kallsyms.write(
+        {"kernel_thread", "kthread_create_on_node", "__set_task_comm"});
+    auto no_birth = hng::BpfLoaderFactory::create_kthread_probe(paths);
+    require_disabled(no_birth, kKthreadSkeleton);
+    auto no_points = hng::BpfLoaderFactory::create_net_probe(paths);
+    require_disabled(no_points, kNetSkeleton);
+}
+
+void verify_prepare_errors()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    auto loader         = hng::BpfLoaderFactory::create_syscall_probe(paths);
+    const auto rejected = [&] {
+        const int loads = hng_test_load_calls;
+        REQUIRE(!loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(hng_test_load_calls == loads);
+        REQUIRE(hng_test_live_skeletons == 0);
+        REQUIRE(hng_test_live_links == 0);
+        require_logic_error([&] { (void)loader->maps(); });
+    };
+    rejected();
+    add_syscall_programs(tracefs);
+    for (const auto* core : {"tracepoint/sched/sched_process_exit",
+                             "tracepoint/syscalls/sys_enter_execve",
+                             "tracepoint/syscalls/sys_exit_execve",
+                             "tracepoint/syscalls/sys_enter_execveat",
+                             "tracepoint/syscalls/sys_exit_execveat"}) {
+        tracefs.remove(core);
+        rejected();
+        tracefs.add(core);
+    }
+    kallsyms.write({"placeholder"});
+    rejected();
+    std::filesystem::remove(kallsyms.file);
+    rejected();
+    kallsyms.write({});
+    rejected();
+    std::ofstream(kallsyms.file) << "0 T wake_up_new_task\nmalformed\n";
+    rejected();
+    kallsyms.write({"wake_up_new_task"});
+    // 非核心挂点的检测错误也不能解释为缺失。
+    const auto id = tracefs.root / "events/task/task_rename/id";
+    std::ofstream(id) << "1 garbage\n";
+    rejected();
+    std::filesystem::remove(id);
+    std::filesystem::create_directory(id);
+    rejected();
+    tracefs.remove("tracepoint/task/task_rename");
+    add_syscall_programs(tracefs);
+    tracefs.remove("tracepoint/syscalls/sys_exit_openat");
+    const int changes             = hng_test_set_autoload_calls;
+    hng_test_set_autoload_failure = true;
+    rejected();
+    REQUIRE(hng_test_set_autoload_calls > changes);
+    hng_test_set_autoload_failure = false;
+    REQUIRE(loader->prepare());
+    REQUIRE(loader->stats().skipped_probes == 2);
+    auto* enter = find_program("tracepoint/syscalls/sys_enter_openat");
+    auto* exit  = find_program("tracepoint/syscalls/sys_exit_openat");
+    REQUIRE(enter && !enter->autoload && exit && !exit->autoload);
+    hng_test_attach_failure_sections = {"tracepoint/task/task_rename"};
+    REQUIRE(!loader->attach());
+    REQUIRE(loader->stats().attach_failed == 1);
+    REQUIRE(hng_test_live_links == 0);
+    hng_test_attach_failure_sections.clear();
+    REQUIRE(loader->attach());
+    REQUIRE(!enter->attached && !exit->attached);
+    REQUIRE(loader->stats().attached_programs ==
+            hng_test_program_sections(kSkeleton).size() - 2);
+    loader->detach();
 }
 
 void verify_kallsyms_precheck()
@@ -851,7 +1033,7 @@ void verify_kallsyms_precheck()
     REQUIRE(!kallsyms.file.empty());
     add_kthread_programs(tracefs);
     // kthread_create_on_node 缺失，其余探针符号存在。
-    kallsyms.write({"wake_up_new_task"});
+    kallsyms.write({"wake_up_new_task", "kernel_thread", "__set_task_comm"});
     const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
     const auto& sections = hng_test_program_sections(kKthreadSkeleton);
 
@@ -860,22 +1042,39 @@ void verify_kallsyms_precheck()
         REQUIRE(loader->prepare());
         REQUIRE(loader->stats().line == "kthread");
         REQUIRE(loader->stats().total_programs == sections.size());
-        REQUIRE(loader->stats().skipped_probes == 1);
+        REQUIRE(loader->stats().skipped_probes == 2);
 
         bpf_program* present = find_program("kprobe/wake_up_new_task");
-        bpf_program* missing = find_program("kretprobe/kthread_create_on_node");
+        bpf_program* missing = find_program("kprobe/kthread_create_on_node");
+        bpf_program* peer    = find_program("kprobe/kernel_thread");
         REQUIRE(present != nullptr && present->autoload);
         REQUIRE(missing != nullptr && !missing->autoload);
+        REQUIRE(peer != nullptr && !peer->autoload);
 
         REQUIRE(loader->attach());
         REQUIRE(present->attached);
         REQUIRE(!missing->attached);
-        REQUIRE(loader->stats().attached_programs == sections.size() - 1);
+        REQUIRE(!peer->attached);
+        REQUIRE(loader->stats().attached_programs == sections.size() - 2);
         loader->detach();
         REQUIRE(hng_test_live_links == 0);
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
+
+    // 非核心探针的符号表不可用也必须失败，不能按符号全缺处理。
+    add_net_programs(tracefs);
+    auto net        = hng::BpfLoaderFactory::create_net_probe(paths);
+    const int loads = hng_test_load_calls;
+    std::filesystem::remove(kallsyms.file);
+    REQUIRE(!net->prepare());
+    kallsyms.write({});
+    REQUIRE(!net->prepare());
+    std::ofstream(kallsyms.file) << "invalid\n";
+    REQUIRE(!net->prepare());
+    REQUIRE(hng_test_load_calls == loads);
+    REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(net->state() == hng::BpfProgramState::UNPREPARED);
 
     // section 中的 +offset 后缀会被剥离；空路径保持全部启用。
     {
@@ -884,8 +1083,20 @@ void verify_kallsyms_precheck()
             bpf_program{"kprobe/wake_up_new_task+0x10", true, false});
         object.programs.push_back(
             bpf_program{"kretprobe/kthread_create_on_node", true, false});
-        kallsyms.write({"wake_up_new_task"});
-        REQUIRE(hng::detail::skip_missing_kprobes(&object, kallsyms.file) == 1);
+        std::ofstream(kallsyms.file)
+            << "0 t wake_up_new_task\n0 D kthread_create_on_node\n"
+            << "0 w weak_hook\n0 W global_hook\n";
+        object.programs.push_back({"kprobe/weak_hook", true, false});
+        object.programs.push_back({"kprobe/global_hook", true, false});
+        const auto caps =
+            hng::detail::detect_capabilities(&object, {}, kallsyms.file);
+        REQUIRE(caps.sections.at(object.programs[0].section));
+        REQUIRE(!caps.sections.at(object.programs[1].section));
+        REQUIRE(caps.sections.at("kprobe/weak_hook"));
+        REQUIRE(caps.sections.at("kprobe/global_hook"));
+        REQUIRE(object.programs[1].autoload);
+        const auto plan = hng::detail::make_probe_plan("net", caps);
+        REQUIRE(hng::detail::apply_probe_plan(&object, plan) == 1);
         REQUIRE(object.programs[0].autoload);
         REQUIRE(!object.programs[1].autoload);
     }
@@ -893,8 +1104,28 @@ void verify_kallsyms_precheck()
         bpf_object object;
         object.programs.push_back(
             bpf_program{"kprobe/wake_up_new_task", true, false});
-        REQUIRE(hng::detail::skip_missing_kprobes(&object, {}) == 0);
+        const auto caps = hng::detail::detect_capabilities(&object, {}, {});
+        REQUIRE(caps.sections.at("kprobe/wake_up_new_task"));
+        const auto plan = hng::detail::make_probe_plan("net", caps);
+        REQUIRE(hng::detail::apply_probe_plan(&object, plan) == 0);
         REQUIRE(object.programs[0].autoload);
+    }
+    // 同一 section 只检测一次，但跳过数以程序为单位；纯 tracepoint 不读符号表。
+    {
+        bpf_object object;
+        const char* missing = "tracepoint/syscalls/sys_enter_sendmsg";
+        tracefs.remove(missing);
+        object.programs = {{missing, true, false},
+                           {missing, true, false},
+                           {"tracepoint/sock/inet_sock_set_state", true, false}};
+        const auto caps = hng::detail::detect_capabilities(&object, tracefs.root,
+                                                           kallsyms.root);
+        REQUIRE(caps.sections.size() == 2);
+        const auto plan = hng::detail::make_probe_plan("net", caps);
+        REQUIRE(plan.enabled() && plan.disabled.size() == 1);
+        REQUIRE(hng::detail::apply_probe_plan(&object, plan) == 2);
+        REQUIRE(!object.programs[0].autoload && !object.programs[1].autoload);
+        REQUIRE(object.programs[2].autoload);
     }
 }
 
@@ -952,6 +1183,9 @@ int main()
         verify_net_lifecycle();
         verify_umh_lifecycle();
         verify_kallsyms_precheck();
+        verify_dependency_groups();
+        verify_disabled_lines();
+        verify_prepare_errors();
         std::printf("PASS: bpf loader, %d checks (skeleton mocks)\n", checks);
         return 0;
     }

@@ -119,7 +119,8 @@ struct TempKallsyms {
         }
         root = pattern;
         file = root / "kallsyms";
-        write({"queue_delayed_work_on", "mod_delayed_work_on"});
+        write({"queue_delayed_work_on", "mod_delayed_work_on",
+               "delayed_work_timer_fn"});
     }
 
     ~TempKallsyms()

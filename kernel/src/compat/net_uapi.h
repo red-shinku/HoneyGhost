@@ -1,3 +1,8 @@
+/**
+ * @file net_uapi.h
+ * @brief 定义网络探针解析用户态 Netfilter 消息时使用的固定 ABI 消息头。
+ */
+
 #ifndef HNG_COMPAT_NET_UAPI_H_
 #define HNG_COMPAT_NET_UAPI_H_
 

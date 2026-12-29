@@ -472,6 +472,7 @@ add_executable(test_bpf_loader
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
@@ -509,6 +510,7 @@ add_test(NAME test_bpf_ringbuf_reader COMMAND test_bpf_ringbuf_reader)
 add_executable(test_collector_syscall_line
     test_collector_syscall_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -570,6 +572,7 @@ add_executable(test_collector_kthread_line
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -593,6 +596,7 @@ add_test(NAME test_collector_kthread_line
 add_executable(test_collector_workqueue_line
     test_collector_workqueue_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -616,6 +620,7 @@ add_executable(test_collector_io_uring_line
     test_collector_io_uring_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -638,6 +643,7 @@ add_executable(test_collector_net_line
     test_collector_net_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -660,6 +666,7 @@ add_test(NAME test_collector_net_line
 add_executable(test_collector_umh_line
     test_collector_umh_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc

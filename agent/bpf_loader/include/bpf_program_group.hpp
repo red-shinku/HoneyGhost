@@ -16,7 +16,7 @@ namespace hng {
 /**
  * @brief 按注册顺序编排多个 BPF 程序加载器的准备、挂载与卸载。
  * @details 不拥有 loader；只转发生命周期调用并聚合统计，供装配层统一
- *          驱动。
+ *          驱动。整线禁用的 loader 保留统计，不参与挂载及卸载。
  */
 class BpfProgramGroup {
    public:
