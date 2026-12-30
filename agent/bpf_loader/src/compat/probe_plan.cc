@@ -23,7 +23,10 @@ class Planner {
     {
         for (const auto& [section, present] : caps_.sections) {
             if (!present) {
-                plan_.disabled.emplace(section, "attachment point absent");
+                const auto reason = caps_.reasons.find(section);
+                plan_.disabled.emplace(section, reason == caps_.reasons.end()
+                                                    ? "attachment point absent"
+                                                    : reason->second);
             }
         }
 
@@ -76,6 +79,13 @@ class Planner {
         return it != caps_.sections.end() && it->second;
     }
 
+    std::string explain(const std::string& section) const
+    {
+        const auto reason = caps_.reasons.find(section);
+        return reason == caps_.reasons.end() ? section
+                                             : section + ": " + reason->second;
+    }
+
     void disable(const std::string& section, const std::string& reason)
     {
         if (available(section)) {
@@ -89,7 +99,7 @@ class Planner {
     {
         for (const auto& dependency : required) {
             if (!available(dependency)) {
-                const auto reason = "line requires " + dependency;
+                const auto reason = "line requires " + explain(dependency);
                 for (const auto& item : caps_.sections) {
                     disable(item.first, reason);
                 }
@@ -106,7 +116,7 @@ class Planner {
     {
         for (const auto& dependency : required) {
             if (!available(dependency)) {
-                const auto reason = "group requires " + dependency;
+                const auto reason = "group requires " + explain(dependency);
                 for (const auto& section : required) {
                     disable(section, reason);
                 }
@@ -126,7 +136,7 @@ class Planner {
               "tracepoint/syscalls/sys_enter_execveat",
               "tracepoint/syscalls/sys_exit_execveat"}) {
             if (!available(section)) {
-                plan_.error = std::string("missing core probe: ") + section;
+                plan_.error = "missing core probe: " + explain(section);
                 return;
             }
         }
@@ -143,7 +153,7 @@ class Planner {
                 peer = kEnterPrefix + section.substr(sizeof(kExitPrefix) - 1);
             }
             if (!peer.empty() && !available(peer)) {
-                disable(section, "syscall pair requires " + peer);
+                disable(section, "syscall pair requires " + explain(peer));
             }
         }
     }

@@ -7,6 +7,8 @@
 
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
 
+#include "agent/bpf_loader/src/compat/bpf_features.hpp"
+#include "agent/bpf_loader/src/compat/btf_checks.hpp"
 #include "agent/bpf_loader/src/probe_attach.hpp"
 #include "agent/util/include/log.hpp"
 #include "agent/util/include/tracefs.hpp"
@@ -17,6 +19,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -38,6 +41,26 @@ struct SkeletonDeleter {
 };
 
 using SkeletonHandle = std::unique_ptr<void, SkeletonDeleter>;
+
+// 每轮先关闭不可达的依赖路径，避免为已停用程序探测额外能力。
+ProbePlan plan_for_target(std::string_view line, KernelCapabilities caps)
+{
+    using Check              = void (*)(std::string_view, KernelCapabilities&);
+    constexpr Check checks[] = {check_target_btf, check_bpf_features};
+    auto plan                = make_probe_plan(line, caps);
+    for (auto check : checks) {
+        if (!plan.enabled()) {
+            break;
+        }
+        for (const auto& [section, reason] : plan.disabled) {
+            caps.sections.at(section) = false;
+            caps.reasons.emplace(section, reason);
+        }
+        check(line, caps);
+        plan = make_probe_plan(line, caps);
+    }
+    return plan;
+}
 
 std::uint64_t count_programs(::bpf_object* object)
 {
@@ -117,9 +140,10 @@ bool SkeletonProgramLoader::prepare()
         const std::filesystem::path tracefs_root = impl_->tracefs_root.empty()
                                                        ? find_tracefs_root()
                                                        : impl_->tracefs_root;
-        const auto capabilities =
-            detect_capabilities(object, tracefs_root, impl_->kallsyms);
-        const auto plan    = make_probe_plan(impl_->ops.line, capabilities);
+
+        const auto plan                          = plan_for_target(
+            impl_->ops.line,
+            detect_capabilities(object, tracefs_root, impl_->kallsyms));
         const auto total   = count_programs(object);
         const auto skipped = apply_probe_plan(object, plan);
         impl_->total_programs.store(total, std::memory_order_relaxed);

@@ -17,6 +17,7 @@
 #include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 #include "agent/bpf_loader/include/workqueue_probe_maps.hpp"
 #include "agent/bpf_loader/src/probe_attach.hpp"
+#include "test/fixtures/bpf_compat_stub.hpp"
 #include "test/fixtures/bpf_loader_stub.hpp"
 
 #include <linux/bpf.h>
@@ -37,7 +38,9 @@
 
 namespace {
 
-int checks = 0;
+int checks              = 0;
+int map_info_calls      = 0;
+int task_storage_checks = 0;
 #define REQUIRE(expression)                                                   \
     do {                                                                      \
         ++checks;                                                             \
@@ -229,6 +232,12 @@ bpf_program* find_program(const std::string& section)
 
 void reset_stub()
 {
+    hng::test::btf_check                      = {};
+    hng::test::feature_check                  = {};
+    map_info_calls                            = 0;
+    task_storage_checks                       = 0;
+    hng_test_load_calls                       = 0;
+    hng_test_set_autoload_calls               = 0;
     hng_test_open_failure                     = false;
     hng_test_load_failure                     = false;
     hng_test_set_autoload_failure             = false;
@@ -339,7 +348,7 @@ void verify_skips_missing_tracepoint()
     REQUIRE(!kallsyms.file.empty());
     add_syscall_programs(tracefs);
     const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
-    const auto& sections = hng_test_program_sections(kSkeleton);
+    const auto& sections      = hng_test_program_sections(kSkeleton);
     const std::string missing = "tracepoint/task/task_rename";
     tracefs.remove(missing);
 
@@ -756,8 +765,9 @@ void verify_net_lifecycle()
 template <class Loader>
 void require_disabled(Loader& loader, const char* skeleton)
 {
-    const int loads   = hng_test_load_calls;
-    const int changes = hng_test_set_autoload_calls;
+    const int loads      = hng_test_load_calls;
+    const int changes    = hng_test_set_autoload_calls;
+    const int map_checks = map_info_calls;
     REQUIRE(loader->prepare());
     REQUIRE(loader->state() == hng::BpfProgramState::DISABLED);
     REQUIRE(loader->stats().total_programs ==
@@ -767,6 +777,7 @@ void require_disabled(Loader& loader, const char* skeleton)
     REQUIRE(loader->stats().attach_failed == 0);
     REQUIRE(hng_test_load_calls == loads);
     REQUIRE(hng_test_set_autoload_calls == changes);
+    REQUIRE(map_info_calls == map_checks);
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(hng_test_live_links == 0);
     require_logic_error([&] { (void)loader->maps(); });
@@ -953,6 +964,148 @@ void verify_disabled_lines()
     require_disabled(no_birth, kKthreadSkeleton);
     auto no_points = hng::BpfLoaderFactory::create_net_probe(paths);
     require_disabled(no_points, kNetSkeleton);
+}
+
+void verify_capability_stages()
+{
+    using hng::detail::KernelCapabilities;
+    using hng::detail::make_probe_plan;
+    using hng::test::btf_check;
+    using hng::test::feature_check;
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const char* create   = "tracepoint/io_uring/io_uring_create";
+    const char* submit   = "tracepoint/io_uring/io_uring_submit_req";
+    const char* complete = "tracepoint/io_uring/io_uring_complete";
+    const char* async    = "tracepoint/io_uring/io_uring_queue_async_work";
+    const char* failed   = "tracepoint/io_uring/io_uring_req_failed";
+    add_io_uring_programs(tracefs);
+    tracefs.remove(submit);
+    int btf_calls = 0, feature_calls = 0;
+    KernelCapabilities before_btf, before_features;
+    btf_check = [&](std::string_view line, KernelCapabilities& caps) {
+        REQUIRE(line == "io_uring");
+        ++btf_calls;
+        before_btf = caps;
+        if (caps.sections.at(complete)) {
+            caps.sections.at(complete) = false;
+            caps.reasons.emplace(complete, "missing complete.req");
+        }
+    };
+    feature_check = [&](std::string_view line, KernelCapabilities& caps) {
+        REQUIRE(line == "io_uring");
+        ++feature_calls;
+        before_features = caps;
+    };
+    // 挂点或 BTF 不完整均只保留环事件，仍须校验对象的任务栈 map。
+    for (bool with_submit : {false, true}) {
+        if (with_submit) {
+            tracefs.add(submit);
+        }
+        auto loader        = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+        const int previous = task_storage_checks;
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(task_storage_checks > previous);
+        REQUIRE(loader->stats().skipped_probes == 4);
+        for (auto section : {submit, complete, async, failed}) {
+            REQUIRE(before_btf.sections.at(section) == with_submit);
+            REQUIRE(!before_features.sections.at(section));
+            auto* program = find_program(section);
+            REQUIRE(program && !program->autoload);
+        }
+        const auto plan = make_probe_plan("io_uring", before_features);
+        if (with_submit) {
+            REQUIRE(plan.disabled.at(complete) == "missing complete.req");
+            REQUIRE(plan.disabled.at(submit).find("missing complete.req") !=
+                    std::string::npos);
+        }
+        else {
+            REQUIRE(plan.disabled.at(submit) == "attachment point absent");
+        }
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == 2);
+    }
+    REQUIRE(btf_calls == 2 && feature_calls == 2);
+
+    tracefs.remove(create);
+    auto no_hook = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+    require_disabled(no_hook, kIoUringSkeleton);
+    REQUIRE(btf_calls == 2 && feature_calls == 2);
+    tracefs.add(create);
+    btf_check = [&](std::string_view, KernelCapabilities& caps) {
+        ++btf_calls;
+        caps.sections.at(create) = false;
+        caps.reasons.emplace(create, "missing ring type");
+    };
+    auto no_type = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+    require_disabled(no_type, kIoUringSkeleton);
+    REQUIRE(btf_calls == 3 && feature_calls == 2);
+    btf_check     = {};
+    feature_check = [&](std::string_view, KernelCapabilities& caps) {
+        ++feature_calls;
+        caps.sections.at(create) = false;
+        caps.reasons.emplace(create, "unsupported map");
+    };
+    auto no_map = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+    require_disabled(no_map, kIoUringSkeleton);
+    REQUIRE(feature_calls == 3);
+
+    // 最后一轮探测也必须裁剪完整请求组，而不是只关闭直接缺失的程序。
+    feature_check = [&](std::string_view, KernelCapabilities& caps) {
+        caps.sections.at(complete) = false;
+        caps.reasons.emplace(complete, "missing task storage helper");
+    };
+    {
+        auto loader = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->stats().skipped_probes == 4);
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == 2);
+    }
+    reset_stub();
+}
+
+void verify_capability_errors()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
+    add_syscall_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    auto loader         = hng::BpfLoaderFactory::create_syscall_probe(paths);
+    const auto rejected = [&] {
+        REQUIRE(!loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(hng_test_live_skeletons == 0);
+        REQUIRE(hng_test_load_calls == 0 && map_info_calls == 0);
+        REQUIRE(hng_test_set_autoload_calls == 0);
+    };
+    bool reached_features    = false;
+    hng::test::feature_check = [&](auto, auto&) {
+        reached_features = true;
+        throw std::runtime_error("feature detection failed");
+    };
+    hng::test::btf_check = [](auto, auto&) {
+        throw std::runtime_error("BTF detection failed");
+    };
+    rejected();
+    REQUIRE(!reached_features);
+    hng::test::btf_check = [](auto, auto& caps) {
+        caps.sections.at("kprobe/wake_up_new_task") = false;
+        caps.reasons.emplace("kprobe/wake_up_new_task", "missing task identity");
+    };
+    rejected();
+    REQUIRE(!reached_features);
+    hng::test::btf_check = {};
+    rejected();
+    REQUIRE(reached_features);
+    hng::test::feature_check = {};
+    REQUIRE(loader->prepare());
 }
 
 void verify_prepare_errors()
@@ -1146,6 +1299,7 @@ extern "C" long __wrap_syscall(long number, ...)
         return -1;
     }
 
+    ++map_info_calls;
     const int fd                  = static_cast<int>(attr->info.bpf_fd);
     const hng_test_map_spec* spec = hng_test_find_map_spec(fd);
     if (spec == nullptr || attr->info.info_len != sizeof(bpf_map_info)) {
@@ -1156,6 +1310,9 @@ extern "C" long __wrap_syscall(long number, ...)
     if (info == nullptr) {
         errno = EINVAL;
         return -1;
+    }
+    if (spec->type == BPF_MAP_TYPE_TASK_STORAGE) {
+        ++task_storage_checks;
     }
     *info             = {};
     info->type        = spec->type;
@@ -1185,6 +1342,8 @@ int main()
         verify_kallsyms_precheck();
         verify_dependency_groups();
         verify_disabled_lines();
+        verify_capability_stages();
+        verify_capability_errors();
         verify_prepare_errors();
         std::printf("PASS: bpf loader, %d checks (skeleton mocks)\n", checks);
         return 0;

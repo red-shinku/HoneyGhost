@@ -139,6 +139,17 @@ if(TARGET hng_bpf_loader)
     add_test(NAME test_bpf_map_reader COMMAND test_bpf_map_reader)
 endif()
 
+# 目标内核能力检查使用真实 libbpf，不依赖骨架替身。
+if(TARGET hng_bpf_loader)
+    foreach(check IN ITEMS btf_checks bpf_features)
+        add_executable(test_${check} test_${check}.cc)
+        target_include_directories(test_${check} PRIVATE ${HNG_BPF_LOADER_LIBBPF_INCLUDE_DIR})
+        target_link_libraries(test_${check} PRIVATE hng_bpf_loader ${HNG_BPF_LOADER_LIBBPF_LIBRARY})
+        add_test(NAME test_${check} COMMAND test_${check})
+    endforeach()
+    target_link_options(test_bpf_features PRIVATE "LINKER:--wrap=syscall")
+endif()
+
 # 公共头不得拉入 libbpf 或 linux/bpf.h；只编译头与静态断言，不链接实现
 add_executable(test_bpf_public_header test_bpf_public_header.cc)
 target_include_directories(test_bpf_public_header PRIVATE ${HNG_SOURCE_DIR})
@@ -466,13 +477,18 @@ configure_file(fixtures/bpf_loader_stub.hpp
 configure_file(fixtures/libbpf_version_stub.h
     ${HNG_BPF_LOADER_MOCK_DIR}/bpf/libbpf_version.h COPYONLY)
 
+# 保留真实决策逻辑，只替换依赖目标内核的 BTF 和 BPF 检查。
+set(HNG_BPF_MOCK_COMPAT_SOURCES
+    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    fixtures/bpf_compat_stub.cc)
+
 # 加载器生命周期：open/load、map ABI、跳过 tracepoint、attach/detach。
 add_executable(test_bpf_loader
     test_bpf_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/syscall_probe_loader.cc
@@ -510,7 +526,7 @@ add_test(NAME test_bpf_ringbuf_reader COMMAND test_bpf_ringbuf_reader)
 add_executable(test_collector_syscall_line
     test_collector_syscall_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -572,7 +588,7 @@ add_executable(test_collector_kthread_line
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/kthread_probe_loader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -596,7 +612,7 @@ add_test(NAME test_collector_kthread_line
 add_executable(test_collector_workqueue_line
     test_collector_workqueue_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -620,7 +636,7 @@ add_executable(test_collector_io_uring_line
     test_collector_io_uring_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/io_uring_probe_loader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -643,7 +659,7 @@ add_executable(test_collector_net_line
     test_collector_net_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/net_probe_loader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc
@@ -666,7 +682,7 @@ add_test(NAME test_collector_net_line
 add_executable(test_collector_umh_line
     test_collector_umh_line.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/bpf_map_reader.cc
-    ${HNG_SOURCE_DIR}/agent/bpf_loader/src/compat/probe_plan.cc
+    ${HNG_BPF_MOCK_COMPAT_SOURCES}
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/probe_attach.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/ringbuf_reader.cc
     ${HNG_SOURCE_DIR}/agent/bpf_loader/src/skeleton_program_loader.cc

@@ -12,9 +12,13 @@
 
 namespace hng::detail {
 
-/** @brief 单个已打开对象的候选 section 及其挂点可用性。检测失败不得填成缺失。 */
+/**
+ * @brief 单个对象的候选 section 及其可用性。
+ * @note 各轮检查只处理仍可用的程序；确认缺失时记录原因，检测失败须抛出异常。
+ */
 struct KernelCapabilities {
     std::map<std::string, bool> sections;
+    std::map<std::string, std::string> reasons;  ///< section 对应的首个禁用原因
 };
 
 /** @brief 按 section 裁剪的结果；同一 section 下的程序共享决策，统计仍按程序计。
