@@ -32,11 +32,12 @@
 #define HNG_CORR_STACK_DEPTH 4
 
 /**
- * @brief 用户态写入各 BPF 对象的分配器配置。
- * @note epoch 由采集端每轮启动随机生成一次；0 也合法，但不应长期复用。
+ * @brief 用户态在探针挂载前写入各 BPF 对象的 8 字节分配器配置。
+ * @details 各对象共享本次 agent 启动的 epoch，序号轮转偏移独立生成。
+ * @see hng_corr_seeded_config
  */
 struct hng_corr_config {
-    __u64 epoch;  ///< 令牌 epoch，只取低 8 位
+    __u64 epoch;  ///< 位 0–7 为 epoch，位 8–55 为序号轮转偏移，位 56–63 为 0
 };
 
 /**

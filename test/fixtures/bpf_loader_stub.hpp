@@ -214,8 +214,19 @@ inline hng_test_map_spec hng_test_umh_soft_map_spec()
 
 struct bpf_map {
     int fd;
+    bool autocreate = true;
 };
 inline int bpf_map__fd(const bpf_map* map) { return map ? map->fd : -EINVAL; }
+inline bool hng_test_set_autocreate_failure = false;
+inline int hng_test_set_autocreate_calls    = 0;
+
+inline int bpf_map__set_autocreate(bpf_map* map, bool autocreate)
+{
+    ++hng_test_set_autocreate_calls;
+    if (!map || hng_test_set_autocreate_failure) return -EINVAL;
+    map->autocreate = autocreate;
+    return 0;
+}
 using ring_callback = int (*)(void*, void*, std::size_t);
 struct ring_buffer {
     int map_fd;
@@ -578,6 +589,7 @@ inline const std::vector<std::string>& hng_test_program_sections(
     static const std::vector<std::string> io_uring = {
         "tracepoint/io_uring/io_uring_create",
         "tracepoint/io_uring/io_uring_register",
+        "tracepoint/io_uring/io_uring_submit_sqe",
         "tracepoint/io_uring/io_uring_submit_req",
         "tracepoint/io_uring/io_uring_queue_async_work",
         "tracepoint/io_uring/io_uring_complete",
@@ -833,7 +845,6 @@ struct io_uring_collector {
     bpf_map watch_storage{hng_test_next_fd++};
     bpf_map rings_storage{hng_test_next_fd++};
     bpf_map reqs_storage{hng_test_next_fd++};
-    bpf_map task_stack_storage{hng_test_next_fd++};
     struct {
         bpf_map* io_uring_events;
         bpf_map* reserve_failures;
@@ -844,7 +855,6 @@ struct io_uring_collector {
         bpf_map* hng_iou_watch;
         bpf_map* hng_iou_rings;
         bpf_map* hng_iou_reqs;
-        bpf_map* hng_corr_task_stack;
     } maps;
     bpf_object* obj = nullptr;
 
@@ -857,8 +867,7 @@ struct io_uring_collector {
                &counters_storage,
                &watch_storage,
                &rings_storage,
-               &reqs_storage,
-               &task_stack_storage}
+               &reqs_storage}
     {
         hng_test_register_map(io_uring_events_storage.fd,
                               hng_test_io_uring_events_map_spec());
@@ -876,19 +885,16 @@ struct io_uring_collector {
         hng_test_register_map(rings_storage.fd,
                               hng_test_io_uring_rings_map_spec());
         hng_test_register_map(reqs_storage.fd, hng_test_io_uring_reqs_map_spec());
-        hng_test_register_map(task_stack_storage.fd,
-                              hng_test_corr_task_stack_map_spec());
         obj = new bpf_object{hng_test_make_programs("io_uring_collector"), {}};
-        obj->maps            = {{"io_uring_events", &io_uring_events_storage},
-                                {"reserve_failures", &reserve_failures_storage},
-                                {"hng_role_filter", &role_filter_storage},
-                                {"hng_corr_config", &corr_config_storage},
-                                {"hng_corr_seq", &corr_seq_storage},
-                                {"hng_iou_counters", &counters_storage},
-                                {"hng_iou_watch", &watch_storage},
-                                {"hng_iou_rings", &rings_storage},
-                                {"hng_iou_reqs", &reqs_storage},
-                                {"hng_corr_task_stack", &task_stack_storage}};
+        obj->maps = {{"io_uring_events", &io_uring_events_storage},
+                     {"reserve_failures", &reserve_failures_storage},
+                     {"hng_role_filter", &role_filter_storage},
+                     {"hng_corr_config", &corr_config_storage},
+                     {"hng_corr_seq", &corr_seq_storage},
+                     {"hng_iou_counters", &counters_storage},
+                     {"hng_iou_watch", &watch_storage},
+                     {"hng_iou_rings", &rings_storage},
+                     {"hng_iou_reqs", &reqs_storage}};
         hng_test_last_object = obj;
     }
 };
@@ -938,7 +944,6 @@ inline void io_uring_collector__destroy(io_uring_collector* skeleton)
     hng_test_unregister_map(skeleton->maps.hng_iou_watch->fd);
     hng_test_unregister_map(skeleton->maps.hng_iou_rings->fd);
     hng_test_unregister_map(skeleton->maps.hng_iou_reqs->fd);
-    hng_test_unregister_map(skeleton->maps.hng_corr_task_stack->fd);
     delete skeleton->obj;
     --hng_test_live_skeletons;
     delete skeleton;
@@ -984,6 +989,11 @@ struct workqueue_collector {
         bpf_map* hng_wq_running;
         bpf_map* hng_corr_task_stack;
     } maps;
+    struct {
+        __u32 hng_wq_stack_enabled = 1;
+        __u32 hng_wq_name_enabled  = 1;
+    } rodata_storage;
+    decltype(rodata_storage)* rodata = &rodata_storage;
     bpf_object* obj = nullptr;
 
     workqueue_collector()
@@ -1050,10 +1060,19 @@ inline workqueue_collector* workqueue_collector__open()
     return result;
 }
 
+inline __u32 hng_test_wq_stack_enabled_at_load = 0;
+inline __u32 hng_test_wq_name_enabled_at_load  = 0;
+
 inline int workqueue_collector__load(workqueue_collector* skeleton)
 {
     ++hng_test_load_calls;
     if (!skeleton) return -EINVAL;
+    hng_test_wq_stack_enabled_at_load = skeleton->rodata->hng_wq_stack_enabled;
+    hng_test_wq_name_enabled_at_load  = skeleton->rodata->hng_wq_name_enabled;
+    if (!skeleton->maps.hng_corr_task_stack->autocreate) {
+        hng_test_unregister_map(skeleton->maps.hng_corr_task_stack->fd);
+        skeleton->maps.hng_corr_task_stack->fd = -ENOENT;
+    }
     return hng_test_load_failure ? -EINVAL : 0;
 }
 

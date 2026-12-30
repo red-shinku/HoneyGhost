@@ -47,7 +47,7 @@ ProbePlan plan_for_target(std::string_view line, KernelCapabilities caps)
 {
     using Check              = void (*)(std::string_view, KernelCapabilities&);
     constexpr Check checks[] = {check_target_btf, check_bpf_features};
-    auto plan                = make_probe_plan(line, caps);
+    auto plan                = make_probe_plan(line, caps, false);
     for (auto check : checks) {
         if (!plan.enabled()) {
             break;
@@ -156,6 +156,9 @@ bool SkeletonProgramLoader::prepare()
             return true;
         }
         impl_->links.reserve(total - skipped);
+        if (impl_->ops.prepare) {
+            impl_->ops.prepare(skeleton.get(), plan);
+        }
 
         const int load_error = impl_->ops.load(skeleton.get());
         if (load_error != 0) {

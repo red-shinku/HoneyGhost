@@ -19,7 +19,7 @@ class Planner {
    public:
     explicit Planner(const KernelCapabilities& caps) : caps_(caps) {}
 
-    ProbePlan build(std::string_view line)
+    ProbePlan build(std::string_view line, bool select_alternatives)
     {
         for (const auto& [section, present] : caps_.sections) {
             if (!present) {
@@ -38,13 +38,11 @@ class Planner {
             group({"kprobe/kthread_create_on_node", "kprobe/kernel_thread"});
         }
         else if (line == "io_uring") {
-            require_line({"tracepoint/io_uring/io_uring_create"});
-            group({"tracepoint/io_uring/io_uring_submit_req",
-                   "tracepoint/io_uring/io_uring_complete",
-                   "tracepoint/io_uring/io_uring_req_failed"},
-                  {"tracepoint/io_uring/io_uring_queue_async_work"});
+            io_uring(select_alternatives);
         }
         else if (line == "workqueue") {
+            plan_.workqueue_no_stack_reason = caps_.workqueue_no_stack_reason;
+            plan_.workqueue_name_available  = caps_.workqueue_name_available;
             require_line({"tracepoint/workqueue/workqueue_queue_work",
                           "tracepoint/workqueue/workqueue_execute_start",
                           "tracepoint/workqueue/workqueue_execute_end"});
@@ -128,6 +126,20 @@ class Planner {
         }
     }
 
+    void io_uring(bool select_alternatives)
+    {
+        constexpr char req[] = "tracepoint/io_uring/io_uring_submit_req";
+        constexpr char sqe[] = "tracepoint/io_uring/io_uring_submit_sqe";
+        require_line({"tracepoint/io_uring/io_uring_create"});
+        const bool use_req = available(req);
+        group({use_req ? req : sqe, "tracepoint/io_uring/io_uring_complete",
+               "tracepoint/io_uring/io_uring_req_failed"},
+              {"tracepoint/io_uring/io_uring_queue_async_work",
+               use_req ? sqe : req});
+        if (select_alternatives && use_req)
+            disable(sqe, "using io_uring_submit_req");
+    }
+
     void syscall()
     {
         for (const auto* section :
@@ -165,9 +177,10 @@ class Planner {
 }  // namespace
 
 ProbePlan make_probe_plan(std::string_view line,
-                          const KernelCapabilities& capabilities)
+                          const KernelCapabilities& capabilities,
+                          bool select_alternatives)
 {
-    return Planner(capabilities).build(line);
+    return Planner(capabilities).build(line, select_alternatives);
 }
 
 }  // namespace hng::detail

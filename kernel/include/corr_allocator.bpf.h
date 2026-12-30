@@ -2,22 +2,22 @@
  * @file corr_allocator.bpf.h
  * @brief eBPF 侧的令牌分配器与当前任务身份快照 helper。
  * @details 每个 BPF 对象各有一份 hng_corr_config 与 hng_corr_seq；用户态在
- *          attach 前写入 epoch。调用方须先包含 vmlinux.h。
+ *          attach 前写入 epoch 和序号轮转偏移。调用方须先包含 vmlinux.h。
  * @author red_shinku
  * @date 2026.12.05
  */
 #ifndef HNG_CORR_ALLOCATOR_BPF_H_
 #define HNG_CORR_ALLOCATOR_BPF_H_
 
-#include "kernel/include/corr_allocator.h"
 #include "kernel/include/event_head.h"
+#include "kernel/src/corr_sequence.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 
 /**
  * @brief 分配器配置；每个对象一份，key 恒 0。
- * @note 用户态在挂探针前写 epoch；缺失时分配器返回 0（无令牌）。
+ * @note 用户态仅在挂探针前写入配置；缺失时分配器返回 0（无令牌）。
  */
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
@@ -27,7 +27,8 @@ struct {
 } hng_corr_config SEC(".maps");
 
 /**
- * @brief 每 CPU 的 seq 自增槽；首次使用时随机播种。
+ * @brief 从零开始的每 CPU 分配计数器；只由 BPF 侧原子增加。
+ * @note 用户态不得修改或重置。
  */
 struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
@@ -47,8 +48,9 @@ static __always_inline __u64 hng_mix64(__u64 x) { return hng_corr_mix64(x); }
 /**
  * @brief 从本对象分配器取一个令牌。
  * @param kind 关联种类，用以生成令牌语义（当前不参与位布局，保留给调试）。
- * @return 非 0 令牌；配置或 seq map 缺失时返回 0。
- * @note seq 每 CPU 严格递增；首次使用随机播种，避免跨重启低位完全重合。
+ * @return 非 0 令牌；缺失、竞争、序号耗尽或 CPU 无法编码时返回 0。
+ * @note 不重试、不回退计数；调用期间不会迁移 CPU，同 CPU
+ * 重入的多次增加不能冒充一次。
  */
 static __always_inline __u64 hng_corr_alloc(__u16 kind)
 {
@@ -60,27 +62,15 @@ static __always_inline __u64 hng_corr_alloc(__u16 kind)
         return 0;
     }
 
-    __u64 current = *seq;
-    if (current == 0) {
-        __u64 seed =
-            ((__u64)bpf_get_prandom_u32() << 32) | (__u64)bpf_get_prandom_u32();
-        seed &= HNG_CORR_SEQ_MASK;
-        if (seed == 0) {
-            seed = 1;
-        }
-        *seq    = seed + 1;
-        current = seed;
-    }
-    else {
-        current = __sync_fetch_and_add(seq, 1) & HNG_CORR_SEQ_MASK;
-        if (current == 0) {
-            current = __sync_fetch_and_add(seq, 1) & HNG_CORR_SEQ_MASK;
-        }
+    __u32 cpu    = bpf_get_smp_processor_id();
+    __u64 before = *(volatile __u64 *)seq;
+    if (!hng_corr_seq_available(cpu, before)) {
+        return 0;
     }
 
-    __u8 epoch = (__u8)(config->epoch & 0xff);
-    __u8 cpu   = (__u8)(bpf_get_smp_processor_id() & 0xff);
-    return hng_corr_make_token(epoch, cpu, current);
+    __sync_fetch_and_add(seq, 1);
+    __u64 after = *(volatile __u64 *)seq;
+    return hng_corr_seq_token(config->epoch, cpu, before, after);
 }
 
 /**

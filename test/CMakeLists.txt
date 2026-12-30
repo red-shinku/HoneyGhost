@@ -378,6 +378,15 @@ add_executable(test_lifecycle_reads test_lifecycle_reads.cc)
 target_include_directories(test_lifecycle_reads PRIVATE ${HNG_SOURCE_DIR})
 add_test(NAME test_lifecycle_reads COMMAND test_lifecycle_reads)
 
+# 内核侧 io_uring 与 workqueue 兼容读取：主机模拟 CO-RE 与读取 helper。
+foreach(probe IN ITEMS io_uring workqueue)
+    add_executable(test_${probe}_compat test_${probe}_compat.cc)
+    target_include_directories(test_${probe}_compat PRIVATE ${HNG_SOURCE_DIR})
+    add_test(NAME test_${probe}_compat COMMAND test_${probe}_compat)
+endforeach()
+target_include_directories(test_io_uring_compat BEFORE PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/kernel_filter)
+
 # containerd 角色发现源：经真实 Unix socket 与假翻译进程对打，无特权
 if(TARGET hng_role_containerd)
     add_executable(test_role_containerd_discoverer test_role_containerd_discoverer.cc)

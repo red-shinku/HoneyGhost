@@ -2,8 +2,8 @@
  * @file io_uring.bpf.c
  * @brief io_uring 请求生命周期探针（TYPE=HNG_EVENT_IO_URING）
  * @details 建环时建立 ring 关注表与 ring 令牌；提交时建立请求表并分配请求
- *          令牌；异步开始把令牌压入当前任务栈；完成/失败命中请求表后提交
- *          终态事件并删除表项。只采关注 ring，NOP/TIMEOUT/POLL 只计数。
+ *          令牌；io-wq 入队和 CQE 按请求指针关联，最后一个 CQE 消费表项。
+ *          SQE 初始化失败单独报送。只采关注 ring，NOP/TIMEOUT/POLL 只计数。
  * @author red_shinku
  * @date 2026.12.07
  */
@@ -12,24 +12,17 @@
 #include "kernel/src/compat/io_uring.bpf.h"
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/corr_task_stack.bpf.h"
 #include "kernel/include/io_uring_event.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
-#include <bpf/bpf_tracing.h>
 
-#include "kernel/src/kernel_helpers.bpf.h"
 #include "kernel/src/io_uring_event_builders.bpf.h"
 #include "kernel/src/io_uring_event_commit.bpf.h"
 #include "kernel/src/io_uring_maps.bpf.h"
-
-/// @brief 请求表项的最长保留时间
-#define HNG_IOU_REQ_TTL_NS (30ULL * 1000000000ULL)
-/// @brief 内核 EEXIST；BPF 程序不引入 host errno.h
-#define HNG_IOU_EEXIST 17
+#include "kernel/src/io_uring_lifecycle.bpf.h"
 
 /**
  * @brief 读取任务自身 TGID；失败返回 0。
@@ -103,7 +96,9 @@ static __always_inline int hng_iou_ring_watched(
     }
     struct hng_iou_watch_value *watch = bpf_map_lookup_elem(&hng_iou_watch, &ctx);
     struct hng_iou_ring_value *ring   = bpf_map_lookup_elem(&hng_iou_rings, &ctx);
-    if (!watch || !ring || watch->generation != ring->generation) {
+    if (!watch || !ring ||
+        (watch->generation != ring->generation ||
+         watch->created_ts != ring->created_ts)) {
         return 0;
     }
     if (ring_out) {
@@ -113,49 +108,6 @@ static __always_inline int hng_iou_ring_watched(
         *watch_out = *watch;
     }
     return 1;
-}
-
-/**
- * @brief 在请求表里插入一个新请求；同键陈旧时才替换。
- * @return 0 成功；-HNG_IOU_EEXIST 冲突；其它负数写入失败。
- */
-static __always_inline int hng_iou_insert_req(
-    __u64 req, const struct hng_iou_req_value *value, __u64 now)
-{
-    long result = bpf_map_update_elem(&hng_iou_reqs, &req, value, BPF_NOEXIST);
-    if (result == 0) {
-        return 0;
-    }
-    if (result != -HNG_IOU_EEXIST) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
-        return (int)result;
-    }
-
-    struct hng_iou_req_value *old = bpf_map_lookup_elem(&hng_iou_reqs, &req);
-    if (old && (old->ctx != value->ctx ||
-                now > old->corr.submit_ts + HNG_IOU_REQ_TTL_NS)) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req);
-        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
-        result = bpf_map_update_elem(&hng_iou_reqs, &req, value, BPF_NOEXIST);
-        if (result == 0) {
-            return 0;
-        }
-    }
-    hng_iou_count(HNG_IOU_CNT_CORR_COLLISION);
-    return -HNG_IOU_EEXIST;
-}
-
-/**
- * @brief 校验请求表项与 tracepoint 的 ctx/opcode 是否一致。
- */
-static __always_inline int hng_iou_req_matches(
-    const struct hng_iou_req_value *req, __u64 ctx, __u8 opcode,
-    const struct hng_iou_ring_value *ring)
-{
-    if (!req || !ring || req->ctx != ctx || req->opcode != (__u32)opcode) {
-        return 0;
-    }
-    return req->ring_generation == ring->generation;
 }
 
 /**
@@ -173,23 +125,6 @@ static __always_inline void hng_iou_count_terminal_miss(__u8 opcode)
 }
 
 /**
- * @brief 弹出当前任务栈顶的请求令牌；只在与终态表项一致时弹出。
- */
-static __always_inline void hng_iou_pop_req_frame(struct task_struct *task,
-                                                  __u64 req_id)
-{
-    struct event_corr frame;
-    if (!hng_corr_stack_peek(task, &frame)) {
-        return;
-    }
-    if (frame.id != req_id) {
-        hng_iou_count(HNG_IOU_CNT_STACK_MISMATCH);
-        return;
-    }
-    hng_corr_stack_pop(task, NULL);
-}
-
-/**
  * @brief 建环：建立 ring 表与关注表并提交 RING_CREATE。
  */
 SEC("tracepoint/io_uring/io_uring_create")
@@ -198,17 +133,18 @@ int trace_io_uring_create(struct trace_event_raw_io_uring_create *ctx)
     if (!ctx) {
         return 0;
     }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    __u64 ring_key = (__u64)BPF_CORE_READ(ctx, ctx);
+    if (!ring_key) {
+        return 0;
+    }
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     if (!task || !hng_should_collect()) {
+        bpf_map_delete_elem(&hng_iou_watch, &ring_key);
+        bpf_map_delete_elem(&hng_iou_rings, &ring_key);
         hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
         return 0;
     }
-
-    struct io_ring_ctx *ring_ctx = (struct io_ring_ctx *)BPF_CORE_READ(ctx, ctx);
-    __u64 ring_key               = (__u64)ring_ctx;
-    if (ring_key == 0) {
-        return 0;
-    }
+    struct io_ring_ctx *ring_ctx = (struct io_ring_ctx *)ring_key;
 
     __s32 fd                   = BPF_CORE_READ(ctx, fd);
     __u32 sq_entries           = BPF_CORE_READ(ctx, sq_entries);
@@ -246,10 +182,11 @@ int trace_io_uring_create(struct trace_event_raw_io_uring_create *ctx)
     ring.generation = 1;
     if (old) {
         ring.generation = old->generation + 1;
-        bpf_map_delete_elem(&hng_iou_rings, &ring_key);
         hng_iou_count(HNG_IOU_CNT_CORR_COLLISION);
     }
-    if (bpf_map_update_elem(&hng_iou_rings, &ring_key, &ring, BPF_NOEXIST) != 0) {
+    if (bpf_map_update_elem(&hng_iou_rings, &ring_key, &ring, BPF_ANY) != 0) {
+        bpf_map_delete_elem(&hng_iou_watch, &ring_key);
+        bpf_map_delete_elem(&hng_iou_rings, &ring_key);
         hng_iou_count(HNG_IOU_CNT_CORR_COLLISION);
         return 0;
     }
@@ -257,7 +194,7 @@ int trace_io_uring_create(struct trace_event_raw_io_uring_create *ctx)
     struct hng_iou_watch_value watch;
     __builtin_memset(&watch, 0, sizeof(watch));
     watch.generation = ring.generation;
-    watch.owner_pid  = ring.corr.initiator_pid;
+    watch.created_ts = ring.created_ts;
     if (flags & IORING_SETUP_SQPOLL) {
         watch.flags |= HNG_IOU_WATCH_SQPOLL;
     }
@@ -292,7 +229,7 @@ int trace_io_uring_register(struct trace_event_raw_io_uring_register *ctx)
     if (!ctx) {
         return 0;
     }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     __u64 ring_key           = (__u64)BPF_CORE_READ(ctx, ctx);
     struct hng_iou_ring_value ring;
     struct hng_iou_watch_value watch;
@@ -306,7 +243,6 @@ int trace_io_uring_register(struct trace_event_raw_io_uring_register *ctx)
     __u32 nr_bufs    = BPF_CORE_READ(ctx, nr_bufs);
     __s64 ret        = BPF_CORE_READ(ctx, ret);
     watch.flags     |= hng_iou_register_watch_flags(opcode);
-    watch.owner_pid  = ring.corr.initiator_pid;
     if (bpf_map_update_elem(&hng_iou_watch, &ring_key, &watch, BPF_ANY) != 0) {
         hng_iou_count(HNG_IOU_CNT_CORR_LOST);
     }
@@ -326,71 +262,59 @@ int trace_io_uring_register(struct trace_event_raw_io_uring_register *ctx)
     return 0;
 }
 
-/**
- * @brief 请求提交：闸门过滤、分配请求令牌并写请求表。
- */
-SEC("tracepoint/io_uring/io_uring_submit_req")
-int trace_io_uring_submit(struct trace_event_raw_io_uring_submit_req *ctx)
+/** @brief 处理已初始化的请求；每次成功提交是该地址的新请求实例。 */
+static __always_inline int hng_iou_submit_request(
+    const struct hng_iou_trace_submit *data,
+    enum hng_iou_submit_read_result status)
 {
-    if (!ctx) {
+    if (status == HNG_IOU_SUBMIT_NO_KEY) {
         return 0;
     }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-    if (!task || !hng_should_collect()) {
-        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        return 0;
-    }
-
-    __u64 ring_key       = (__u64)BPF_CORE_READ(ctx, ctx);
-    struct io_kiocb *req = (struct io_kiocb *)BPF_CORE_READ(ctx, req);
-    if (!req) {
-        return 0;
-    }
-    __u8 opcode = BPF_CORE_READ(ctx, opcode);
-    if (hng_iou_opcode_suppressed(opcode)) {
-        hng_iou_count(HNG_IOU_CNT_SUBMIT_SUPPRESSED);
-        return 0;
-    }
-
-    struct hng_iou_ring_value ring;
-    struct hng_iou_watch_value watch;
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
-        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        return 0;
-    }
-    struct io_ring_ctx *req_ctx = (struct io_ring_ctx *)BPF_CORE_READ(req, ctx);
-    __u8 req_opcode             = BPF_CORE_READ(req, opcode);
-    if ((__u64)req_ctx != ring_key || req_opcode != opcode) {
+    const struct hng_iou_trace_req *request = &data->request;
+    __u64 ring_key                          = (__u64)request->ctx;
+    __u64 req_key                           = (__u64)request->req;
+    __u8 opcode;
+    if (status != HNG_IOU_SUBMIT_VALID ||
+        !hng_iou_read_req_opcode(request, &opcode) || opcode != request->opcode) {
+        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
         hng_iou_count(HNG_IOU_CNT_STATE_REJECT);
         return 0;
     }
 
-    __u64 now       = bpf_ktime_get_ns();
-    __u64 req_key   = (__u64)req;
-    __u64 user_data = BPF_CORE_READ(ctx, user_data);
-    __u64 req_flags = BPF_CORE_READ(ctx, flags);
-    __u32 sq_thread = BPF_CORE_READ(ctx, sq_thread) ? 1U : 0U;
-    __u64 id        = hng_corr_alloc(CORR_KIND_IO_URING_REQ);
-    if (id == 0) {
-        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
+    struct task_struct *task       = (struct task_struct *)bpf_get_current_task();
+    struct hng_iou_ring_value ring = {};
+    if (!task || !hng_should_collect() ||
+        !hng_iou_ring_watched(ring_key, &ring, NULL)) {
+        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
+        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
+    if (hng_iou_opcode_suppressed(opcode)) {
+        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
+        hng_iou_count(HNG_IOU_CNT_SUBMIT_SUPPRESSED);
+        return 0;
     }
 
-    struct hng_iou_req_value value;
-    __builtin_memset(&value, 0, sizeof(value));
+    __u64 now                      = bpf_ktime_get_ns();
+    __u64 id                       = hng_corr_alloc(CORR_KIND_IO_URING_REQ);
+    struct hng_iou_req_value value = {};
     hng_iou_req_entry_init(&value.corr, id, now, &ring);
     value.ctx             = ring_key;
-    value.user_data       = user_data;
+    value.user_data       = request->user_data;
     value.opcode          = opcode;
-    value.flags           = (__u32)req_flags;
+    value.flags           = (__u32)data->flags;
     value.ring_generation = ring.generation;
+    value.ring_created_ts = ring.created_ts;
 
-    struct event_corr corr;
-    int inserted = hng_iou_insert_req(req_key, &value, now);
-    if (inserted == 0) {
-        hng_iou_corr_from_req(&corr, &value, CORR_MATCH_PTR);
+    if (bpf_map_lookup_elem(&hng_iou_reqs, &req_key)) {
+        hng_iou_count(HNG_IOU_CNT_CORR_COLLISION);
+        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
     }
-    else {
-        hng_iou_corr_orphan(&corr);
+    int inserted =
+        id && bpf_map_update_elem(&hng_iou_reqs, &req_key, &value, BPF_ANY) == 0;
+    if (!inserted) {
+        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
+        hng_iou_count(HNG_IOU_CNT_CORR_ORPHAN);
     }
 
     struct io_uring_event *event = hng_iou_reserve_submit();
@@ -398,83 +322,97 @@ int trace_io_uring_submit(struct trace_event_raw_io_uring_submit_req *ctx)
         return 0;
     }
     hng_iou_init_head(&event->hdr, task, IO_URING_SUBMIT);
-    event->hdr.corr                   = corr;
-    event->submit_event.user_data     = user_data;
-    event->submit_event.req_flags     = req_flags;
+    if (inserted) {
+        hng_iou_corr_from_req(&event->hdr.corr, &value, CORR_MATCH_PTR);
+    }
+    else {
+        hng_iou_corr_orphan(&event->hdr.corr, &ring);
+    }
+    event->submit_event.user_data     = request->user_data;
+    event->submit_event.req_flags     = data->flags;
     event->submit_event.opcode        = opcode;
     event->submit_event.ring_flags    = ring.flags;
     event->submit_event.submitter_pid = ring.corr.initiator_pid;
-    event->submit_event.sq_thread     = sq_thread;
+    event->submit_event.sq_thread     = data->sq_thread;
     hng_iou_submit(event);
     hng_iou_count(HNG_IOU_CNT_SUBMIT_SUBMITTED);
     return 0;
 }
 
-/**
- * @brief 异步开始：命中请求表时提交 ASYNC_START 并把令牌压入当前任务栈。
- */
-SEC("tracepoint/io_uring/io_uring_queue_async_work")
-int trace_io_uring_async_start(
-    struct trace_event_raw_io_uring_queue_async_work *ctx)
+SEC("tracepoint/io_uring/io_uring_submit_req")
+int trace_io_uring_submit(struct trace_event_raw_io_uring_submit_req___hng *ctx)
 {
-    if (!ctx) {
-        return 0;
-    }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-    if (!task) {
-        return 0;
-    }
+    struct hng_iou_trace_submit data       = {};
+    enum hng_iou_submit_read_result status = hng_iou_read_submit_req(ctx, &data);
+    return hng_iou_submit_request(&data, status);
+}
 
-    __u64 ring_key = (__u64)BPF_CORE_READ(ctx, ctx);
-    __u64 req_key  = (__u64)BPF_CORE_READ(ctx, req);
-    __u8 opcode    = BPF_CORE_READ(ctx, opcode);
-    if (ring_key == 0 || req_key == 0) {
-        return 0;
-    }
+SEC("tracepoint/io_uring/io_uring_submit_sqe")
+int trace_io_uring_submit_sqe(
+    struct trace_event_raw_io_uring_submit_sqe___hng *ctx)
+{
+    struct hng_iou_trace_submit data       = {};
+    enum hng_iou_submit_read_result status = hng_iou_read_submit_sqe(ctx, &data);
+    return hng_iou_submit_request(&data, status);
+}
 
-    struct hng_iou_ring_value ring;
-    struct hng_iou_watch_value watch;
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
+/** @brief 核验关联并在终态消费请求；调用者在预留事件前处理结果。 */
+static __always_inline int hng_iou_lookup_req(
+    const struct hng_iou_trace_req *request, __u64 now, int completion,
+    __u32 cflags, struct hng_iou_req_value *out)
+{
+    __u64 ring_key                 = (__u64)request->ctx;
+    __u64 req_key                  = (__u64)request->req;
+    struct hng_iou_ring_value ring = {};
+    if (!hng_iou_ring_watched(ring_key, &ring, NULL)) {
         hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
         return 0;
     }
-
-    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
-    struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
+    const struct hng_iou_req_value *req =
+        bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
     if (!req) {
-        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
-        hng_iou_count_terminal_miss(miss_opcode);
+        hng_iou_count_terminal_miss(request->opcode);
         return 0;
     }
-    __u64 now = bpf_ktime_get_ns();
-    if (now > req->corr.submit_ts + HNG_IOU_REQ_TTL_NS) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
-        return 0;
+    *out = *req;
+    switch (hng_iou_req_action(out->ctx, ring_key, out->ring_created_ts,
+                               ring.created_ts, out->ring_generation,
+                               ring.generation, out->user_data,
+                               request->user_data, out->opcode, request->opcode,
+                               out->corr.submit_ts, now, completion, cflags)) {
+        case HNG_IOU_REQ_IGNORE:
+            hng_iou_count_terminal_miss(request->opcode);
+            return 0;
+        case HNG_IOU_REQ_EXPIRE:
+            bpf_map_delete_elem(&hng_iou_reqs, &req_key);
+            hng_iou_count(HNG_IOU_CNT_CORR_LOST);
+            return 0;
+        case HNG_IOU_REQ_DELETE:
+            // req 在同步 tracepoint 返回前不会复用；只报成功消费的终态。
+            return bpf_map_delete_elem(&hng_iou_reqs, &req_key) == 0;
+        case HNG_IOU_REQ_KEEP:
+            return 1;
     }
-    struct io_ring_ctx *req_ctx =
-        (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
-    if ((__u64)req_ctx != ring_key ||
-        !hng_iou_req_matches(req, ring_key, opcode, &ring)) {
-        hng_iou_count_terminal_miss(opcode);
-        return 0;
-    }
+    return 0;
+}
 
-    struct hng_iou_req_value value = *req;
-    value.corr.state               = CORR_S_RUNNING;
-    value.corr.match_type          = CORR_MATCH_TASK;
-    value.async_start_ts           = now;
-    if (bpf_map_update_elem(&hng_iou_reqs, &req_key, &value, BPF_ANY) != 0) {
-        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
+/** @brief io-wq 入队通知；沿用 ASYNC_START ABI，不代表 worker 开始执行。 */
+SEC("tracepoint/io_uring/io_uring_queue_async_work")
+int trace_io_uring_async_start(
+    struct trace_event_raw_io_uring_queue_async_work___hng *ctx)
+{
+    struct hng_iou_trace_async data = {};
+    __u8 opcode;
+    if (!hng_iou_read_async(ctx, &data) ||
+        !hng_iou_read_req_opcode(&data.request, &opcode) ||
+        opcode != data.request.opcode) {
+        return 0;
     }
-
-    struct event_corr frame;
-    hng_iou_corr_from_req(&frame, &value, CORR_MATCH_TASK);
-    if (frame.id != 0) {
-        int pushed = hng_corr_stack_push(task, &frame);
-        if (pushed < 0) {
-            hng_iou_count(HNG_IOU_CNT_STACK_MISMATCH);
-        }
+    struct task_struct *task       = (struct task_struct *)bpf_get_current_task();
+    struct hng_iou_req_value value = {};
+    if (!task ||
+        !hng_iou_lookup_req(&data.request, bpf_ktime_get_ns(), 0, 0, &value)) {
+        return 0;
     }
 
     struct io_uring_event *event = hng_iou_reserve_async_start();
@@ -482,159 +420,82 @@ int trace_io_uring_async_start(
         return 0;
     }
     hng_iou_init_head(&event->hdr, task, IO_URING_ASYNC_START);
-    event->hdr.corr = frame;
-    event->async_start_event.user_data  = BPF_CORE_READ(ctx, user_data);
+    hng_iou_corr_from_req(&event->hdr.corr, &value, CORR_MATCH_PTR);
+    event->async_start_event.user_data  = data.request.user_data;
     event->async_start_event.opcode     = opcode;
-    event->async_start_event.work_flags = (__u32)BPF_CORE_READ(ctx, flags);
-    event->async_start_event.rw         = hng_compat_iou_async_rw(ctx);
+    event->async_start_event.work_flags = (__u32)data.flags;
+    event->async_start_event.rw         = data.rw;
     hng_iou_submit(event);
     return 0;
 }
 
-/**
- * @brief 请求完成：只有命中请求表才提交 COMPLETE 并删除表项。
- */
+/** @brief 报送有请求关联的 CQE；MORE 保留关联，最后一条在预留前消费。 */
 SEC("tracepoint/io_uring/io_uring_complete")
-int trace_io_uring_complete(struct trace_event_raw_io_uring_complete *ctx)
+int trace_io_uring_complete(struct trace_event_raw_io_uring_complete___hng *ctx)
 {
-    if (!ctx) {
-        return 0;
-    }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-    if (!task) {
-        return 0;
-    }
-
-    __u64 ring_key = (__u64)BPF_CORE_READ(ctx, ctx);
-    __u64 req_key  = (__u64)BPF_CORE_READ(ctx, req);
-    if (ring_key == 0 || req_key == 0) {
-        return 0;
-    }
-
-    struct hng_iou_ring_value ring;
-    struct hng_iou_watch_value watch;
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
-        hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
-        return 0;
-    }
-
-    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
-    struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
-    if (!req) {
-        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
-        hng_iou_count_terminal_miss(miss_opcode);
+    struct hng_iou_trace_complete data = {};
+    if (!hng_iou_read_complete(ctx, &data) ||
+        !hng_iou_read_req_opcode(&data.request, &data.request.opcode)) {
         return 0;
     }
     __u64 now = bpf_ktime_get_ns();
-    if (now > req->corr.submit_ts + HNG_IOU_REQ_TTL_NS) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
+    struct hng_iou_req_value value = {};
+    if (!hng_iou_lookup_req(&data.request, now, 1, data.cflags, &value)) {
         return 0;
     }
-    struct io_ring_ctx *req_ctx =
-        (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
-    __u8 req_opcode = BPF_CORE_READ(req_obj, opcode);
-    if ((__u64)req_ctx != ring_key ||
-        !hng_iou_req_matches(req, ring_key, req_opcode, &ring)) {
-        hng_iou_count_terminal_miss(req_opcode);
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
+    if (!task) {
         return 0;
     }
-
-    struct hng_iou_req_value value = *req;
-    __u64 latency = now > value.corr.submit_ts ? now - value.corr.submit_ts : 0;
-    struct event_corr corr;
-    hng_iou_corr_from_req(&corr, &value, CORR_MATCH_PTR);
-
     struct io_uring_event *event = hng_iou_reserve_complete();
     if (!event) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-        hng_iou_pop_req_frame(task, value.corr.id);
         return 0;
     }
     hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE);
-    event->hdr.corr                  = corr;
-    event->complete_event.latency_ns = latency;
-    event->complete_event.result     = BPF_CORE_READ(ctx, res);
-    event->complete_event.cflags     = BPF_CORE_READ(ctx, cflags);
+    hng_iou_corr_from_req(&event->hdr.corr, &value, CORR_MATCH_PTR);
+    event->complete_event.latency_ns = now - value.corr.submit_ts;
+    event->complete_event.result     = data.result;
+    event->complete_event.cflags     = data.cflags;
     event->complete_event.opcode     = value.opcode;
     hng_iou_submit(event);
-
-    bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-    hng_iou_pop_req_frame(task, value.corr.id);
     return 0;
 }
 
-/**
- * @brief 请求失败：使用 COMPLETE 载荷作为终态，result 为 error。
- */
+/** @brief SQE 初始化失败，发生在成功提交前；不消费旧实例的令牌。 */
 SEC("tracepoint/io_uring/io_uring_req_failed")
-int trace_io_uring_req_failed(struct trace_event_raw_io_uring_req_failed *ctx)
+int trace_io_uring_req_failed(
+    struct trace_event_raw_io_uring_req_failed___hng *ctx)
 {
-    if (!ctx) {
-        return 0;
-    }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-    if (!task) {
-        return 0;
-    }
-
+    struct hng_iou_trace_complete data = {};
     hng_iou_count(HNG_IOU_CNT_REQ_FAILED);
-    __u64 ring_key = (__u64)BPF_CORE_READ(ctx, ctx);
-    __u64 req_key  = (__u64)BPF_CORE_READ(ctx, req);
-    __u8 opcode    = BPF_CORE_READ(ctx, opcode);
-    if (ring_key == 0 || req_key == 0) {
+    if (!hng_iou_read_failed(ctx, &data)) {
         return 0;
     }
-
-    struct hng_iou_ring_value ring;
-    struct hng_iou_watch_value watch;
-    if (!hng_iou_ring_watched(ring_key, &ring, &watch)) {
+    // 该地址对应一次未通过初始化的新请求，旧实例的快照已过时。
+    __u64 req_key = (__u64)data.request.req;
+    if (bpf_map_delete_elem(&hng_iou_reqs, &req_key) == 0) {
+        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
+    }
+    struct task_struct *task       = (struct task_struct *)bpf_get_current_task();
+    struct hng_iou_ring_value ring = {};
+    if (!task || !hng_should_collect() ||
+        !hng_iou_ring_watched((__u64)data.request.ctx, &ring, NULL)) {
         hng_iou_count(HNG_IOU_CNT_GATE_SUPPRESSED);
         return 0;
     }
-
-    struct io_kiocb *req_obj      = (struct io_kiocb *)req_key;
-    struct hng_iou_req_value *req = bpf_map_lookup_elem(&hng_iou_reqs, &req_key);
-    if (!req) {
-        __u8 miss_opcode = BPF_CORE_READ(req_obj, opcode);
-        hng_iou_count_terminal_miss(miss_opcode);
+    if (hng_iou_opcode_suppressed(data.request.opcode)) {
+        hng_iou_count(HNG_IOU_CNT_SUPPRESSED_TERMINAL);
         return 0;
     }
-    __u64 now = bpf_ktime_get_ns();
-    if (now > req->corr.submit_ts + HNG_IOU_REQ_TTL_NS) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-        hng_iou_count(HNG_IOU_CNT_CORR_LOST);
-        return 0;
-    }
-    struct io_ring_ctx *req_ctx =
-        (struct io_ring_ctx *)BPF_CORE_READ(req_obj, ctx);
-    if ((__u64)req_ctx != ring_key ||
-        !hng_iou_req_matches(req, ring_key, opcode, &ring)) {
-        hng_iou_count_terminal_miss(opcode);
-        return 0;
-    }
-
-    struct hng_iou_req_value value = *req;
-    __u64 latency = now > value.corr.submit_ts ? now - value.corr.submit_ts : 0;
-    struct event_corr corr;
-    hng_iou_corr_from_req(&corr, &value, CORR_MATCH_PTR);
-
     struct io_uring_event *event = hng_iou_reserve_complete();
     if (!event) {
-        bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-        hng_iou_pop_req_frame(task, value.corr.id);
         return 0;
     }
     hng_iou_init_head(&event->hdr, task, IO_URING_COMPLETE);
-    event->hdr.corr                  = corr;
-    event->complete_event.latency_ns = latency;
-    event->complete_event.result     = BPF_CORE_READ(ctx, error);
-    event->complete_event.cflags     = 0;
-    event->complete_event.opcode     = value.opcode;
+    hng_iou_corr_orphan(&event->hdr.corr, &ring);
+    event->complete_event.result = data.result;
+    event->complete_event.opcode = data.request.opcode;
     hng_iou_submit(event);
-
-    bpf_map_delete_elem(&hng_iou_reqs, &req_key);
-    hng_iou_pop_req_frame(task, value.corr.id);
     return 0;
 }
 

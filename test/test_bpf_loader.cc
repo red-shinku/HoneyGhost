@@ -57,6 +57,14 @@ constexpr const char* kWorkqueueSkeleton = "workqueue_collector";
 constexpr const char* kNetSkeleton       = "net_collector";
 constexpr const char* kUmhSkeleton       = "umh_collector";
 
+constexpr char kIoCreate[]               = "tracepoint/io_uring/io_uring_create";
+constexpr char kIoRegister[]  = "tracepoint/io_uring/io_uring_register";
+constexpr char kIoSubmitSqe[] = "tracepoint/io_uring/io_uring_submit_sqe";
+constexpr char kIoSubmitReq[] = "tracepoint/io_uring/io_uring_submit_req";
+constexpr char kIoComplete[]  = "tracepoint/io_uring/io_uring_complete";
+constexpr char kIoFailed[]    = "tracepoint/io_uring/io_uring_req_failed";
+constexpr char kIoAsync[]     = "tracepoint/io_uring/io_uring_queue_async_work";
+
 template <class Action>
 void require_logic_error(Action action)
 {
@@ -239,6 +247,10 @@ void reset_stub()
     task_storage_checks                       = 0;
     hng_test_load_calls                       = 0;
     hng_test_set_autoload_calls               = 0;
+    hng_test_set_autocreate_calls             = 0;
+    hng_test_set_autocreate_failure           = false;
+    hng_test_wq_stack_enabled_at_load         = 0;
+    hng_test_wq_name_enabled_at_load          = 0;
     hng_test_open_failure                     = false;
     hng_test_load_failure                     = false;
     hng_test_set_autoload_failure             = false;
@@ -660,7 +672,12 @@ void verify_io_uring_lifecycle()
         const hng::BpfProgramStats prepared = loader->stats();
         REQUIRE(prepared.line == "io_uring");
         REQUIRE(prepared.total_programs == programs);
-        REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(prepared.skipped_probes == 1);
+        REQUIRE(task_storage_checks == 0);
+        REQUIRE(hng_test_last_object->maps.count("hng_corr_task_stack") == 0);
+        auto* sqe = find_program(kIoSubmitSqe);
+        auto* req = find_program(kIoSubmitReq);
+        REQUIRE(req && req->autoload && sqe && !sqe->autoload);
 
         const hng::IoUringProbeMaps maps = loader->maps();
         REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
@@ -676,11 +693,14 @@ void verify_io_uring_lifecycle()
 
         REQUIRE(loader->attach());
         REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
-        REQUIRE(loader->stats().attached_programs == programs);
+        REQUIRE(loader->stats().attached_programs == programs - 1);
+        REQUIRE(req->attached && !sqe->attached);
         loader->detach();
         REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_live_links == 0);
     }
     REQUIRE(hng_test_live_skeletons == 0);
+    REQUIRE(hng_test_map_specs.empty());
     REQUIRE(!hng_test_bad_cleanup_order);
 }
 
@@ -708,6 +728,10 @@ void verify_workqueue_lifecycle()
         REQUIRE(prepared.line == "workqueue");
         REQUIRE(prepared.total_programs == programs);
         REQUIRE(prepared.skipped_probes == 0);
+        REQUIRE(hng_test_set_autocreate_calls == 0);
+        REQUIRE(hng_test_wq_stack_enabled_at_load == 1);
+        REQUIRE(hng_test_wq_name_enabled_at_load == 1);
+        REQUIRE(task_storage_checks == 1);
 
         const hng::WorkqueueProbeMaps maps = loader->maps();
         REQUIRE(maps.events_ringbuf().spec().type == BPF_MAP_TYPE_RINGBUF);
@@ -728,6 +752,61 @@ void verify_workqueue_lifecycle()
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_workqueue_without_stack()
+{
+    reset_stub();
+    TempTracefs tracefs;
+    TempKallsyms kallsyms;
+    REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
+    add_workqueue_programs(tracefs);
+    const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
+    const auto programs = hng_test_program_sections(kWorkqueueSkeleton).size();
+    const auto require_clean = [] {
+        REQUIRE(hng_test_live_skeletons == 0 && hng_test_live_links == 0);
+        REQUIRE(hng_test_map_specs.empty() && !hng_test_bad_cleanup_order);
+    };
+
+    hng::test::btf_check = [](std::string_view line, auto& caps) {
+        REQUIRE(line == "workqueue");
+        caps.workqueue_no_stack_reason = "missing task storage type";
+        caps.workqueue_name_available  = false;
+    };
+    hng_test_set_autocreate_failure = true;
+    {
+        auto loader = hng::BpfLoaderFactory::create_workqueue_probe(paths);
+        REQUIRE(!loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(hng_test_set_autocreate_calls == 1);
+        REQUIRE(hng_test_load_calls == 0 && map_info_calls == 0);
+        require_logic_error([&] { (void)loader->maps(); });
+        require_clean();
+
+        hng_test_set_autocreate_failure = false;
+        hng_test_load_failure           = true;
+        REQUIRE(!loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::UNPREPARED);
+        REQUIRE(hng_test_set_autocreate_calls == 2 && hng_test_load_calls == 1);
+        REQUIRE(map_info_calls == 0);
+        require_clean();
+
+        hng_test_load_failure = false;
+        REQUIRE(loader->prepare());
+        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+        REQUIRE(hng_test_set_autocreate_calls == 3 && hng_test_load_calls == 2);
+        REQUIRE(hng_test_wq_stack_enabled_at_load == 0);
+        REQUIRE(hng_test_wq_name_enabled_at_load == 0);
+        const auto* stack = hng_test_last_object->maps.at("hng_corr_task_stack");
+        REQUIRE(!stack->autocreate && bpf_map__fd(stack) < 0);
+        REQUIRE(task_storage_checks == 0 && map_info_calls > 0);
+        REQUIRE(loader->maps().events_ringbuf().fd() >= 0);
+        REQUIRE(loader->stats().skipped_probes == 0);
+        REQUIRE(loader->attach());
+        REQUIRE(loader->stats().attached_programs == programs);
+    }
+    require_clean();
+    reset_stub();
 }
 
 void verify_net_lifecycle()
@@ -962,15 +1041,28 @@ void verify_dependency_groups()
     check("kthread", kKthreadSkeleton,
           {"kprobe/kthread_create_on_node", "kprobe/kernel_thread"});
     check("kthread", kKthreadSkeleton, {"kprobe/__set_task_comm"});
-    check("io_uring", kIoUringSkeleton,
-          {"tracepoint/io_uring/io_uring_submit_req",
-           "tracepoint/io_uring/io_uring_complete",
-           "tracepoint/io_uring/io_uring_req_failed"},
-          {"tracepoint/io_uring/io_uring_queue_async_work"});
-    check("io_uring", kIoUringSkeleton,
-          {"tracepoint/io_uring/io_uring_queue_async_work"});
-    check("io_uring", kIoUringSkeleton,
-          {"tracepoint/io_uring/io_uring_register"});
+    KernelCapabilities io;
+    for (const auto& section : hng_test_program_sections(kIoUringSkeleton)) {
+        io.sections.emplace(section, true);
+    }
+    for (const auto* missing : {kIoComplete, kIoFailed}) {
+        io.sections.at(missing) = false;
+        const auto plan         = make_probe_plan("io_uring", io);
+        REQUIRE(plan.enabled() && plan.disabled.size() == 5);
+        for (const auto* section :
+             {kIoSubmitSqe, kIoSubmitReq, kIoComplete, kIoFailed, kIoAsync}) {
+            REQUIRE(!plan.disabled.at(section).empty());
+        }
+        io.sections.at(missing) = true;
+    }
+    for (const auto* missing : {kIoAsync, kIoRegister}) {
+        io.sections.at(missing) = false;
+        const auto plan         = make_probe_plan("io_uring", io);
+        REQUIRE(plan.enabled() && plan.disabled.size() == 2);
+        REQUIRE(plan.disabled.count(missing) == 1);
+        REQUIRE(plan.disabled.count(kIoSubmitSqe) == 1);
+        io.sections.at(missing) = true;
+    }
     check("workqueue", kWorkqueueSkeleton,
           {"kprobe/queue_delayed_work_on", "kprobe/mod_delayed_work_on",
            "kprobe/delayed_work_timer_fn"});
@@ -1022,95 +1114,94 @@ void verify_capability_stages()
     TempKallsyms kallsyms;
     REQUIRE(!tracefs.root.empty() && !kallsyms.file.empty());
     const hng::BpfLoaderPaths paths{tracefs.root, kallsyms.file};
-    const char* create   = "tracepoint/io_uring/io_uring_create";
-    const char* submit   = "tracepoint/io_uring/io_uring_submit_req";
-    const char* complete = "tracepoint/io_uring/io_uring_complete";
-    const char* async    = "tracepoint/io_uring/io_uring_queue_async_work";
-    const char* failed   = "tracepoint/io_uring/io_uring_req_failed";
     add_io_uring_programs(tracefs);
-    tracefs.remove(submit);
-    int btf_calls = 0, feature_calls = 0;
-    KernelCapabilities before_btf, before_features;
-    btf_check = [&](std::string_view line, KernelCapabilities& caps) {
-        REQUIRE(line == "io_uring");
-        ++btf_calls;
-        before_btf = caps;
-        if (caps.sections.at(complete)) {
-            caps.sections.at(complete) = false;
-            caps.reasons.emplace(complete, "missing complete.req");
+    const auto verify_selection = [&](const char* submit) {
+        {
+            auto loader = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+            REQUIRE(loader->prepare());
+            REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
+            REQUIRE(task_storage_checks == 0);
+            REQUIRE(loader->stats().skipped_probes == (submit ? 1U : 5U));
+            REQUIRE(loader->attach());
+            REQUIRE(loader->stats().attached_programs == (submit ? 6U : 2U));
+            for (const auto* section :
+                 {kIoCreate, kIoRegister, kIoSubmitSqe, kIoSubmitReq, kIoComplete,
+                  kIoFailed, kIoAsync}) {
+                const bool enabled =
+                    section == kIoCreate || section == kIoRegister ||
+                    (submit && (section == submit || section == kIoComplete ||
+                                section == kIoFailed || section == kIoAsync));
+                auto* program = find_program(section);
+                REQUIRE(program && program->autoload == enabled);
+                REQUIRE(program->attached == enabled);
+            }
         }
+        REQUIRE(hng_test_live_skeletons == 0 && hng_test_live_links == 0);
+        REQUIRE(hng_test_map_specs.empty() && !hng_test_bad_cleanup_order);
     };
-    feature_check = [&](std::string_view line, KernelCapabilities& caps) {
-        REQUIRE(line == "io_uring");
-        ++feature_calls;
-        before_features = caps;
-    };
-    // 挂点或 BTF 不完整均只保留环事件，仍须校验对象的任务栈 map。
-    for (bool with_submit : {false, true}) {
-        if (with_submit) {
-            tracefs.add(submit);
-        }
-        auto loader        = hng::BpfLoaderFactory::create_io_uring_probe(paths);
-        const int previous = task_storage_checks;
-        REQUIRE(loader->prepare());
-        REQUIRE(loader->state() == hng::BpfProgramState::PREPARED);
-        REQUIRE(task_storage_checks > previous);
-        REQUIRE(loader->stats().skipped_probes == 4);
-        for (auto section : {submit, complete, async, failed}) {
-            REQUIRE(before_btf.sections.at(section) == with_submit);
-            REQUIRE(!before_features.sections.at(section));
-            auto* program = find_program(section);
-            REQUIRE(program && !program->autoload);
-        }
-        const auto plan = make_probe_plan("io_uring", before_features);
-        if (with_submit) {
-            REQUIRE(plan.disabled.at(complete) == "missing complete.req");
-            REQUIRE(plan.disabled.at(submit).find("missing complete.req") !=
-                    std::string::npos);
-        }
-        else {
-            REQUIRE(plan.disabled.at(submit) == "attachment point absent");
-        }
-        REQUIRE(loader->attach());
-        REQUIRE(loader->stats().attached_programs == 2);
-    }
-    REQUIRE(btf_calls == 2 && feature_calls == 2);
 
-    tracefs.remove(create);
-    auto no_hook = hng::BpfLoaderFactory::create_io_uring_probe(paths);
-    require_disabled(no_hook, kIoUringSkeleton);
-    REQUIRE(btf_calls == 2 && feature_calls == 2);
-    tracefs.add(create);
+    verify_selection(kIoSubmitReq);
+    tracefs.remove(kIoSubmitReq);
+    verify_selection(kIoSubmitSqe);
+    tracefs.remove(kIoSubmitSqe);
+    verify_selection(nullptr);
+    tracefs.add(kIoSubmitReq);
+    verify_selection(kIoSubmitReq);
+    tracefs.add(kIoSubmitSqe);
+
+    btf_check = [](std::string_view line, KernelCapabilities& caps) {
+        REQUIRE(line == "io_uring");
+        REQUIRE(caps.sections.at(kIoSubmitSqe) && caps.sections.at(kIoSubmitReq));
+        caps.sections.at(kIoSubmitReq) = false;
+        caps.reasons.emplace(kIoSubmitReq, "missing submit_req.req");
+    };
+    feature_check = [](std::string_view line, KernelCapabilities& caps) {
+        REQUIRE(line == "io_uring");
+        const auto plan = make_probe_plan(line, caps);
+        REQUIRE(plan.disabled.at(kIoSubmitReq) == "missing submit_req.req");
+        REQUIRE(plan.disabled.count(kIoSubmitSqe) == 0);
+    };
+    verify_selection(kIoSubmitSqe);
+
+    btf_check = [](std::string_view, KernelCapabilities& caps) {
+        caps.sections.at(kIoComplete) = false;
+        caps.reasons.emplace(kIoComplete, "missing complete.req");
+    };
+    feature_check = [](std::string_view line, KernelCapabilities& caps) {
+        const auto plan = make_probe_plan(line, caps);
+        REQUIRE(plan.disabled.at(kIoComplete) == "missing complete.req");
+        for (const auto* section :
+             {kIoSubmitSqe, kIoSubmitReq, kIoFailed, kIoAsync}) {
+            REQUIRE(!caps.sections.at(section));
+            REQUIRE(!plan.disabled.at(section).empty());
+        }
+    };
+    verify_selection(nullptr);
+
+    int btf_calls = 0, feature_calls = 0;
     btf_check = [&](std::string_view, KernelCapabilities& caps) {
         ++btf_calls;
-        caps.sections.at(create) = false;
-        caps.reasons.emplace(create, "missing ring type");
+        caps.sections.at(kIoCreate) = false;
+        caps.reasons.emplace(kIoCreate, "missing ring type");
     };
+    feature_check = [&](std::string_view, KernelCapabilities&) {
+        ++feature_calls;
+    };
+    tracefs.remove(kIoCreate);
+    auto no_hook = hng::BpfLoaderFactory::create_io_uring_probe(paths);
+    require_disabled(no_hook, kIoUringSkeleton);
+    REQUIRE(btf_calls == 0 && feature_calls == 0);
+    tracefs.add(kIoCreate);
     auto no_type = hng::BpfLoaderFactory::create_io_uring_probe(paths);
     require_disabled(no_type, kIoUringSkeleton);
-    REQUIRE(btf_calls == 3 && feature_calls == 2);
-    btf_check     = {};
-    feature_check = [&](std::string_view, KernelCapabilities& caps) {
-        ++feature_calls;
-        caps.sections.at(create) = false;
-        caps.reasons.emplace(create, "unsupported map");
-    };
-    auto no_map = hng::BpfLoaderFactory::create_io_uring_probe(paths);
-    require_disabled(no_map, kIoUringSkeleton);
-    REQUIRE(feature_calls == 3);
+    REQUIRE(btf_calls == 1 && feature_calls == 0);
 
-    // 最后一轮探测也必须裁剪完整请求组，而不是只关闭直接缺失的程序。
-    feature_check = [&](std::string_view, KernelCapabilities& caps) {
-        caps.sections.at(complete) = false;
-        caps.reasons.emplace(complete, "missing task storage helper");
+    btf_check     = {};
+    feature_check = [](std::string_view, KernelCapabilities& caps) {
+        caps.sections.at(kIoComplete) = false;
+        caps.reasons.emplace(kIoComplete, "unavailable completion probe");
     };
-    {
-        auto loader = hng::BpfLoaderFactory::create_io_uring_probe(paths);
-        REQUIRE(loader->prepare());
-        REQUIRE(loader->stats().skipped_probes == 4);
-        REQUIRE(loader->attach());
-        REQUIRE(loader->stats().attached_programs == 2);
-    }
+    verify_selection(nullptr);
     reset_stub();
 }
 
@@ -1383,6 +1474,7 @@ int main()
         verify_kthread_lifecycle();
         verify_io_uring_lifecycle();
         verify_workqueue_lifecycle();
+        verify_workqueue_without_stack();
         verify_net_lifecycle();
         verify_umh_lifecycle();
         verify_kallsyms_precheck();

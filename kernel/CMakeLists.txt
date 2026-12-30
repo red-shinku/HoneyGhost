@@ -38,6 +38,8 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/io_uring.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/lifecycle.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/net_uapi.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/workqueue.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/corr_sequence.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
@@ -54,6 +56,7 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_builders.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_lifecycle.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h

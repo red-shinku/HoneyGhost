@@ -48,7 +48,7 @@ class Target {
     }
 
     const btf_type* field(const btf_type* owner, std::string_view key,
-                          unsigned depth = 0) const
+                          bool* present = nullptr, unsigned depth = 0) const
     {
         if (!owner || !btf_is_composite(owner)) return nullptr;
         if (depth >= 32) throw std::runtime_error("Excessive BTF member nesting");
@@ -56,12 +56,14 @@ class Target {
             const auto& m    = btf_members(owner)[i];
             const auto label = name(m.name_off);
             if (!label.empty() && label != key) continue;
+            if (present && !label.empty()) *present = true;
             if (btf_member_bitfield_size(owner, i) ||
                 btf_member_bit_offset(owner, i) % 8)
                 continue;
             const auto* t = type(m.type);
             if (!label.empty()) return t;
-            if (const auto* nested = field(t, key, depth + 1)) return nested;
+            if (const auto* nested = field(t, key, present, depth + 1))
+                return nested;
         }
         return nullptr;
     }
@@ -102,6 +104,28 @@ class Target {
                btf_int_bits(ch) == 8 && name(ch->name_off) == "char";
     }
 
+    bool workqueue_name_layout() const
+    {
+        const auto* wq     = find("workqueue_struct", BTF_KIND_STRUCT);
+        const auto* member = field(wq, "name");
+        if (!member || !btf_is_array(member)) return false;
+        const auto count = btf_array(member)->nelems;
+        if (count != 24 && count != 32) return false;
+        const auto* ch = type(btf_array(member)->type);
+        return btf_is_int(ch) && ch->size == 1 && btf_int_bits(ch) == 8 &&
+               !btf_int_offset(ch) && !(btf_int_encoding(ch) & BTF_INT_BOOL) &&
+               name(ch->name_off) == "char";
+    }
+
+    bool legacy_workqueue_pointer(const btf_type* member) const
+    {
+        if (!pointer(member)) return false;
+        const auto* pointee = type(member->type);
+        return btf_is_void(pointee) ||
+               (btf_is_struct(pointee) &&
+                name(pointee->name_off) == "workqueue_struct");
+    }
+
     bool lacks_task_storage() const
     {
         const auto* t = find("bpf_map_type", BTF_KIND_ENUM);
@@ -126,6 +150,103 @@ bool integer(const btf_type* t, unsigned bytes, bool sign = false)
            btf_int_encoding(t) == (sign ? BTF_INT_SIGNED : 0);
 }
 
+const char* io_uring_mismatch(const Target& target, std::string_view section)
+{
+    constexpr std::string_view prefix = "tracepoint/io_uring/";
+    if (section.substr(0, prefix.size()) != prefix) return nullptr;
+    const auto name     = section.substr(prefix.size());
+    const bool req      = name == "io_uring_submit_req";
+    const bool sqe      = name == "io_uring_submit_sqe";
+    const bool complete = name == "io_uring_complete";
+    const bool failed   = name == "io_uring_req_failed";
+    const bool async    = name == "io_uring_queue_async_work";
+    if (!req && !sqe && !complete && !failed && !async) return nullptr;
+
+    const auto type   = "trace_event_raw_" + std::string(name);
+    const auto* event = target.find(type.c_str(), BTF_KIND_STRUCT);
+    const auto field  = [&](std::string_view key) {
+        return target.field(event, key);
+    };
+    if (!target.pointer(field("req"))) {
+        if (complete) return "BTF missing or incompatible io_uring_complete.req";
+        if (failed) return "BTF missing or incompatible io_uring_req_failed.req";
+        return "BTF missing or incompatible io_uring request tracepoint req";
+    }
+    if (!target.pointer(field("ctx")))
+        return "BTF missing or incompatible io_uring request tracepoint ctx";
+
+    if (complete) {
+        if (!integer(field("user_data"), 8))
+            return "BTF missing or incompatible io_uring_complete.user_data";
+        if (!integer(field("res"), 4, true))
+            return "BTF missing or incompatible io_uring_complete.res";
+        if (!integer(field("cflags"), 4))
+            return "BTF missing or incompatible io_uring_complete.cflags";
+    }
+    else if (!integer(field("opcode"), 1)) {
+        return "BTF missing or incompatible io_uring request tracepoint opcode";
+    }
+    if (failed && !integer(field("error"), 4, true))
+        return "BTF missing or incompatible io_uring_req_failed.error";
+    if (req || sqe || async) {
+        if (!integer(field("user_data"), 8))
+            return "BTF missing or incompatible io_uring request tracepoint "
+                   "user_data";
+        const auto* flags = field("flags");
+        if (!integer(flags, 4) && !integer(flags, 8))
+            return "BTF missing or incompatible io_uring request tracepoint "
+                   "flags";
+    }
+    if (req || sqe) {
+        const auto* sq_thread = field("sq_thread");
+        if (!sq_thread || !btf_is_int(sq_thread) || sq_thread->size != 1 ||
+            btf_int_bits(sq_thread) != 8 || btf_int_offset(sq_thread) ||
+            btf_int_encoding(sq_thread) != BTF_INT_BOOL)
+            return "BTF missing or incompatible io_uring submit sq_thread";
+    }
+
+    const auto* request = target.find("io_kiocb", BTF_KIND_STRUCT);
+    if (!target.pointer(target.field(request, "ctx")))
+        return "BTF missing or incompatible io_kiocb.ctx";
+    if (!integer(target.field(request, "opcode"), 1))
+        return "BTF missing or incompatible io_kiocb.opcode";
+    return nullptr;
+}
+
+const char* workqueue_mismatch(const Target& target, const ProbePlan& plan,
+                               KernelCapabilities& caps)
+{
+    const auto* event =
+        target.find("trace_event_raw_workqueue_queue_work", BTF_KIND_STRUCT);
+    if (!target.pointer(target.field(event, "work")))
+        return "BTF missing or incompatible workqueue_queue_work.work";
+    if (!target.pointer(target.field(event, "function")))
+        return "BTF missing or incompatible workqueue_queue_work.function";
+    if (!integer(target.field(event, "req_cpu"), 4, true))
+        return "BTF missing or incompatible workqueue_queue_work.req_cpu";
+    if (!integer(target.field(event, "cpu"), 4, true))
+        return "BTF missing or incompatible workqueue_queue_work.cpu";
+
+    bool loc_present = false;
+    const auto* loc  = target.field(event, "__data_loc_workqueue", &loc_present);
+    if (loc_present && !integer(loc, 4)) {
+        caps.workqueue_name_available = false;
+        return nullptr;
+    }
+
+    constexpr char delayed[] = "kprobe/queue_delayed_work_on";
+    const auto it            = caps.sections.find(delayed);
+    const bool delayed_enabled =
+        it != caps.sections.end() && it->second && !plan.disabled.count(delayed);
+    if (!loc_present || delayed_enabled) {
+        caps.workqueue_name_available =
+            target.workqueue_name_layout() &&
+            (loc_present ||
+             target.legacy_workqueue_pointer(target.field(event, "workqueue")));
+    }
+    return nullptr;
+}
+
 const char* mismatch(const Target& target, std::string_view line,
                      std::string_view section)
 {
@@ -140,46 +261,7 @@ const char* mismatch(const Target& target, std::string_view line,
         if (!target.void_pointer(target.field(info, "data")))
             return "BTF missing or incompatible kthread_create_info.data";
     }
-    if (line == "io_uring") {
-        const bool complete = section == "tracepoint/io_uring/io_uring_complete";
-        const bool async =
-            section == "tracepoint/io_uring/io_uring_queue_async_work";
-        if (complete) {
-            const auto* event =
-                target.find("trace_event_raw_io_uring_complete", BTF_KIND_STRUCT);
-            if (!target.pointer(target.field(event, "req")))
-                return "BTF missing or incompatible io_uring_complete.req";
-            if (!integer(target.field(event, "cflags"), 4))
-                return "BTF missing or incompatible io_uring_complete.cflags";
-        }
-        if (async) {
-            const auto* event = target.find(
-                "trace_event_raw_io_uring_queue_async_work", BTF_KIND_STRUCT);
-            if (!integer(target.field(event, "opcode"), 1))
-                return "BTF missing or incompatible "
-                       "io_uring_queue_async_work.opcode";
-            if (!integer(target.field(event, "user_data"), 8))
-                return "BTF missing or incompatible "
-                       "io_uring_queue_async_work.user_data";
-        }
-        if (complete || async ||
-            section == "tracepoint/io_uring/io_uring_submit_req" ||
-            section == "tracepoint/io_uring/io_uring_req_failed") {
-            const auto* req = target.find("io_kiocb", BTF_KIND_STRUCT);
-            if (!target.pointer(target.field(req, "ctx")))
-                return "BTF missing or incompatible io_kiocb.ctx";
-            if (!integer(target.field(req, "opcode"), 1))
-                return "BTF missing or incompatible io_kiocb.opcode";
-        }
-    }
-    if (line == "workqueue" &&
-        section == "tracepoint/workqueue/workqueue_queue_work") {
-        const auto* event =
-            target.find("trace_event_raw_workqueue_queue_work", BTF_KIND_STRUCT);
-        if (!integer(target.field(event, "__data_loc_workqueue"), 4))
-            return "BTF missing or incompatible "
-                   "workqueue_queue_work.__data_loc_workqueue";
-    }
+    if (line == "io_uring") return io_uring_mismatch(target, section);
     if (line == "syscall" && section == "tracepoint/task/task_rename") {
         const auto* event =
             target.find("trace_event_raw_task_rename", BTF_KIND_STRUCT);
@@ -210,13 +292,24 @@ void check_target_btf(std::string_view line, KernelCapabilities& caps,
     if (!target || libbpf_get_error(target))
         throw std::runtime_error("Invalid target BTF");
     const Target view(target);
-    const bool no_stack =
-        (line == "io_uring" || line == "workqueue") && view.lacks_task_storage();
+    if (line == "workqueue") {
+        if (caps.workqueue_no_stack_reason.empty() && view.lacks_task_storage())
+            caps.workqueue_no_stack_reason =
+                "BTF bpf_map_type lacks BPF_MAP_TYPE_TASK_STORAGE";
+        constexpr char queue[] = "tracepoint/workqueue/workqueue_queue_work";
+        const auto it          = caps.sections.find(queue);
+        if (it != caps.sections.end() && it->second) {
+            const auto plan = make_probe_plan(line, caps);
+            if (const char* reason = workqueue_mismatch(view, plan, caps)) {
+                it->second          = false;
+                caps.reasons[queue] = reason;
+            }
+        }
+        return;
+    }
     for (const auto& [section, enabled] : caps.sections) {
         if (!enabled) continue;
-        if (const char* reason =
-                no_stack ? "BTF bpf_map_type lacks BPF_MAP_TYPE_TASK_STORAGE"
-                         : mismatch(view, line, section)) {
+        if (const char* reason = mismatch(view, line, section)) {
             caps.sections.at(section) = false;
             caps.reasons[section]     = reason;
         }

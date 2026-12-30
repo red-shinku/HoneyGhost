@@ -24,6 +24,7 @@ constexpr auto kernel      = "kprobe/kernel_thread";
 constexpr auto complete    = "tracepoint/io_uring/io_uring_complete";
 constexpr auto async       = "tracepoint/io_uring/io_uring_queue_async_work";
 constexpr auto submit      = "tracepoint/io_uring/io_uring_submit_req";
+constexpr auto submit_sqe  = "tracepoint/io_uring/io_uring_submit_sqe";
 constexpr auto failed      = "tracepoint/io_uring/io_uring_req_failed";
 constexpr auto create      = "tracepoint/io_uring/io_uring_create";
 constexpr auto queue       = "tracepoint/workqueue/workqueue_queue_work";
@@ -93,29 +94,109 @@ void kthread_cases()
 
 void request_cases()
 {
-    for (int bad = 0; bad <= 6; ++bad) {
+    enum class Fault {
+        none,
+        request_bitfield,
+        request_ctx,
+        complete_req,
+        complete_user_data,
+        complete_cflags,
+        complete_res,
+        failed_req,
+        failed_error,
+        async_opcode,
+        async_user_data,
+        async_flags,
+        submit_flags,
+        submit_sq_thread,
+        legacy_req,
+        legacy_flags,
+    };
+    for (auto bad :
+         {Fault::none, Fault::request_bitfield, Fault::request_ctx,
+          Fault::complete_req, Fault::complete_user_data, Fault::complete_cflags,
+          Fault::complete_res, Fault::failed_req, Fault::failed_error,
+          Fault::async_opcode, Fault::async_user_data, Fault::async_flags,
+          Fault::submit_flags, Fault::submit_sq_thread, Fault::legacy_req,
+          Fault::legacy_flags}) {
         Fixture f;
-        auto* b    = f.b;
-        int opcode = checked(btf__add_volatile(b, f.u8));
-        int nested = checked(btf__add_union(b, nullptr, 8));
-        f.field("opcode", opcode, 0, bad == 1 ? 3 : 0);
+        auto* b     = f.b;
+        int boolean = checked(btf__add_int(b, "_Bool", 1, BTF_INT_BOOL));
+        int opcode  = checked(btf__add_volatile(b, f.u8));
+        int nested  = checked(btf__add_union(b, nullptr, 8));
+        f.field("opcode", opcode, 0, bad == Fault::request_bitfield ? 3 : 0);
         checked(btf__add_struct(b, "io_kiocb", 16));
         f.field(nullptr, nested, 0);
-        f.field("ctx", bad == 2 ? f.u64 : f.ptr, 8);
-        checked(btf__add_struct(b, "trace_event_raw_io_uring_complete", 16));
-        if (bad != 3) f.field("req", f.ptr, 0);
-        f.field("cflags", bad == 6 ? f.i32 : f.u32, 8);
-        checked(
-            btf__add_struct(b, "trace_event_raw_io_uring_queue_async_work", 16));
-        f.field("opcode", bad == 4 ? f.u32 : f.u8, 0);
-        f.field("user_data", bad == 5 ? f.u32 : f.u64, 8);
-        auto caps  = f.run("io_uring", {create, submit, complete, async, failed});
-        bool valid = bad != 1 && bad != 2;
+        f.field("ctx", bad == Fault::request_ctx ? f.u64 : f.ptr, 8);
+        checked(btf__add_enum(b, "bpf_map_type", 4));
+        checked(btf__add_enum_value(b, "BPF_MAP_TYPE_HASH", 1));
+
+        const auto event = [&](const char* type, bool include_req) {
+            checked(btf__add_struct(b, type, 48));
+            f.field("ctx", f.ptr, 8);
+            if (include_req) f.field("req", f.ptr, 16);
+        };
+        event("trace_event_raw_io_uring_complete", bad != Fault::complete_req);
+        f.field("user_data", bad == Fault::complete_user_data ? f.u32 : f.u64,
+                24);
+        f.field("res", bad == Fault::complete_res ? f.u32 : f.i32, 32);
+        f.field("cflags", bad == Fault::complete_cflags ? f.i32 : f.u32, 36);
+        event("trace_event_raw_io_uring_req_failed", bad != Fault::failed_req);
+        f.field("opcode", f.u8, 32);
+        f.field("error", bad == Fault::failed_error ? f.u64 : f.i32, 36);
+        event("trace_event_raw_io_uring_queue_async_work", true);
+        f.field("user_data", bad == Fault::async_user_data ? f.u32 : f.u64, 24);
+        f.field("opcode", bad == Fault::async_opcode ? f.u32 : f.u8, 32);
+        f.field("flags", bad == Fault::async_flags ? f.i32 : f.u32, 40);
+        event("trace_event_raw_io_uring_submit_req", true);
+        f.field("user_data", f.u64, 24);
+        f.field("opcode", f.u8, 32);
+        f.field("sq_thread", bad == Fault::submit_sq_thread ? f.u8 : boolean, 33);
+        f.field("flags", bad == Fault::submit_flags ? f.u8 : f.u64, 40);
+        event("trace_event_raw_io_uring_submit_sqe", bad != Fault::legacy_req);
+        f.field("user_data", f.u64, 24);
+        f.field("opcode", f.u8, 32);
+        f.field("flags", bad == Fault::legacy_flags ? f.i32 : f.u32, 36);
+        f.field("sq_thread", boolean, 41);
+
+        auto caps = f.run("io_uring",
+                          {create, submit, submit_sqe, complete, async, failed});
+        const bool valid =
+            bad != Fault::request_bitfield && bad != Fault::request_ctx;
+        const bool has_req =
+            valid && bad != Fault::submit_flags && bad != Fault::submit_sq_thread;
+        const bool has_sqe =
+            valid && bad != Fault::legacy_req && bad != Fault::legacy_flags;
+        const bool has_complete = valid && bad != Fault::complete_req &&
+                                  bad != Fault::complete_user_data &&
+                                  bad != Fault::complete_cflags &&
+                                  bad != Fault::complete_res;
+        const bool has_failed =
+            valid && bad != Fault::failed_req && bad != Fault::failed_error;
+        const bool has_async = valid && bad != Fault::async_opcode &&
+                               bad != Fault::async_user_data &&
+                               bad != Fault::async_flags;
         REQUIRE(caps.sections.at(create));
-        REQUIRE(caps.sections.at(submit) == valid);
-        REQUIRE(caps.sections.at(failed) == valid);
-        REQUIRE(caps.sections.at(complete) == (valid && bad != 3 && bad != 6));
-        REQUIRE(caps.sections.at(async) == (valid && bad != 4 && bad != 5));
+        REQUIRE(caps.sections.at(submit) == has_req);
+        REQUIRE(caps.sections.at(submit_sqe) == has_sqe);
+        REQUIRE(caps.sections.at(complete) == has_complete);
+        REQUIRE(caps.sections.at(failed) == has_failed);
+        REQUIRE(caps.sections.at(async) == has_async);
+
+        const bool group = (has_req || has_sqe) && has_complete && has_failed;
+        const auto before_btf =
+            hng::detail::make_probe_plan("io_uring", caps, false);
+        REQUIRE(!before_btf.disabled.count(submit) == (group && has_req));
+        REQUIRE(!before_btf.disabled.count(submit_sqe) == (group && has_sqe));
+
+        const auto plan = hng::detail::make_probe_plan("io_uring", caps);
+        REQUIRE(plan.enabled());
+        REQUIRE(!plan.disabled.count(create));
+        REQUIRE(!plan.disabled.count(submit) == (group && has_req));
+        REQUIRE(!plan.disabled.count(submit_sqe) == (group && !has_req));
+        REQUIRE(!plan.disabled.count(complete) == group);
+        REQUIRE(!plan.disabled.count(failed) == group);
+        REQUIRE(!plan.disabled.count(async) == (group && has_async));
     }
 }
 
@@ -158,24 +239,94 @@ void lifecycle_cases()
     }
 }
 
-void storage_cases()
+void workqueue_cases()
 {
-    for (int bad = 0; bad <= 2; ++bad) {
+    enum class Fault {
+        none,
+        storage,
+        no_enum,
+        no_work,
+        function,
+        req_cpu,
+        cpu,
+        signed_loc,
+        bitfield_loc,
+        delayed_name_length,
+        no_name,
+        name_length,
+        name_type,
+        no_pointer,
+        wrong_pointer,
+        legacy24,
+        legacy32,
+    };
+    constexpr auto start = "tracepoint/workqueue/workqueue_execute_start";
+    constexpr auto end   = "tracepoint/workqueue/workqueue_execute_end";
+    constexpr auto arm   = "kprobe/queue_delayed_work_on";
+    constexpr auto mod   = "kprobe/mod_delayed_work_on";
+    constexpr auto timer = "kprobe/delayed_work_timer_fn";
+    for (auto bad :
+         {Fault::none, Fault::storage, Fault::no_enum, Fault::no_work,
+          Fault::function, Fault::req_cpu, Fault::cpu, Fault::signed_loc,
+          Fault::bitfield_loc, Fault::delayed_name_length, Fault::no_name,
+          Fault::name_length, Fault::name_type, Fault::no_pointer,
+          Fault::wrong_pointer, Fault::legacy24, Fault::legacy32}) {
         Fixture f;
-        checked(btf__add_enum(f.b, "bpf_map_type", 4));
-        checked(btf__add_enum_value(f.b, "BPF_MAP_TYPE_HASH", 1));
-        if (bad != 1)
-            checked(btf__add_enum_value(f.b, "BPF_MAP_TYPE_TASK_STORAGE", 29));
-        checked(btf__add_struct(f.b, "trace_event_raw_workqueue_queue_work", 8));
-        if (bad == 2)
-            f.field("workqueue", f.ptr, 0);
-        else
-            f.field("__data_loc_workqueue", f.u32, 0);
-        constexpr auto start = "tracepoint/workqueue/workqueue_execute_start";
-        auto caps            = f.run("workqueue", {queue, start});
-        REQUIRE(caps.sections.at(queue) == (bad == 0));
-        REQUIRE(caps.sections.at(start) == (bad != 1));
-        REQUIRE(f.run("io_uring", {create}).sections.at(create) == (bad != 1));
+        if (bad != Fault::no_enum) {
+            checked(btf__add_enum(f.b, "bpf_map_type", 4));
+            checked(btf__add_enum_value(f.b, "BPF_MAP_TYPE_HASH", 1));
+            if (bad != Fault::storage)
+                checked(
+                    btf__add_enum_value(f.b, "BPF_MAP_TYPE_TASK_STORAGE", 29));
+        }
+        const bool legacy = bad >= Fault::no_name;
+        const auto len =
+            bad == Fault::name_length || bad == Fault::delayed_name_length ? 16
+            : bad == Fault::legacy24                                       ? 24
+                                                                           : 32;
+        const int name = checked(btf__add_array(
+            f.b, f.i32, bad == Fault::name_type ? f.u8 : f.ch, len));
+        const int wq   = checked(btf__add_struct(f.b, "workqueue_struct", 32));
+        if (bad != Fault::no_name) f.field("name", name, 0);
+        const int unrelated_ptr = checked(btf__add_ptr(f.b, f.u32));
+        const int wq_ptr        = checked(btf__add_ptr(f.b, wq));
+        checked(btf__add_struct(f.b, "trace_event_raw_workqueue_queue_work", 40));
+        if (bad != Fault::no_work) f.field("work", f.ptr, 8);
+        f.field("function", bad == Fault::function ? f.u64 : f.ptr, 16);
+        if (legacy && bad != Fault::no_pointer) {
+            f.field("workqueue",
+                    bad == Fault::wrong_pointer ? unrelated_ptr
+                    : bad == Fault::legacy32    ? wq_ptr
+                                                : f.ptr,
+                    24);
+        }
+        if (!legacy)
+            f.field("__data_loc_workqueue",
+                    bad == Fault::signed_loc ? f.i32 : f.u32, 24,
+                    bad == Fault::bitfield_loc ? 8 : 0);
+        f.field("req_cpu", bad == Fault::req_cpu ? f.u32 : f.i32, 32);
+        f.field("cpu", bad == Fault::cpu ? f.u64 : f.i32, 36);
+        auto caps = f.run("workqueue", {queue, start, end, arm, mod, timer});
+        const bool valid = bad < Fault::no_work || bad > Fault::cpu;
+        const bool name_available =
+            bad < Fault::signed_loc || bad >= Fault::legacy24;
+        REQUIRE(caps.sections.at(queue) == valid);
+        REQUIRE(caps.sections.at(start) && caps.sections.at(end));
+        REQUIRE(caps.workqueue_no_stack_reason.empty() ==
+                (bad != Fault::storage));
+        const auto plan = hng::detail::make_probe_plan("workqueue", caps);
+        REQUIRE(plan.enabled() == valid);
+        if (valid) {
+            REQUIRE(plan.disabled.empty());
+            REQUIRE(plan.workqueue_no_stack_reason ==
+                    caps.workqueue_no_stack_reason);
+            REQUIRE(plan.workqueue_name_available == name_available);
+        }
+        if (bad == Fault::delayed_name_length) {
+            const auto ordinary = f.run("workqueue", {queue, start, end});
+            REQUIRE(ordinary.sections.at(queue) &&
+                    ordinary.workqueue_name_available);
+        }
     }
 }
 
@@ -203,6 +354,6 @@ int main()
     kthread_cases();
     request_cases();
     lifecycle_cases();
-    storage_cases();
+    workqueue_cases();
     error_cases();
 }

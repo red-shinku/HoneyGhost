@@ -2,8 +2,9 @@
  * @file test_corr_allocator.cc
  * @brief 令牌布局、唯一性与 corr_entry/task stack ABI 的纯单元测试。
  */
-#include "kernel/include/corr_allocator.h"
+#include "kernel/src/corr_sequence.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <stdexcept>
@@ -49,6 +50,73 @@ void verify_token()
     REQUIRE(hng_corr_make_token(0, 0, 0) == 0);
 }
 
+void verify_sequence_boundaries()
+{
+    constexpr auto max = HNG_CORR_SEQ_MASK;
+    REQUIRE(hng_corr_seeded_config(0x1ab, 0x1234) == 0x1234ab);
+    REQUIRE(hng_corr_seeded_config(0, max) == 0);
+    REQUIRE(hng_corr_seeded_config(0, max + 1) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, 0, 1) == 1);
+    REQUIRE(hng_corr_seq_token(0, 255, 0, 1) == 0x00ff000000000001ULL);
+    REQUIRE(hng_corr_seq_token(0, 256, 0, 1) == 0);
+    REQUIRE(hng_corr_seq_token(0, 1024, 0, 1) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, max, max + 1) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, UINT64_MAX, 0) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, 7, 7) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, 7, 9) == 0);
+    REQUIRE(hng_corr_seq_token(0, 0, 7, (max + 1) + 8) == 0);
+
+    const auto config = hng_corr_seeded_config(0, max - 2);
+    REQUIRE(hng_corr_seq_token(config, 0, 0, 1) == max - 1);
+    REQUIRE(hng_corr_seq_token(config, 0, 1, 2) == max);
+    REQUIRE(hng_corr_seq_token(config, 0, 2, 3) == 1);
+    REQUIRE(hng_corr_seq_token(config, 0, max - 1, max) == max - 2);
+    REQUIRE(hng_corr_seq_token(config, 0, max, max + 1) == 0);
+}
+
+struct Allocation {
+    int step               = 0;
+    std::uint64_t before   = 0;
+    std::uint64_t reserved = 0;
+    std::uint64_t token    = 0;
+};
+
+// 枚举三个调用的前读、原子增加、后读交错，包括同 CPU 重入。
+void verify_interleavings(std::uint64_t config, std::uint64_t count,
+                          std::array<Allocation, 3> calls = {})
+{
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        if (calls[i].step == 3) {
+            continue;
+        }
+        auto next       = calls;
+        auto& call      = next[i];
+        auto next_count = count;
+        switch (call.step++) {
+            case 0:
+                call.before = count;
+                if (!hng_corr_seq_available(0, call.before)) {
+                    call.step = 3;
+                }
+                break;
+            case 1:
+                call.reserved = ++next_count;
+                break;
+            case 2:
+                call.token = hng_corr_seq_token(config, 0, call.before, count);
+                REQUIRE((call.token != 0) == (count == call.before + 1));
+                if (call.token != 0) {
+                    REQUIRE(call.reserved == count);
+                    for (std::size_t j = 0; j < calls.size(); ++j) {
+                        REQUIRE(j == i || call.token != calls[j].token);
+                    }
+                }
+                break;
+        }
+        verify_interleavings(config, next_count, next);
+    }
+}
+
 }  // namespace
 
 int main()
@@ -56,6 +124,12 @@ int main()
     try {
         verify_layout();
         verify_token();
+        verify_sequence_boundaries();
+        const auto config = hng_corr_seeded_config(0, HNG_CORR_SEQ_MASK - 2);
+        verify_interleavings(config, 0);
+        verify_interleavings(config, HNG_CORR_SEQ_MASK - 2);
+        verify_interleavings(config, HNG_CORR_SEQ_MASK - 1);
+        verify_interleavings(config, HNG_CORR_SEQ_MASK);
         std::printf("PASS: corr allocator, %d checks\n", checks);
         return 0;
     }
