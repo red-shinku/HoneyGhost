@@ -48,7 +48,7 @@ class Target {
     }
 
     const btf_type* field(const btf_type* owner, std::string_view key,
-                          int expected_byte = -1, unsigned depth = 0) const
+                          unsigned depth = 0) const
     {
         if (!owner || !btf_is_composite(owner)) return nullptr;
         if (depth >= 32) throw std::runtime_error("Excessive BTF member nesting");
@@ -59,14 +59,9 @@ class Target {
             if (btf_member_bitfield_size(owner, i) ||
                 btf_member_bit_offset(owner, i) % 8)
                 continue;
-            const int offset = btf_member_bit_offset(owner, i) / 8;
-            if (expected_byte >= 0 && offset > expected_byte) continue;
             const auto* t = type(m.type);
-            if (!label.empty())
-                return expected_byte < 0 || offset == expected_byte ? t : nullptr;
-            const int relative = expected_byte < 0 ? -1 : expected_byte - offset;
-            if (const auto* nested = field(t, key, relative, depth + 1))
-                return nested;
+            if (!label.empty()) return t;
+            if (const auto* nested = field(t, key, depth + 1)) return nested;
         }
         return nullptr;
     }
@@ -86,6 +81,7 @@ class Target {
         if (!t || !btf_is_array(t) || btf_array(t)->nelems != 16) return false;
         const auto* ch = type(btf_array(t)->type);
         return btf_is_int(ch) && ch->size == 1 && btf_int_bits(ch) == 8 &&
+               !btf_int_offset(ch) && !(btf_int_encoding(ch) & BTF_INT_BOOL) &&
                name(ch->name_off) == "char";
     }
 
@@ -187,21 +183,21 @@ const char* mismatch(const Target& target, std::string_view line,
     if (line == "syscall" && section == "tracepoint/task/task_rename") {
         const auto* event =
             target.find("trace_event_raw_task_rename", BTF_KIND_STRUCT);
-        // 生命周期探针按固定字节偏移读取，字段同名但位置变化也不可用。
-        if (!integer(target.field(event, "pid", 8), 4, true))
-            return "BTF requires task_rename.pid at byte 8";
-        if (!target.comm(target.field(event, "oldcomm", 12)) ||
-            !target.comm(target.field(event, "newcomm", 28)))
-            return "BTF requires task_rename.oldcomm/newcomm as char[16] at "
-                   "bytes 12/28";
+        if (!integer(target.field(event, "pid"), 4, true))
+            return "BTF missing or incompatible task_rename.pid";
+        if (!target.comm(target.field(event, "oldcomm")))
+            return "BTF requires task_rename.oldcomm as char[16]";
+        if (!target.comm(target.field(event, "newcomm")))
+            return "BTF requires task_rename.newcomm as char[16]";
     }
     if (line == "syscall" && section == "tracepoint/cgroup/cgroup_attach_task") {
         const auto* event =
             target.find("trace_event_raw_cgroup_migrate", BTF_KIND_STRUCT);
-        if (!integer(target.field(event, "pid", 20), 4, true))
-            return "BTF requires cgroup_migrate.pid at byte 20";
-        if (!integer(target.field(event, "__data_loc_dst_path", 16), 4))
-            return "BTF requires cgroup_migrate.__data_loc_dst_path at byte 16";
+        if (!integer(target.field(event, "pid"), 4, true))
+            return "BTF missing or incompatible cgroup_migrate.pid";
+        if (!integer(target.field(event, "__data_loc_dst_path"), 4))
+            return "BTF missing or incompatible "
+                   "cgroup_migrate.__data_loc_dst_path";
     }
     return nullptr;
 }

@@ -23,6 +23,7 @@
 #include <linux/bpf.h>
 #include <sys/syscall.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdarg>
 #include <cstddef>
@@ -371,6 +372,50 @@ void verify_skips_missing_tracepoint()
     }
     REQUIRE(hng_test_live_skeletons == 0);
     REQUIRE(!hng_test_bad_cleanup_order);
+}
+
+void verify_umount_pair()
+{
+    const std::string enter = "tracepoint/syscalls/sys_enter_umount";
+    const std::string exit  = "tracepoint/syscalls/sys_exit_umount";
+    const auto& sections    = hng_test_program_sections(kSkeleton);
+    REQUIRE(std::count(sections.begin(), sections.end(), enter) == 1);
+    REQUIRE(std::count(sections.begin(), sections.end(), exit) == 1);
+    REQUIRE(std::count(sections.begin(), sections.end(), enter + "2") == 0);
+    REQUIRE(std::count(sections.begin(), sections.end(), exit + "2") == 0);
+
+    for (const std::string& missing : {std::string{}, enter, exit}) {
+        reset_stub();
+        TempTracefs tracefs;
+        TempKallsyms kallsyms;
+        REQUIRE(!tracefs.root.empty());
+        REQUIRE(!kallsyms.file.empty());
+        add_syscall_programs(tracefs);
+        if (!missing.empty()) {
+            tracefs.remove(missing);
+        }
+        const bool enabled = missing.empty();
+        const std::size_t skipped = enabled ? 0 : 2;
+        {
+            auto loader = hng::BpfLoaderFactory::create_syscall_probe(
+                {tracefs.root, kallsyms.file});
+            REQUIRE(loader->prepare());
+            REQUIRE(loader->stats().skipped_probes == skipped);
+            const auto* entry = find_program(enter);
+            const auto* completion = find_program(exit);
+            REQUIRE(entry && entry->autoload == enabled);
+            REQUIRE(completion && completion->autoload == enabled);
+
+            REQUIRE(loader->attach());
+            REQUIRE(loader->stats().attached_programs ==
+                    sections.size() - skipped);
+            REQUIRE(entry->attached == enabled);
+            REQUIRE(completion->attached == enabled);
+        }
+        REQUIRE(hng_test_live_skeletons == 0);
+        REQUIRE(hng_test_live_links == 0);
+        REQUIRE(!hng_test_bad_cleanup_order);
+    }
 }
 
 void verify_attach_failure_accounting()
@@ -1332,6 +1377,7 @@ int main()
         add_syscall_programs(tracefs);
         verify_lifecycle({tracefs.root, kallsyms.file});
         verify_skips_missing_tracepoint();
+        verify_umount_pair();
         verify_attach_failure_accounting();
         verify_map_validation_and_cleanup();
         verify_kthread_lifecycle();

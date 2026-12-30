@@ -36,6 +36,7 @@ set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/vmlinux_x86_64.h)
 set(HNG_EBPF_HEADERS
     ${HNG_VMLINUX}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/io_uring.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/lifecycle.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/net_uapi.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h

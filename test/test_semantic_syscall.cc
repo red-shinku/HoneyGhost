@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/socket.h>
@@ -375,6 +376,8 @@ constexpr NamespaceCase kNamespaceCases[] = {
     // mount：两条路径都 normalize，fstype 与 MS_* 原样搬运
     {SYSCALL_EVENT_MOUNT, 0, 0, -1, "mount", "/dev//sda1", "/mnt/./data", 0, 0,
      "ext4", 0x1, "/dev/sda1", "/mnt/data"},
+    {SYSCALL_EVENT_UMOUNT2, 0, 0, -1, "umount2", "", "/mnt/./data", 0, 0,
+     "", MNT_DETACH | UMOUNT_NOFOLLOW, "", "/mnt/data"},
     // chroot：路径只装入 target；解析失败时保留原始串并透传状态位
     {SYSCALL_EVENT_CHROOT, 0, 0, -1, "chroot", "", "rel/newroot", 0,
      PATH_UNRESOLVED, "", 0, "", "rel/newroot"},

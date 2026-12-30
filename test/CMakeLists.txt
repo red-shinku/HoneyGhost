@@ -373,6 +373,11 @@ target_include_directories(test_path_resolver PRIVATE
     ${HNG_SOURCE_DIR} ${HNG_SOURCE_DIR}/test/fixtures/kernel_path)
 add_test(NAME test_path_resolver COMMAND test_path_resolver)
 
+# 内核侧生命周期读取：主机模拟 CO-RE 位移和内核读取 helper。
+add_executable(test_lifecycle_reads test_lifecycle_reads.cc)
+target_include_directories(test_lifecycle_reads PRIVATE ${HNG_SOURCE_DIR})
+add_test(NAME test_lifecycle_reads COMMAND test_lifecycle_reads)
+
 # containerd 角色发现源：经真实 Unix socket 与假翻译进程对打，无特权
 if(TARGET hng_role_containerd)
     add_executable(test_role_containerd_discoverer test_role_containerd_discoverer.cc)

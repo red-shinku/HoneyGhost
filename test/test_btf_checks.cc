@@ -121,21 +121,40 @@ void request_cases()
 
 void lifecycle_cases()
 {
-    for (int bad = 0; bad <= 6; ++bad) {
-        Fixture f;
-        auto* b  = f.b;
-        int comm = checked(btf__add_array(b, f.i32, f.ch, bad == 1 ? 8 : 16));
-        checked(btf__add_struct(b, "trace_event_raw_task_rename", 48));
-        if (bad != 2) f.field("pid", f.i32, 8);
-        f.field("oldcomm", comm, 12);
-        f.field("newcomm", comm, bad == 3 ? 32 : 28);
-        checked(btf__add_struct(b, "trace_event_raw_cgroup_migrate", 32));
-        if (bad != 4)
-            f.field("__data_loc_dst_path", bad == 5 ? f.i32 : f.u32, 16);
-        f.field("pid", f.i32, bad == 6 ? 24 : 20);
-        auto caps = f.run("syscall", {rename_task, migrate});
-        REQUIRE(caps.sections.at(rename_task) == (bad == 0 || bad >= 4));
-        REQUIRE(caps.sections.at(migrate) == (bad < 4));
+    for (bool shifted : {false, true}) {
+        for (int bad = 0; bad <= 12; ++bad) {
+            Fixture f;
+            auto* b           = f.b;
+            int comm          = checked(btf__add_array(b, f.i32, f.ch, 16));
+            int short_comm    = checked(btf__add_array(b, f.i32, f.ch, 8));
+            int wrong_element = checked(btf__add_array(b, f.i32, f.u8, 16));
+            checked(btf__add_struct(b, "trace_event_raw_task_rename", 64));
+            if (bad != 1)
+                f.field("pid", bad == 2 ? f.u32 : f.i32, shifted ? 16 : 8);
+            if (bad != 3)
+                f.field("oldcomm", bad == 4 ? short_comm : comm,
+                        shifted ? 24 : 12);
+            if (bad != 5)
+                f.field("newcomm", bad == 6 ? wrong_element : comm,
+                        shifted ? 48 : 28);
+
+            checked(btf__add_struct(b, "trace_event_raw_cgroup_migrate", 48));
+            if (bad != 7)
+                f.field("pid", bad == 8 ? f.u64 : f.i32, shifted ? 24 : 20,
+                        bad == 9 ? 16 : 0);
+            if (bad != 10)
+                f.field("__data_loc_dst_path",
+                        bad == 11   ? f.i32
+                        : bad == 12 ? comm
+                                    : f.u32,
+                        shifted ? 36 : 24);
+
+            constexpr auto birth = "kprobe/wake_up_new_task";
+            auto caps = f.run("syscall", {rename_task, migrate, birth});
+            REQUIRE(caps.sections.at(rename_task) == (bad == 0 || bad > 6));
+            REQUIRE(caps.sections.at(migrate) == (bad <= 6));
+            REQUIRE(caps.sections.at(birth));
+        }
     }
 }
 
