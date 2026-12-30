@@ -245,10 +245,15 @@ void workqueue_cases()
         none,
         storage,
         no_enum,
+        unsigned_cpus,
         no_work,
         function,
-        req_cpu,
-        cpu,
+        req_cpu_width,
+        req_cpu_bitfield,
+        req_cpu_type,
+        cpu_width,
+        cpu_bitfield,
+        cpu_type,
         signed_loc,
         bitfield_loc,
         delayed_name_length,
@@ -266,8 +271,10 @@ void workqueue_cases()
     constexpr auto mod   = "kprobe/mod_delayed_work_on";
     constexpr auto timer = "kprobe/delayed_work_timer_fn";
     for (auto bad :
-         {Fault::none, Fault::storage, Fault::no_enum, Fault::no_work,
-          Fault::function, Fault::req_cpu, Fault::cpu, Fault::signed_loc,
+         {Fault::none, Fault::storage, Fault::no_enum, Fault::unsigned_cpus,
+          Fault::no_work, Fault::function, Fault::req_cpu_width,
+          Fault::req_cpu_bitfield, Fault::req_cpu_type, Fault::cpu_width,
+          Fault::cpu_bitfield, Fault::cpu_type, Fault::signed_loc,
           Fault::bitfield_loc, Fault::delayed_name_length, Fault::no_name,
           Fault::name_length, Fault::name_type, Fault::no_pointer,
           Fault::wrong_pointer, Fault::legacy24, Fault::legacy32}) {
@@ -290,7 +297,9 @@ void workqueue_cases()
         if (bad != Fault::no_name) f.field("name", name, 0);
         const int unrelated_ptr = checked(btf__add_ptr(f.b, f.u32));
         const int wq_ptr        = checked(btf__add_ptr(f.b, wq));
-        checked(btf__add_struct(f.b, "trace_event_raw_workqueue_queue_work", 40));
+        const int enum_cpu = checked(btf__add_enum(f.b, "cpu_id", 4));
+        checked(btf__add_enum_value(f.b, "CPU_0", 0));
+        checked(btf__add_struct(f.b, "trace_event_raw_workqueue_queue_work", 48));
         if (bad != Fault::no_work) f.field("work", f.ptr, 8);
         f.field("function", bad == Fault::function ? f.u64 : f.ptr, 16);
         if (legacy && bad != Fault::no_pointer) {
@@ -304,13 +313,32 @@ void workqueue_cases()
             f.field("__data_loc_workqueue",
                     bad == Fault::signed_loc ? f.i32 : f.u32, 24,
                     bad == Fault::bitfield_loc ? 8 : 0);
-        f.field("req_cpu", bad == Fault::req_cpu ? f.u32 : f.i32, 32);
-        f.field("cpu", bad == Fault::cpu ? f.u64 : f.i32, 36);
+        const int cpu_int = bad == Fault::unsigned_cpus ? f.u32 : f.i32;
+        const int req_cpu_type =
+            bad == Fault::req_cpu_width  ? f.u8
+            : bad == Fault::req_cpu_type ? enum_cpu
+                                         : cpu_int;
+        const int cpu_type = bad == Fault::cpu_width  ? f.u64
+                             : bad == Fault::cpu_type ? enum_cpu
+                                                      : cpu_int;
+        f.field("req_cpu", req_cpu_type, 32,
+                bad == Fault::req_cpu_bitfield ? 16 : 0);
+        f.field("cpu", cpu_type, bad == Fault::cpu_width ? 40 : 36,
+                bad == Fault::cpu_bitfield ? 16 : 0);
         auto caps = f.run("workqueue", {queue, start, end, arm, mod, timer});
-        const bool valid = bad < Fault::no_work || bad > Fault::cpu;
+        const bool bad_req_cpu =
+            bad >= Fault::req_cpu_width && bad <= Fault::req_cpu_type;
+        const bool bad_cpu = bad >= Fault::cpu_width && bad <= Fault::cpu_type;
+        const bool valid = bad < Fault::no_work || bad > Fault::cpu_type;
         const bool name_available =
             bad < Fault::signed_loc || bad >= Fault::legacy24;
         REQUIRE(caps.sections.at(queue) == valid);
+        if (bad_req_cpu)
+            REQUIRE(caps.reasons.at(queue) ==
+                    "BTF missing or incompatible workqueue_queue_work.req_cpu");
+        if (bad_cpu)
+            REQUIRE(caps.reasons.at(queue) ==
+                    "BTF missing or incompatible workqueue_queue_work.cpu");
         REQUIRE(caps.sections.at(start) && caps.sections.at(end));
         REQUIRE(caps.workqueue_no_stack_reason.empty() ==
                 (bad != Fault::storage));

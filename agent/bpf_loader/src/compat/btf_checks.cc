@@ -222,9 +222,14 @@ const char* workqueue_mismatch(const Target& target, const ProbePlan& plan,
         return "BTF missing or incompatible workqueue_queue_work.work";
     if (!target.pointer(target.field(event, "function")))
         return "BTF missing or incompatible workqueue_queue_work.function";
-    if (!integer(target.field(event, "req_cpu"), 4, true))
+    // CPU 字段按 32 位位模式读取。
+    const auto cpu_field_compatible = [&](std::string_view key) {
+        const auto* field = target.field(event, key);
+        return integer(field, 4) || integer(field, 4, true);
+    };
+    if (!cpu_field_compatible("req_cpu"))
         return "BTF missing or incompatible workqueue_queue_work.req_cpu";
-    if (!integer(target.field(event, "cpu"), 4, true))
+    if (!cpu_field_compatible("cpu"))
         return "BTF missing or incompatible workqueue_queue_work.cpu";
 
     bool loc_present = false;
