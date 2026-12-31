@@ -156,30 +156,15 @@ static __always_inline void hng_iou_corr_from_req(
 }
 
 /**
- * @brief 用当前任务填写一个没有请求表项的 ORPHAN 关联块。
- * @param[out] corr 事件关联块。
- * @note 只保留发起者快照，id 恒 0。
+ * @brief 用 ring 属主快照填写无请求令牌的 ORPHAN 关联块。
  */
-static __always_inline void hng_iou_corr_orphan(struct event_corr *corr)
+static __always_inline void hng_iou_corr_orphan(
+    struct event_corr *corr, const struct hng_iou_ring_value *ring)
 {
-    if (!corr) {
-        return;
-    }
-    __builtin_memset(corr, 0, sizeof(*corr));
-    corr->kind               = CORR_KIND_IO_URING_REQ;
-    corr->match_type         = CORR_MATCH_ORPHAN;
-
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-    if (!task) {
-        return;
-    }
-    struct task_struct *leader = BPF_CORE_READ(task, group_leader);
-    if (!leader) {
-        return;
-    }
-    corr->initiator_pid = BPF_CORE_READ(leader, tgid);
-    corr->initiator_start_time =
-        BPF_CORE_READ(leader, start_boottime) / NSEC_PER_USER_HZ;
+    hng_iou_corr_from_ring(corr, ring, CORR_MATCH_ORPHAN);
+    corr->id        = 0;
+    corr->parent_id = 0;
+    corr->kind      = CORR_KIND_IO_URING_REQ;
 }
 
 #endif  // HNG_IO_URING_EVENT_BUILDERS_BPF_H_

@@ -7,7 +7,9 @@
 #include "agent/bpf_loader/include/workqueue_probe_loader.hpp"
 
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
+#include "agent/bpf_loader/src/compat/probe_plan.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
+#include "agent/util/include/log.hpp"
 #include "kernel/include/corr_allocator.h"
 #include "kernel/include/role_filter_types.h"
 #include "kernel/include/corr_allocator.h"
@@ -56,12 +58,42 @@ struct WorkqueueProbeLoader::Impl {
         ops.load          = &load_skeleton;
         ops.destroy       = &destroy_skeleton;
         ops.object        = &object_skeleton;
+        ops.prepare = [this](void* skeleton, const detail::ProbePlan& plan) {
+            configure(static_cast<::workqueue_collector*>(skeleton), plan);
+        };
         ops.validate_maps = [this](::bpf_object* object) {
             return validate_maps(object);
         };
         loader = std::make_unique<detail::SkeletonProgramLoader>(
             std::move(ops), std::move(paths.tracefs_root),
             std::move(paths.kallsyms));
+    }
+
+    void configure(::workqueue_collector* skeleton, const detail::ProbePlan& plan)
+    {
+        if (!skeleton->rodata || !skeleton->maps.hng_corr_task_stack) {
+            throw std::runtime_error(
+                "incomplete workqueue skeleton configuration");
+        }
+        stack_enabled = plan.workqueue_no_stack_reason.empty();
+        skeleton->rodata->hng_wq_stack_enabled = stack_enabled ? 1 : 0;
+        skeleton->rodata->hng_wq_name_enabled =
+            plan.workqueue_name_available ? 1 : 0;
+        if (!stack_enabled) {
+            const int rc = ::bpf_map__set_autocreate(
+                skeleton->maps.hng_corr_task_stack, false);
+            if (rc != 0) {
+                throw std::system_error(-rc, std::generic_category(),
+                                        "cannot disable workqueue stack map");
+            }
+            HNG_LOG_WARN("workqueue task-stack propagation disabled: {}",
+                         plan.workqueue_no_stack_reason);
+        }
+        if (!plan.workqueue_name_available) {
+            HNG_LOG_WARN(
+                "workqueue queue-name admission disabled: no safe BTF name "
+                "layout");
+        }
     }
 
     bool validate_maps(::bpf_object* object)
@@ -93,9 +125,6 @@ struct WorkqueueProbeLoader::Impl {
                                     4096};
         const BpfMapSpec running_spec{BPF_MAP_TYPE_HASH, sizeof(std::uint32_t),
                                       112, 1024};
-        const BpfMapSpec task_stack_spec{BPF_MAP_TYPE_TASK_STORAGE,
-                                         sizeof(std::uint32_t),
-                                         sizeof(struct hng_corr_task_stack), 0};
 
         BpfMapView events = detail::skeleton_map_view(object, "workqueue_events");
         if (events.spec().type != BPF_MAP_TYPE_RINGBUF) {
@@ -135,10 +164,15 @@ struct WorkqueueProbeLoader::Impl {
         detail::require_map_spec(timer, timer_spec, "hng_wq_timer");
         BpfMapView running = detail::skeleton_map_view(object, "hng_wq_running");
         detail::require_map_spec(running, running_spec, "hng_wq_running");
-        BpfMapView task_stack =
-            detail::skeleton_map_view(object, "hng_corr_task_stack");
-        detail::require_map_spec(task_stack, task_stack_spec,
-                                 "hng_corr_task_stack");
+        if (stack_enabled) {
+            const BpfMapSpec task_stack_spec{
+                BPF_MAP_TYPE_TASK_STORAGE, sizeof(std::uint32_t),
+                sizeof(struct hng_corr_task_stack), 0};
+            const auto task_stack =
+                detail::skeleton_map_view(object, "hng_corr_task_stack");
+            detail::require_map_spec(task_stack, task_stack_spec,
+                                     "hng_corr_task_stack");
+        }
 
         maps = WorkqueueProbeMaps(events, reserve, role_filter, config, counters,
                                   name_watch, func_watch, page_watch);
@@ -147,6 +181,7 @@ struct WorkqueueProbeLoader::Impl {
 
     std::unique_ptr<detail::SkeletonProgramLoader> loader;
     std::optional<WorkqueueProbeMaps> maps;
+    bool stack_enabled = true;
 };
 
 WorkqueueProbeLoader::WorkqueueProbeLoader(std::unique_ptr<Impl> impl)

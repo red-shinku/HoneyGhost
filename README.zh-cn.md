@@ -198,13 +198,14 @@ make test-go # Go 单测
 在开发容器内首次构建：
 
 ```sh
-make ebpf                  # 生成 vmlinux.h 与 *.skel.h
+make ebpf                  # 编译 eBPF 探针并生成 *.skel.h
 scripts/install-userver.sh # 把 userver 装进容器卷
 make agent
 make go
 ```
 
-`vmlinux.h` 由构建机的 BTF 生成，不同内核上产出的构建产物不会逐字一致。
+探针使用仓库内的 `kernel/src/compat/vmlinux_x86_64.h` 构建，不依赖构建机的 BTF。
+运行时 CO-RE 重定位仍需目标内核的 BTF。
 
 CLI 服务端默认启用，因此 `make agent` 需要 userver。可以用 `-Duserver_ROOT=<prefix>`
 指向已有安装，或关闭 CLI 服务端并构建其余部分：

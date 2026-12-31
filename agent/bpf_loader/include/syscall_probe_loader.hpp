@@ -17,14 +17,13 @@ namespace hng {
 
 /**
  * @brief syscalls 骨架的加载器。
- * @details 管理骨架、探针链接与采集所需 map；map 视图只在 loader
- *          存活且已 prepare() 后有效。
+ * @details 管理骨架、探针链接与采集所需 map。
  */
 class SyscallProbeLoader final : public BpfProgramLoader {
    public:
     ~SyscallProbeLoader() override;
 
-    /// @brief 打开、跳过缺失 tracepoint/kprobe、加载并校验采集 map
+    /// @see BpfProgramLoader::prepare
     bool prepare() override;
     /// @brief 挂载全部 autoload 程序
     bool attach() override;
@@ -37,7 +36,7 @@ class SyscallProbeLoader final : public BpfProgramLoader {
     /**
      * @brief 采集所需 map 视图的快照
      * @return 值对象；视图只在 loader 存活期间有效
-     * @throws std::logic_error prepare() 尚未成功
+     * @throws std::logic_error 加载器不处于 PREPARED 或 ATTACHED 状态
      */
     SyscallProbeMaps maps() const;
 

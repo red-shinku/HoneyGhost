@@ -36,6 +36,9 @@ add_library(hng_bpf_loader STATIC
     src/bpf_map_reader.cc
     src/bpf_environment.cc
     src/correlation_epoch.cc
+    src/compat/bpf_features.cc
+    src/compat/btf_checks.cc
+    src/compat/probe_plan.cc
     src/bpf_program_group.cc
     src/io_uring_probe_loader.cc
     src/kthread_probe_loader.cc

@@ -17,15 +17,13 @@ namespace hng {
 
 /**
  * @brief io_uring 骨架的加载器。
- * @details 管理骨架、探针链接与采集所需 map；map 视图只在 loader 存活且
- *          已 prepare() 后有效。目标内核缺少 io_uring tracepoint 时由通用
- *          tracepoint 预检关闭对应程序，加载器仍可 prepared/attached。
+ * @details 管理骨架、探针链接与采集所需 map。
  */
 class IoUringProbeLoader final : public BpfProgramLoader {
    public:
     ~IoUringProbeLoader() override;
 
-    /// @brief 打开、跳过缺失探针、加载并校验采集 map
+    /// @see BpfProgramLoader::prepare
     bool prepare() override;
     /// @brief 挂载全部 autoload 程序
     bool attach() override;
@@ -38,7 +36,7 @@ class IoUringProbeLoader final : public BpfProgramLoader {
     /**
      * @brief 采集与配置所需 map 视图的快照
      * @return 值对象；视图只在 loader 存活期间有效
-     * @throws std::logic_error prepare() 尚未成功
+     * @throws std::logic_error 加载器不处于 PREPARED 或 ATTACHED 状态
      */
     IoUringProbeMaps maps() const;
 

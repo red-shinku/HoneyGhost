@@ -15,7 +15,7 @@
  * @date 2026.08.06
  */
 
-#include "kernel/include/vmlinux.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
 #include "kernel/include/syscall_event.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"

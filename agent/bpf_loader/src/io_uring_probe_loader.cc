@@ -86,9 +86,6 @@ struct IoUringProbeLoader::Impl {
                                     96, 1024};
         const BpfMapSpec reqs_spec{BPF_MAP_TYPE_LRU_HASH, sizeof(std::uint64_t),
                                    96, 4096};
-        const BpfMapSpec task_stack_spec{BPF_MAP_TYPE_TASK_STORAGE,
-                                         sizeof(std::uint32_t),
-                                         sizeof(struct hng_corr_task_stack), 0};
 
         BpfMapView events = detail::skeleton_map_view(object, "io_uring_events");
         if (events.spec().type != BPF_MAP_TYPE_RINGBUF) {
@@ -116,10 +113,6 @@ struct IoUringProbeLoader::Impl {
         detail::require_map_spec(rings, rings_spec, "hng_iou_rings");
         BpfMapView reqs = detail::skeleton_map_view(object, "hng_iou_reqs");
         detail::require_map_spec(reqs, reqs_spec, "hng_iou_reqs");
-        BpfMapView task_stack =
-            detail::skeleton_map_view(object, "hng_corr_task_stack");
-        detail::require_map_spec(task_stack, task_stack_spec,
-                                 "hng_corr_task_stack");
 
         maps = IoUringProbeMaps(events, reserve, role_filter, config, counters,
                                 watch, rings, reqs);

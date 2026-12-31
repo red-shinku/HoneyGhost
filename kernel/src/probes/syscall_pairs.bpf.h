@@ -396,12 +396,13 @@ int trace_mount(struct trace_event_raw_sys_enter *ctx)
 }
 
 /**
- * @brief 处理 sys_enter_umount2 事件并暂存采集结果。
+ * @brief 暂存 sys_enter_umount 的目标路径与卸载标志。
  * @param[in] ctx 系统调用入口的 tracepoint 上下文。
  * @return 始终返回 0；未命中采集条件或无法构造事件时跳过暂存。
+ * @note x86_64 的 umount2(target, flags) 对应内核 umount，事件名仍为 umount2。
  */
-SEC("tracepoint/syscalls/sys_enter_umount2")
-int trace_umount2(struct trace_event_raw_sys_enter *ctx)
+SEC("tracepoint/syscalls/sys_enter_umount")
+int trace_umount(struct trace_event_raw_sys_enter *ctx)
 {
     struct syscall_event *event = init_namespace_event(SYSCALL_EVENT_UMOUNT2);
     if (!event) return 0;
@@ -411,7 +412,7 @@ int trace_umount2(struct trace_event_raw_sys_enter *ctx)
                        sizeof(event->namespace_event.target),
                        &event->namespace_event.target_flags,
                        (const void *)ctx->args[0], AT_FDCWD);
-    event->namespace_event.mount_flags = ctx->args[1];
+    event->namespace_event.mount_flags = (u32)ctx->args[1];
 
     hng_stash_pending(event);
     return 0;
@@ -1713,7 +1714,7 @@ HNG_DEFINE_EXIT_PROBE_OPTIONAL(prctl, SYSCALL_EVENT_PRCTL, CREDENTIAL_EVENT)
 HNG_DEFINE_EXIT_PROBE(unshare, SYSCALL_EVENT_UNSHARE, NAMESPACE_EVENT)
 HNG_DEFINE_EXIT_PROBE(setns, SYSCALL_EVENT_SETNS, NAMESPACE_EVENT)
 HNG_DEFINE_EXIT_PROBE(mount, SYSCALL_EVENT_MOUNT, NAMESPACE_EVENT)
-HNG_DEFINE_EXIT_PROBE(umount2, SYSCALL_EVENT_UMOUNT2, NAMESPACE_EVENT)
+HNG_DEFINE_EXIT_PROBE(umount, SYSCALL_EVENT_UMOUNT2, NAMESPACE_EVENT)
 HNG_DEFINE_EXIT_PROBE(pivot_root, SYSCALL_EVENT_PIVOT_ROOT, NAMESPACE_EVENT)
 HNG_DEFINE_EXIT_PROBE(chroot, SYSCALL_EVENT_CHROOT, NAMESPACE_EVENT)
 

@@ -130,11 +130,13 @@ struct hng_wq_running_value {
     __u64 func_id;           ///< function 的混合值
     __u64 start_ts;          ///< execute_start 的 ktime
     __u32 flags;             ///< @see enum hng_wq_flags
-    __u32 pad;               ///< 显式填充，恒 0
+    __u32 pushed;            ///< 该执行项已成功压入任务栈
 };
 
 HNG_STATIC_ASSERT(sizeof(struct hng_wq_running_value) == 112,
                   "hng_wq_running_value must stay 112 bytes");
+HNG_STATIC_ASSERT(__builtin_offsetof(struct hng_wq_running_value, pushed) == 108,
+                  "hng_wq_running_value.pushed must stay at offset 108");
 
 /**
  * @brief work 指针 → 已入队表项；普通 HASH 跨 CPU。

@@ -9,6 +9,8 @@
 #ifndef HNG_LIFECYCLE_BPF_H_
 #define HNG_LIFECYCLE_BPF_H_
 
+#include "kernel/src/compat/lifecycle.bpf.h"
+
 /**
  * @name PROCESS_EVENT 类别的进程生命周期拦截
  * @{
@@ -140,9 +142,7 @@ int trace_process_exit(void *ctx)
 /**
  * @brief 处理 task_rename tracepoint：记录改名前后进程名。
  * @param[in] ctx raw entry 上下文。
- * @return 始终返回 0；事件空间不足时跳过提交。
- * @note entry 布局：trace_entry(8) + pid(4) + oldcomm(16) + newcomm(16)；
- *       comm 在 vmlinux BTF 里是定长数组，读取函数同时兼容 __data_loc。
+ * @return 始终返回 0；无法读取完整载荷或事件空间不足时跳过提交。
  * @note 事件头的主体取 current（发起改名的任务），tracepoint 的 pid 是被改名的
  *       任务，落在 target_pid：两者多数时候相同，但主体与身份必须自洽，不能把
  *       别的任务的 pid 填进当前任务的启动时间旁边。
@@ -153,13 +153,11 @@ int trace_task_rename(void *ctx)
     struct syscall_event *event = init_process_event(SYSCALL_EVENT_TASK_RENAME);
     if (!event) return 0;
 
-    bpf_probe_read_kernel(&event->process_event.target_pid,
-                          sizeof(event->process_event.target_pid),
-                          (const char *)ctx + 8);
-    hng_read_trace_string(event->process_event.old_comm,
-                          sizeof(event->process_event.old_comm), ctx, 12);
-    hng_read_trace_string(event->process_event.new_comm,
-                          sizeof(event->process_event.new_comm), ctx, 28);
+    if (hng_compat_read_task_rename(ctx, &event->process_event) !=
+        HNG_LIFECYCLE_READ_OK) {
+        bpf_ringbuf_discard(event, 0);
+        return 0;
+    }
 
     bpf_ringbuf_submit(event, 0);
     return 0;
@@ -168,11 +166,8 @@ int trace_task_rename(void *ctx)
 /**
  * @brief 处理 cgroup_attach_task tracepoint：记录目标 cgroup 路径。
  * @param[in] ctx raw entry 上下文。
- * @return 始终返回 0；事件空间不足时跳过提交。
- * @note entry 布局：trace_entry(8) + dst_root(4) + dst_id(4) +
- *       __data_loc path(4) + pid(4)，字符串数据在 entry 尾部。
- * @note 事件主体按约定取 current（发起迁移的进程），被迁移的任务落在
- *       target_pid（entry 偏移 20 的 pid）。
+ * @return 始终返回 0；无法读取完整载荷或事件空间不足时跳过提交。
+ * @note 事件主体取 current（发起迁移的进程），被迁移的任务落在 target_pid。
  */
 SEC("tracepoint/cgroup/cgroup_attach_task")
 int trace_cgroup_attach_task(void *ctx)
@@ -181,11 +176,11 @@ int trace_cgroup_attach_task(void *ctx)
         init_process_event(SYSCALL_EVENT_CGROUP_ATTACH_TASK);
     if (!event) return 0;
 
-    bpf_probe_read_kernel(&event->process_event.target_pid,
-                          sizeof(event->process_event.target_pid),
-                          (const char *)ctx + 20);
-    hng_read_trace_string(event->process_event.cgroup_path,
-                          sizeof(event->process_event.cgroup_path), ctx, 16);
+    if (hng_compat_read_cgroup_attach_task(ctx, &event->process_event) !=
+        HNG_LIFECYCLE_READ_OK) {
+        bpf_ringbuf_discard(event, 0);
+        return 0;
+    }
 
     bpf_ringbuf_submit(event, 0);
     return 0;

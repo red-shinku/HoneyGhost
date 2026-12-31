@@ -10,7 +10,6 @@
 #define HNG_IO_URING_MAPS_BPF_H_
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/corr_task_stack.bpf.h"
 #include "kernel/include/io_uring_event.h"
 #include "kernel/include/role_filter.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
@@ -45,7 +44,7 @@ enum hng_iou_counter_index {
     HNG_IOU_CNT_CORR_LOST           = 5,
     HNG_IOU_CNT_CORR_COLLISION      = 6,
     HNG_IOU_CNT_STATE_REJECT        = 7,
-    HNG_IOU_CNT_STACK_MISMATCH      = 8,
+    HNG_IOU_CNT_RESERVED_STACK      = 8,  ///< 旧任务栈计数槽位；不再写入。
     HNG_IOU_CNT_REQ_FAILED          = 9,
     HNG_IOU_CNT_RESERVE_FAILURE     = 10,
     /// 被抑制 opcode 的后续跳：async_start / complete / req_failed；
@@ -98,14 +97,12 @@ enum hng_iou_watch_flags {
 
 /**
  * @brief ring 创建时记录的关注标记。
- * @details generation 与 hng_iou_rings 表项对应，防止 ctx 指针复用后旧表项
- *          仍被当成当前生命周期。
+ * @details 代次与创建时刻均须与 ring 表一致。
  */
 struct hng_iou_watch_value {
     __u32 generation;  ///< 对应 ring 表项的代次
     __u32 flags;       ///< @see enum hng_iou_watch_flags
-    __u32 owner_pid;   ///< ring 属主 TGID
-    __u32 pad;         ///< 显式填充，恒 0
+    __u64 created_ts;  ///< 对应 ring 的创建时刻
 };
 
 HNG_STATIC_ASSERT(sizeof(struct hng_iou_watch_value) == 16,
@@ -133,15 +130,15 @@ HNG_STATIC_ASSERT(sizeof(struct hng_iou_ring_value) == 96,
 
 /**
  * @brief 请求表项。
- * @details 键是 io_kiocb 指针；状态只由提交、异步开始与终态路径驱动。
+ * @details 键是 io_kiocb 指针；仅提交写入快照，异步入队只读。
  */
 struct hng_iou_req_value {
     struct corr_entry corr;  ///< 请求令牌与发起者快照
     __u64 ctx;               ///< 提交时读取的 req->ctx
-    __u64 user_data;         ///< 提交时读取的 user_data
-    __u64 async_start_ts;    ///< 异步开始时刻；0 表示未进入异步
+    __u64 user_data;         ///< 用户标签，只作为一致性佐证
+    __u64 ring_created_ts;   ///< 环创建时刻；LRU 驱逐后代次复位时仍可区分
     __u32 opcode;            ///< 提交时读取的 req->opcode
-    __u32 flags;             ///< 提交 tracepoint 的 flags
+    __u32 flags;             ///< 提交 tracepoint 的 flags 低 32 位
     __u32 ring_generation;   ///< 所属 ring 表项代次
     __u32 pad;               ///< 显式填充，恒 0
 };
@@ -165,7 +162,7 @@ struct {
 
 /**
  * @brief ctx 指针 → ring 令牌与属主快照；LRU 兜底 ring 关闭无探针的缺失。
- * @note 容量 1024；插入使用 BPF_NOEXIST，同键复用按代次重写。
+ * @note 容量 1024；同键复用按代次和创建时刻区分。
  */
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
@@ -176,7 +173,7 @@ struct {
 
 /**
  * @brief req 指针 → 请求令牌与状态；容量 4096。
- * @note 插入使用 BPF_NOEXIST，终态路径立即删除，30 s 兜底判旧。
+ * @note 每次提交覆盖旧实例，最后一条 CQE 消费表项；LRU 与 30 s 时限兜底。
  */
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);

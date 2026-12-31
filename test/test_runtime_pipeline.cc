@@ -501,14 +501,14 @@ void run_empty()
 
 // ---- 生命周期分派 ----
 
-void run_birth()
+void run_birth(const char* name)
 {
     Env env;
     const hng::Process parent = mk(50, 500);
     env.ctx_svc.seed(parent, 100);  // 父进程已有 context
 
     env.role_lookup.role_of_pid[5000] = 7;
-    env.sys_ch.writer().push(make_lifecycle(5000, 500, 50, 500, "fork"));
+    env.sys_ch.writer().push(make_lifecycle(5000, 500, 50, 500, name));
 
     RuntimeDraft drafts[2]{};
     CHECK(take_round(env.pipe, env.sys_ch.reader(), drafts, 2) == 1,
@@ -556,6 +556,81 @@ void run_exit()
     CHECK(env.role_join.bound.size() == 1, "退出不通知角色继承");
     CHECK(is_default_decision(d.decision), "退出不产生派生决策");
     CHECK(d.event.runtimeInfo.contextID == 0, "关窗后归属落空，快照为 0");
+}
+
+void run_process_events()
+{
+    Env env;
+    const hng::Process parent = mk(50, 500);
+    const hng::Process self   = mk(6100, 610);
+    env.ctx_svc.seed(parent, 100);
+    env.role_lookup.role_of_pid[self.pid] = 7;
+    env.process_lookup.set(self, "/usr/bin/worker");
+
+    for (const std::string_view name : {"task_rename", "cgroup_attach_task"}) {
+        auto src = make_lifecycle(self.pid, self.pid_start_time, parent.pid,
+                                  parent.pid_start_time, name.data());
+        src.head.subtype = hng::Subtype::PROCESS;
+        auto& payload    = std::get<hng::process_semantic_data>(src.data);
+        payload.set_target_pid(6200);
+        if (name == "task_rename") {
+            payload.set_old_comm("worker");
+            payload.set_new_comm("worker-next");
+        }
+        else {
+            payload.set_cgroup_path("/workers");
+        }
+        const std::string expected_payload = payload.SerializeAsString();
+
+        env.sys_ch.writer().push(std::move(src));
+        RuntimeDraft draft{};
+        CHECK(take_round(env.pipe, env.sys_ch.reader(), &draft, 1) == 1,
+              "Ordinary PROCESS events each emit one draft");
+        const auto& info = draft.event.runtimeInfo;
+        CHECK(info.etype == hng::EventType::SYSCALL_EVENT &&
+                  info.subtype == hng::Subtype::PROCESS && info.process == self &&
+                  info.parent == parent,
+              "Ordinary PROCESS events preserve type and subject identity");
+        CHECK(info.roleID == 7 && info.roleLabel == "role-7" &&
+                  info.exe == "/usr/bin/worker" && info.contextID == 0,
+              "Ordinary PROCESS events preserve attribution without opening a window");
+        const auto* semantic =
+            std::get_if<hng::syscall_semantic_data>(&draft.event.data);
+        const auto* output = semantic == nullptr
+                                 ? nullptr
+                                 : std::get_if<hng::process_semantic_data>(
+                                       &semantic->data);
+        CHECK(output != nullptr && output->SerializeAsString() == expected_payload,
+              "Ordinary PROCESS events preserve the full payload");
+        CHECK(is_default_decision(draft.decision),
+              "Ordinary PROCESS events outside a window do not derive context");
+    }
+    CHECK(env.process_join.registered.empty() &&
+              env.process_join.unregistered.empty() &&
+              env.process_update.updates.empty() && env.role_join.bound.empty() &&
+              env.ctx_svc.register_calls == 0,
+          "Ordinary PROCESS events do not update process, role or context state");
+}
+
+void run_process_events_advance_existing_window()
+{
+    Env env;
+    ContextMaintainer cm(3);
+    cm.set_context_service(&env.ctx_svc, &env.ctx_svc, &env.ctx_svc);
+    RuntimePipeline pipe(&cm, &env.process_join, &env.process_update,
+                         &env.process_lookup, &env.role_join, &env.role_lookup);
+    cm.on_birth(mk(6100, 610), mk(50, 500));
+
+    for (const char* name : {"task_rename", "cgroup_attach_task"}) {
+        RuntimeDraft draft{};
+        CHECK(pipe.take_round(make_lifecycle(6100, 610, 50, 500, name), &draft, 1) == 1 &&
+                  is_default_decision(draft.decision),
+              "Ordinary PROCESS events advance an open window without exhausting it");
+    }
+    RuntimeDraft draft{};
+    CHECK(pipe.take_round(make_credential(6100, 610, 50, 500), &draft, 1) == 1 &&
+              draft.decision.kind == ContextDecisionKind::DERIVE,
+          "The next event exhausts the window after both PROCESS events");
 }
 
 // ---- exec 分派 ----
@@ -1356,8 +1431,12 @@ void run_umh_exec_register()
 int main()
 {
     run_empty();
-    run_birth();
+    run_birth("fork");
+    run_birth("clone");
+    run_birth("vfork");
     run_exit();
+    run_process_events();
+    run_process_events_advance_existing_window();
     run_exec_derive();
     run_exec_keep_keeps_snapshot();
     run_exec_promotion();

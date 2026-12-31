@@ -65,17 +65,19 @@ void RuntimePipeline::handle_syscall(hng::syscall_semantic_data src,
     ContextDeriveDecision decision{};
     switch (src.data.index()) {
         case kProcessPayload: {
-            // 诞生与退出共用一种载荷，以语义名区分（头即主体进程自身）
-            const hng::process_semantic_data& payload =
-                std::get<hng::process_semantic_data>(src.data);
-            if (payload.syscall_name() == kExitGroupName) {
+            const auto& name =
+                std::get<hng::process_semantic_data>(src.data).syscall_name();
+            if (name == kExitGroupName) {
                 process_join_->unregister_pid(self);
                 ctx_maintainer_->on_exit(self);
             }
-            else {
+            else if (name == "fork" || name == "clone" || name == "vfork") {
                 process_join_->register_pid(src.head);
                 role_join_->bind_to_role(self, parent);
                 ctx_maintainer_->on_birth(self, parent);
+            }
+            else {
+                decision = ctx_maintainer_->on_event(self);
             }
             break;
         }

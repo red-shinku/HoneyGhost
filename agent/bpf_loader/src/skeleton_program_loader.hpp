@@ -21,6 +21,8 @@
 
 namespace hng::detail {
 
+struct ProbePlan;
+
 /**
  * @brief 单个骨架的类型擦除操作表
  * @details 各采集线只提供打开、加载、销毁与对象访问函数，生命周期与统计由
@@ -39,6 +41,8 @@ struct SkeletonProgramOps {
     ::bpf_object* (*object)(void*) = nullptr;
     /// 加载后校验 map ABI；返回 false 或抛出异常均为失败
     std::function<bool(::bpf_object*)> validate_maps;
+    /// 可选：按方案配置打开的骨架；在 load 前调用，失败时抛出异常
+    std::function<void(void*, const ProbePlan&)> prepare;
 };
 
 /**

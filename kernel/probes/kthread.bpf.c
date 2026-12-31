@@ -8,7 +8,7 @@
  * @date 2026.12.04
  */
 
-#include "kernel/include/vmlinux.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
 #include "kernel/include/kthread_event.h"
 #include "kernel/include/task_kind.bpf.h"
 

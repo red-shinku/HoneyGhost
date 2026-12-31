@@ -25,6 +25,9 @@ bool BpfProgramGroup::prepare_all()
 bool BpfProgramGroup::attach_all()
 {
     for (BpfProgramLoader* loader : loaders_) {
+        if (loader->state() == BpfProgramState::DISABLED) {
+            continue;
+        }
         if (!loader->attach()) {
             detach_all();
             return false;
@@ -36,7 +39,9 @@ bool BpfProgramGroup::attach_all()
 void BpfProgramGroup::detach_all() noexcept
 {
     for (BpfProgramLoader* loader : loaders_) {
-        loader->detach();
+        if (loader->state() != BpfProgramState::DISABLED) {
+            loader->detach();
+        }
     }
 }
 

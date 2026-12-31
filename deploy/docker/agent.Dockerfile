@@ -21,11 +21,6 @@ ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
 ARG BUILD_PARALLEL=4
 
-# eBPF 探针的 CO-RE 重定位依赖构建机的 BTF；缺它时骨架会静默沿用旧内容
-RUN test -r /sys/kernel/btf/vmlinux || { \
-        echo "cannot find /sys/kernel/btf/vmlinux: eBPF probes need it" >&2; \
-        exit 1; }
-
 WORKDIR /src
 COPY . /src
 

@@ -149,8 +149,7 @@ socket，两者都不适合只读根文件系统。容器以 root 运行且不�
 ## 已知限制
 
 - **只支持 x86_64**：`kernel/CMakeLists.txt` 的探针固定 `-D__TARGET_ARCH_x86`。
-- **镜像与构建机内核相关**：`vmlinux.h` 由构建机的 BTF 生成，字节产物不保证逐次一致；
-  探针在目标机上按 BTF 做 CO-RE 重定位，同一镜像可运行于 5.11+ 内核。
+- **目标机仍需 BTF**：镜像构建使用仓库内的 x86_64 类型定义，CO-RE 重定位仍需目标内核的 BTF。
 - **CLI socket 属 root**：socket 由容器内 root 创建，宿主非 root 用户需 `sudo` 才能连接。
 - **残留 socket**：容器被强杀后 `/run/honeyghost` 下会留下 socket 文件，重启前
   `sudo rm -f /run/honeyghost/*.sock`。

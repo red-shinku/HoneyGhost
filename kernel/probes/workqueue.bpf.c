@@ -8,7 +8,7 @@
  * @date 2026.12.05
  */
 
-#include "kernel/include/vmlinux.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/corr_task_stack.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
@@ -18,6 +18,7 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
+#include "kernel/src/compat/workqueue.bpf.h"
 #include "kernel/src/kernel_helpers.bpf.h"
 #include "kernel/src/workqueue_maps.bpf.h"
 #include "kernel/src/workqueue_event_builders.bpf.h"
@@ -25,10 +26,13 @@
 
 /// @brief 已入队项的最长保留时间
 #define HNG_WQ_STALE_NS (60ULL * 1000000000ULL)
-/// @brief 工作项载荷里的队列名长度
-#define HNG_WQ_NAME_LEN 32
 /// @brief 内核 EEXIST；BPF 程序不引入 host errno.h
 #define HNG_EEXIST 17
+
+/// @brief 由加载器在 load 前设置，决定是否启用任务栈传播。
+const volatile __u32 hng_wq_stack_enabled = 1;
+/// @brief 由加载器在 load 前设置，决定是否读取和使用队列名称。
+const volatile __u32 hng_wq_name_enabled  = 1;
 
 /**
  * @brief 由 work 指针反推 delayed_work 的 timer 指针。
@@ -54,19 +58,18 @@ static __always_inline __u64 hng_wq_function(const struct work_struct *work)
 /**
  * @brief 用已分配的令牌与父帧初始化一个 QUEUED 表项。
  * @param[out] entry 待填写表项。
- * @param[in] id 已分配的令牌；分配失败时传父帧令牌。
+ * @param[in] id 已分配的令牌；分配失败时为 0。
  * @param[in] now 当前 ktime。
- * @param[in] frame 非空的父帧时继承发起者身份并记录父令牌；否则取 current。
+ * @param[in] frame 有独立令牌时继承此帧的发起者身份及父令牌；否则取当前任务。
  * @param[in] match_type 关联依据。
- * @note 父令牌只在 entry 令牌与帧令牌不同时写入，故分配失败退回帧令牌时
- *       不会产生 parent_id == id 的自指边。
  */
 static __always_inline void hng_wq_init_queued_entry(
     struct corr_entry *entry, __u64 id, __u64 now, const struct event_corr *frame,
     __u8 match_type)
 {
-    hng_corr_entry_init(entry, id, now, CORR_S_QUEUED, match_type);
-    if (!frame || frame->id == 0) {
+    hng_corr_entry_init(entry, id, now, CORR_S_QUEUED,
+                        id ? match_type : CORR_MATCH_ORPHAN);
+    if (!id || !frame || !frame->id) {
         return;
     }
     entry->initiator_pid        = frame->initiator_pid;
@@ -74,6 +77,34 @@ static __always_inline void hng_wq_init_queued_entry(
     if (entry->id != frame->id) {
         entry->parent_id = frame->id;
     }
+}
+
+/** @brief 初始化独立关联或从启用的任务栈继承父令牌。 */
+static __always_inline int hng_wq_prepare_entry(struct corr_entry *entry,
+                                                __u64 now, const char *name,
+                                                __u64 function, __u32 *flags)
+{
+    struct event_corr frame = {};
+    int chained             = 0;
+    if (hng_wq_stack_enabled) {
+        struct task_struct *task =
+            (struct task_struct *)bpf_get_current_task_btf();
+        chained = hng_corr_stack_peek(task, &frame) && frame.id != 0;
+    }
+    if (!chained && !hng_wq_admit(name, function, flags)) {
+        hng_wq_count(HNG_WQ_CNT_GATE_SUPPRESSED);
+        return 0;
+    }
+    __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
+    if (id == 0) {
+        hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
+    }
+    if (chained && id) {
+        *flags |= HNG_WQ_F_CHAIN_TASK;
+    }
+    hng_wq_init_queued_entry(entry, id, now, chained ? &frame : NULL,
+                             chained ? CORR_MATCH_TASK : CORR_MATCH_PTR);
+    return 1;
 }
 
 /**
@@ -94,10 +125,11 @@ static __always_inline int hng_wq_insert_pending(
 
     struct hng_wq_pending_value *old =
         bpf_map_lookup_elem(&hng_wq_pending, &work);
-    if (old && old->function == value->function &&
-        now > old->corr.submit_ts + HNG_WQ_STALE_NS) {
+    if (old && (old->function != value->function ||
+                now > old->corr.submit_ts + HNG_WQ_STALE_NS)) {
+        hng_wq_count(old->function != value->function ? HNG_WQ_CNT_FUNC_MISMATCH
+                                                      : HNG_WQ_CNT_CORR_STALE);
         bpf_map_delete_elem(&hng_wq_pending, &work);
-        hng_wq_count(HNG_WQ_CNT_CORR_STALE);
         result = bpf_map_update_elem(&hng_wq_pending, &work, value, BPF_NOEXIST);
         if (result == 0) {
             return 0;
@@ -117,7 +149,7 @@ static __always_inline void hng_wq_emit_enqueue(
     if (!work || !entry) {
         return;
     }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    struct task_struct *task      = (struct task_struct *)bpf_get_current_task();
     struct workqueue_event *event = hng_wq_reserve_enqueue();
     if (!event) {
         return;
@@ -157,12 +189,12 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
         return 0;
     }
     __u64 function = (__u64)BPF_CORE_READ(ctx, function);
-    __u32 loc      = BPF_CORE_READ(ctx, __data_loc_workqueue);
     __u32 req_cpu  = (__u32)BPF_CORE_READ(ctx, req_cpu);
     __u32 cpu      = (__u32)BPF_CORE_READ(ctx, cpu);
-    char wq_name[HNG_WQ_NAME_LEN];
-    __builtin_memset(wq_name, 0, sizeof(wq_name));
-    hng_read_trace_loc(wq_name, sizeof(wq_name), ctx, loc);
+    char wq_name[HNG_WQ_NAME_LEN] = {};
+    if (hng_wq_name_enabled) {
+        hng_compat_wq_queue_name(ctx, wq_name);
+    }
 
     __u64 now      = bpf_ktime_get_ns();
     __u64 work_key = (__u64)work;
@@ -174,7 +206,7 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
     struct hng_wq_claimed_value *claimed =
         bpf_map_lookup_elem(&hng_wq_claimed, &work_key);
     if (claimed) {
-        if (claimed->function == function) {
+        if (function && claimed->function == function) {
             entry             = claimed->corr;
             entry.submit_ts   = now;
             entry.expire_ts   = 0;
@@ -197,31 +229,9 @@ int trace_workqueue_enqueue(struct trace_event_raw_workqueue_queue_work *ctx)
         }
     }
 
-    if (!from_timer) {
-        struct task_struct *current =
-            (struct task_struct *)bpf_get_current_task_btf();
-        struct event_corr frame;
-        if (hng_corr_stack_peek(current, &frame) && frame.id != 0) {
-            flags |= HNG_WQ_F_CHAIN_TASK;
-            __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
-            if (id == 0) {
-                // 分配失败退回父令牌，不建自指边
-                hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
-                id = frame.id;
-            }
-            hng_wq_init_queued_entry(&entry, id, now, &frame, CORR_MATCH_TASK);
-        }
-        else {
-            if (!hng_wq_admit(wq_name, function, &flags)) {
-                hng_wq_count(HNG_WQ_CNT_GATE_SUPPRESSED);
-                return 0;
-            }
-            __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
-            if (id == 0) {
-                hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
-            }
-            hng_wq_init_queued_entry(&entry, id, now, NULL, CORR_MATCH_PTR);
-        }
+    if (!from_timer &&
+        !hng_wq_prepare_entry(&entry, now, wq_name, function, &flags)) {
+        return 0;
     }
 
     struct hng_wq_pending_value pending;
@@ -263,38 +273,16 @@ static __always_inline int hng_wq_arm_delayed(struct workqueue_struct *wq,
         return 0;
     }
     __u64 function = hng_wq_function(work);
-    char wq_name[HNG_WQ_NAME_LEN];
-    __builtin_memset(wq_name, 0, sizeof(wq_name));
-    BPF_CORE_READ_STR_INTO(&wq_name, wq, name);
+    char wq_name[HNG_WQ_NAME_LEN] = {};
+    if (hng_wq_name_enabled) {
+        hng_compat_wq_object_name(wq, wq_name);
+    }
 
     __u32 flags = 0;
-    struct task_struct *current =
-        (struct task_struct *)bpf_get_current_task_btf();
-    struct event_corr frame;
     struct corr_entry entry;
-    __u64 id = 0;
-    if (hng_corr_stack_peek(current, &frame) && frame.id != 0) {
-        flags |= HNG_WQ_F_CHAIN_TASK;
-        __u64 id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
-        if (id == 0) {
-            // 分配失败退回父令牌，不建自指边
-            hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
-            id = frame.id;
-        }
-        hng_wq_init_queued_entry(&entry, id, bpf_ktime_get_ns(), &frame,
-                                 CORR_MATCH_TASK);
-    }
-    else {
-        if (!hng_wq_admit(wq_name, function, &flags)) {
-            hng_wq_count(HNG_WQ_CNT_GATE_SUPPRESSED);
-            return 0;
-        }
-        id = hng_corr_alloc(CORR_KIND_WORK_ITEM);
-        if (id == 0) {
-            hng_wq_count(HNG_WQ_CNT_ALLOC_FAILED);
-        }
-        hng_wq_init_queued_entry(&entry, id, bpf_ktime_get_ns(), NULL,
-                                 CORR_MATCH_PTR);
+    if (!hng_wq_prepare_entry(&entry, bpf_ktime_get_ns(), wq_name, function,
+                              &flags)) {
+        return 0;
     }
     entry.state     = CORR_S_ARMED;
     entry.expire_ts = 0;
@@ -400,56 +388,65 @@ int trace_workqueue_execute_start(
     struct corr_entry corr = pending->corr;
     corr.state             = CORR_S_RUNNING;
     corr.submit_ts         = now;
-    int mismatch           = pending->function != function;
+    int mismatch           = !function || pending->function != function;
     if (mismatch) {
         hng_wq_count(HNG_WQ_CNT_FUNC_MISMATCH);
         __builtin_memset(&corr, 0, sizeof(corr));
         corr.state = CORR_S_RUNNING;
     }
 
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     __u32 tid                = BPF_CORE_READ(task, pid);
     struct hng_wq_running_value running;
     __builtin_memset(&running, 0, sizeof(running));
     running.corr     = corr;
     running.func_id  = hng_mix64(function);
     running.start_ts = now;
-    running.flags    = pending->flags;
-    __builtin_memcpy(running.wq_name, pending->wq_name, sizeof(running.wq_name));
+    if (!mismatch) {
+        running.flags = pending->flags;
+        __builtin_memcpy(running.wq_name, pending->wq_name,
+                         sizeof(running.wq_name));
+    }
 
     struct workqueue_event *event = hng_wq_reserve_execute_start();
     if (event) {
         hng_wq_init_head(&event->hdr, task, WORKQUEUE_EXECUTE_START);
         hng_wq_corr_from_entry(&event->hdr.corr, &corr,
                                corr.id == 0 ? CORR_MATCH_ORPHAN : CORR_MATCH_PTR);
-        __builtin_memcpy(event->execute_start_event.wq_name, pending->wq_name,
+        __builtin_memcpy(event->execute_start_event.wq_name, running.wq_name,
                          sizeof(event->execute_start_event.wq_name));
-        event->execute_start_event.func_id = hng_mix64(function);
-        event->execute_start_event.req_cpu = pending->req_cpu;
+        event->execute_start_event.func_id = running.func_id;
+        event->execute_start_event.req_cpu = mismatch ? 0 : pending->req_cpu;
         event->execute_start_event.cpu     = (__u32)bpf_get_smp_processor_id();
-        event->execute_start_event.flags   = pending->flags;
+        event->execute_start_event.flags   = running.flags;
         hng_wq_submit(event);
     }
 
-    const int running_ok =
-        bpf_map_update_elem(&hng_wq_running, &tid, &running, BPF_ANY) == 0;
-    if (!running_ok) {
+    if (bpf_map_update_elem(&hng_wq_running, &tid, &running, BPF_ANY) != 0) {
         hng_wq_count(HNG_WQ_CNT_STATE_REJECT);
+    }
+    else if (hng_wq_stack_enabled && corr.id != 0) {
+        struct hng_wq_running_value *active =
+            bpf_map_lookup_elem(&hng_wq_running, &tid);
+        if (active) {
+            struct task_struct *stack_task =
+                (struct task_struct *)bpf_get_current_task_btf();
+            struct event_corr frame;
+            hng_wq_corr_from_entry(&frame, &corr, CORR_MATCH_TASK);
+            int pushed = hng_corr_stack_push(stack_task, &frame);
+            if (pushed < 0) {
+                hng_wq_count(HNG_WQ_CNT_DEPTH_OVERFLOW);
+            }
+            else if (pushed == 0) {
+                hng_wq_count(HNG_WQ_CNT_CHAIN_REJECT);
+            }
+            else {
+                active->pushed = 1;
+            }
+        }
     }
     bpf_map_delete_elem(&hng_wq_pending, &work_key);
     hng_wq_count(HNG_WQ_CNT_EXECUTE_HIT);
-
-    if (running_ok && corr.id != 0) {
-        struct event_corr frame;
-        hng_wq_corr_from_entry(&frame, &corr, CORR_MATCH_TASK);
-        int pushed = hng_corr_stack_push(task, &frame);
-        if (pushed < 0) {
-            hng_wq_count(HNG_WQ_CNT_DEPTH_OVERFLOW);
-        }
-        else if (pushed == 0) {
-            hng_wq_count(HNG_WQ_CNT_CHAIN_REJECT);
-        }
-    }
     return 0;
 }
 
@@ -467,7 +464,7 @@ int trace_workqueue_execute_end(struct trace_event_raw_workqueue_execute_end *ct
     if (!work) {
         return 0;
     }
-    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task();
     __u32 tid                = BPF_CORE_READ(task, pid);
     struct hng_wq_running_value *running =
         bpf_map_lookup_elem(&hng_wq_running, &tid);
@@ -481,25 +478,36 @@ int trace_workqueue_execute_end(struct trace_event_raw_workqueue_execute_end *ct
     if (now > running->start_ts) {
         duration = now - running->start_ts;
     }
-    if (running->func_id != hng_mix64(function)) {
+    const __u64 func_id = hng_mix64(function);
+    const int mismatch  = !function || running->func_id != func_id;
+    if (mismatch) {
         hng_wq_count(HNG_WQ_CNT_FUNC_MISMATCH);
     }
 
     struct workqueue_event *event = hng_wq_reserve_execute_end();
     if (event) {
         hng_wq_init_head(&event->hdr, task, WORKQUEUE_EXECUTE_END);
-        hng_wq_corr_from_entry(
-            &event->hdr.corr, &running->corr,
-            running->corr.id == 0 ? CORR_MATCH_ORPHAN : CORR_MATCH_TASK);
-        event->execute_end_event.func_id     = running->func_id;
-        event->execute_end_event.duration_ns = duration;
-        event->execute_end_event.flags       = running->flags;
+        const struct corr_entry orphan = {};
+        const __u8 match =
+            mismatch || !running->corr.id
+                ? CORR_MATCH_ORPHAN
+                : (running->pushed ? CORR_MATCH_TASK : CORR_MATCH_PTR);
+        hng_wq_corr_from_entry(&event->hdr.corr,
+                               mismatch ? &orphan : &running->corr, match);
+        event->execute_end_event.func_id     = func_id;
+        event->execute_end_event.duration_ns = mismatch ? 0 : duration;
+        event->execute_end_event.flags       = mismatch ? 0 : running->flags;
         hng_wq_submit(event);
     }
 
-    struct event_corr popped;
-    if (hng_corr_stack_pop(task, &popped) && popped.id != running->corr.id) {
-        hng_wq_count(HNG_WQ_CNT_STACK_MISMATCH);
+    if (hng_wq_stack_enabled && running->pushed && running->corr.id) {
+        struct task_struct *stack_task =
+            (struct task_struct *)bpf_get_current_task_btf();
+        struct event_corr top = {};
+        if (!hng_corr_stack_peek(stack_task, &top) ||
+            top.id != running->corr.id || !hng_corr_stack_pop(stack_task, NULL)) {
+            hng_wq_count(HNG_WQ_CNT_STACK_MISMATCH);
+        }
     }
     bpf_map_delete_elem(&hng_wq_running, &tid);
     return 0;

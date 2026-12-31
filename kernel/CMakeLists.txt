@@ -29,12 +29,17 @@ option(HNG_ENABLE_EBPF "构建 eBPF 探针与骨架（需 clang 与 bpftool）" 
 set(HNG_EBPF_PROBES syscalls kthread io_uring workqueue net umh)
 
 set(HNG_EBPF_OBJ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build)
-set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/include/vmlinux.h)
-set(HNG_BTF /sys/kernel/btf/vmlinux)
+# x86_64 类型基线取自 6.18.58.1-microsoft-standard-WSL2，构建不读取宿主 BTF。
+set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/vmlinux_x86_64.h)
 
 # 探针依赖的全部头。共用头若不在依赖里，改它不会触发重编，骨架会静默沿用旧 BTF。
 set(HNG_EBPF_HEADERS
     ${HNG_VMLINUX}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/io_uring.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/lifecycle.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/net_uapi.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/workqueue.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/corr_sequence.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
@@ -51,6 +56,7 @@ set(HNG_EBPF_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_builders.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_commit.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_lifecycle.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h
@@ -86,6 +92,10 @@ if(NOT HNG_ENABLE_EBPF)
     return()
 endif()
 
+if(NOT EXISTS "${HNG_VMLINUX}")
+    message(FATAL_ERROR "Missing x86_64 eBPF type baseline: ${HNG_VMLINUX}")
+endif()
+
 find_program(HNG_CLANG NAMES clang)
 
 # /usr/sbin 不在 find_program 的默认搜索路径（只含 /bin），bpftool 常装在那里，
@@ -96,24 +106,6 @@ if(NOT HNG_CLANG OR NOT HNG_BPFTOOL)
     add_custom_target(hng_ebpf)
     message(STATUS "clang 或 bpftool 未找到，跳过 eBPF 构建")
     return()
-endif()
-
-# vmlinux.h 只在缺失时生成。已存在时它仍作为探针的 DEPENDS，内核升级可触发重建。
-if(NOT EXISTS ${HNG_VMLINUX})
-    if(NOT EXISTS ${HNG_BTF})
-        add_custom_target(hng_ebpf)
-        message(STATUS "${HNG_BTF} 不存在，跳过 eBPF 构建")
-        return()
-    endif()
-
-    # bpftool 没有输出到文件的选项，只能靠重定向；重定向与 VERBATIM 冲突，故经 sh -c。
-    # 先写 .tmp 再 mv：直接重定向时若 bpftool 中途失败，目标文件已被截断，而下次
-    # 构建见其 mtime 新即认为已最新，会把残缺文件当成完成品。
-    add_custom_command(OUTPUT ${HNG_VMLINUX}
-        COMMAND sh -c "\"${HNG_BPFTOOL}\" btf dump file ${HNG_BTF} format c > \"${HNG_VMLINUX}.tmp\" && mv \"${HNG_VMLINUX}.tmp\" \"${HNG_VMLINUX}\""
-        DEPENDS ${HNG_BTF}
-        COMMENT "生成 vmlinux.h（bpftool btf dump ${HNG_BTF}）"
-        VERBATIM)
 endif()
 
 foreach(probe IN LISTS HNG_EBPF_PROBES)

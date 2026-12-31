@@ -114,7 +114,8 @@ struct TempKallsyms {
         }
         root = pattern;
         file = root / "kallsyms";
-        write({"wake_up_new_task", "kthread_create_on_node"});
+        write({"wake_up_new_task", "kthread_create_on_node", "kernel_thread",
+               "__set_task_comm"});
     }
 
     ~TempKallsyms()

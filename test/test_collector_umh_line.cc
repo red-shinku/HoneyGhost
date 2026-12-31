@@ -236,7 +236,10 @@ void verify_line(const std::filesystem::path& tracefs_root,
     const int programs = static_cast<int>(hng_test_last_object->programs.size());
     REQUIRE(loader->attach());
     REQUIRE(loader->state() == hng::BpfProgramState::ATTACHED);
-    REQUIRE(hng_test_live_links == programs);
+    REQUIRE(loader->stats().skipped_probes == 1);
+    REQUIRE(loader->stats().attached_programs ==
+            static_cast<unsigned>(programs - 1));
+    REQUIRE(hng_test_live_links == programs - 1);
     collector.mark_attached(true);
 
     hng::CollectorLineStats stats = collector.stats();

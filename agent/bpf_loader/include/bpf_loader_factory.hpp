@@ -22,7 +22,7 @@ namespace hng {
 /**
  * @brief 加载器使用的文件系统路径
  * @details tracefs_root 为空时由 loader 在 prepare() 中自动解析；
- *          kallsyms 为空或不可读时跳过 kprobe 预检并保持全部探针启用。
+ *          仅显式传入空 kallsyms 路径时跳过符号检测，检测失败则中止准备。
  */
 struct BpfLoaderPaths {
     /// tracefs 根

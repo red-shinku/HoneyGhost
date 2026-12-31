@@ -9,8 +9,8 @@
  * @date 2026.12.07
  */
 
-#include "kernel/include/vmlinux.h"
-#include "kernel/src/vmlinux_field.h"
+#include "kernel/src/compat/vmlinux_x86_64.h"
+#include "kernel/src/compat/net_uapi.h"
 
 #include "kernel/include/corr_allocator.bpf.h"
 #include "kernel/include/net_event.h"
@@ -181,6 +181,7 @@ static __always_inline void hng_net_emit_send(
     const struct trace_event_raw_inet_sock_set_state *ctx)
 {
     struct hng_net_sock_value entry;
+    __builtin_memset(&entry, 0, sizeof(entry));
     __u8 match_type = CORR_MATCH_ORPHAN;
     int hit = hng_net_lookup_sock((__u64)sk, cookie, uid, protocol, &entry,
                                   &match_type);
