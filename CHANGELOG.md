@@ -5,6 +5,12 @@ Records user- and deployment-visible changes. The format follows Keep a Changelo
 
 ## [Unreleased]
 
+## [v0.2.1] - 2027-01-01
+
+### Fixed
+
+- Fixed the issue where the project could not be reliably compiled successfully on different machines, and where pre-built images could experience unnecessary startup failures due to kernel BTF differences.
+
 ## [v0.2.0] - 2026-12-09
 
 ### Added
