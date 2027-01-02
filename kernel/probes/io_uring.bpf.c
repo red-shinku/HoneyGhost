@@ -8,21 +8,21 @@
  * @date 2026.12.07
  */
 
-#include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/src/compat/io_uring.bpf.h"
+#include "kernel/compat/include/vmlinux.bpf.h"
+#include "kernel/compat/include/io_uring.bpf.h"
 
-#include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/io_uring_event.h"
-#include "kernel/include/task_kind.bpf.h"
-#include "kernel/include/uapi_const.h"
+#include "kernel/local_corr/include/corr_allocator.bpf.h"
+#include "kernel/uapi/events/io_uring_event.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
+#include "kernel/compat/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 
-#include "kernel/src/io_uring_event_builders.bpf.h"
-#include "kernel/src/io_uring_event_commit.bpf.h"
-#include "kernel/src/io_uring_maps.bpf.h"
-#include "kernel/src/io_uring_lifecycle.bpf.h"
+#include "kernel/probes/src/io_uring/io_uring_event_builders.bpf.h"
+#include "kernel/probes/src/io_uring/io_uring_event_commit.bpf.h"
+#include "kernel/probes/src/io_uring/io_uring_maps.bpf.h"
+#include "kernel/probes/src/io_uring/io_uring_lifecycle.bpf.h"
 
 /**
  * @brief 读取任务自身 TGID；失败返回 0。

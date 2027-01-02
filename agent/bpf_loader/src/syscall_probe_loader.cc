@@ -7,7 +7,7 @@
 
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
-#include "kernel/include/role_filter_types.h"
+#include "kernel/uapi/maps/role_filter_types.h"
 #include "kernel/syscalls.skel.h"
 
 #include <linux/bpf.h>

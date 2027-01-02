@@ -2,7 +2,9 @@
  * @file test_corr_allocator.cc
  * @brief 令牌布局、唯一性与 corr_entry/task stack ABI 的纯单元测试。
  */
-#include "kernel/src/corr_sequence.h"
+#include "kernel/local_corr/include/corr_types.h"
+#include "kernel/local_corr/src/corr_sequence.h"
+#include "kernel/local_corr/src/corr_task_stack_types.h"
 
 #include <array>
 #include <cstdint>

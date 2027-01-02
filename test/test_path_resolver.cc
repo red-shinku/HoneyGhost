@@ -77,7 +77,7 @@ static long bpf_probe_read_user(void* dst, __u32 size, const void* src);
 static long bpf_probe_read_user_str(void* dst, __u32 size, const void* src);
 
 //! @note 不定义 __bpf__：只测路径解析与镜像快照，事件结构仅取类型定义
-#include "kernel/include/path_resolver.bpf.h"
+#include "kernel/probes/src/common/path_resolver.bpf.h"
 
 struct task_struct* current = nullptr;
 bool user_read_fails        = false;

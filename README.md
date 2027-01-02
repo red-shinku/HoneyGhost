@@ -218,7 +218,7 @@ make agent
 make go
 ```
 
-Probes build against `kernel/src/compat/vmlinux_x86_64.h` without the build
+Probes build against `kernel/compat/src/vmlinux_x86_64.h` without the build
 host's BTF. CO-RE relocation still requires the target kernel's BTF.
 
 The CLI server is enabled by default, which makes `make agent` require userver.

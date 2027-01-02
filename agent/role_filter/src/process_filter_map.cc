@@ -5,7 +5,7 @@
  */
 #include "agent/role_filter/include/process_filter_map.hpp"
 #include "agent/bpf_loader/include/bpf_map_writer.hpp"
-#include "kernel/include/role_filter_types.h"
+#include "kernel/uapi/maps/role_filter_types.h"
 #include <linux/bpf.h>
 #include <cerrno>
 #include <cstddef>

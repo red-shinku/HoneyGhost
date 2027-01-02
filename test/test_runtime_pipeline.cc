@@ -34,7 +34,7 @@
 #include "agent/control_plane/include/kernel_task_service.hpp"
 #include "agent/control_plane/include/process_service.hpp"
 #include "agent/control_plane/include/role_service.hpp"
-#include "kernel/include/umh_event.h"
+#include "kernel/uapi/events/umh_event.h"
 
 namespace {
 

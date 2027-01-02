@@ -4,7 +4,7 @@
  * @details 头部（hng::event_head）为手写通用 POD 结构，记录进程身份、事件来源
  *          与关联块；载荷为 cli_service.proto 生成的三条消息，两者组合为
  *          kthread_semantic_data，即语义化模块推向下游的事件元素类型。
- * @note 载荷与内核侧原始结构（kernel/include/kthread_event.h）内容相似但不
+ * @note 载荷与内核侧原始结构（kernel/uapi/events/kthread_event.h）内容相似但不
  *       复用，不组合任何 eBPF 侧数据结构。
  * @author red_shinku
  * @date 2026.12.04

@@ -75,7 +75,7 @@ long bpf_probe_read_kernel_str(char* dst, __u32 size, const void* src)
 #define bpf_core_field_exists(expr) ((void)sizeof(expr), field(#expr).width != 0)
 #define bpf_core_field_size(expr) ((void)sizeof(expr), field(#expr).width)
 #define bpf_core_field_offset(expr) ((void)sizeof(expr), field(#expr).offset)
-#include "kernel/src/compat/lifecycle.bpf.h"
+#include "kernel/compat/include/lifecycle.bpf.h"
 #undef bpf_core_field_offset
 #undef bpf_core_field_size
 #undef bpf_core_field_exists

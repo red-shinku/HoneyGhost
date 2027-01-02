@@ -8,9 +8,9 @@
 
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
-#include "kernel/include/corr_allocator.h"
-#include "kernel/include/role_filter_types.h"
-#include "kernel/include/umh_event.h"
+#include "kernel/uapi/events/umh_event.h"
+#include "kernel/uapi/maps/corr_config.h"
+#include "kernel/uapi/maps/role_filter_types.h"
 #include "kernel/umh.skel.h"
 
 #include <linux/bpf.h>

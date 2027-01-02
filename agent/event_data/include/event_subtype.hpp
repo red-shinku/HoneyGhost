@@ -13,12 +13,12 @@
 #include <cstdint>
 #include <optional>
 
-#include "kernel/include/io_uring_event.h"
-#include "kernel/include/kthread_event.h"
-#include "kernel/include/net_event.h"
-#include "kernel/include/syscall_event.h"
-#include "kernel/include/umh_event.h"
-#include "kernel/include/workqueue_event.h"
+#include "kernel/uapi/events/io_uring_event.h"
+#include "kernel/uapi/events/kthread_event.h"
+#include "kernel/uapi/events/net_event.h"
+#include "kernel/uapi/events/syscall_event.h"
+#include "kernel/uapi/events/umh_event.h"
+#include "kernel/uapi/events/workqueue_event.h"
 
 namespace hng {
 

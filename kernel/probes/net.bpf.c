@@ -9,24 +9,24 @@
  * @date 2026.12.07
  */
 
-#include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/src/compat/net_uapi.h"
+#include "kernel/compat/include/vmlinux.bpf.h"
+#include "kernel/compat/include/net_uapi.h"
 
-#include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/net_event.h"
-#include "kernel/include/task_kind.bpf.h"
-#include "kernel/include/uapi_const.h"
+#include "kernel/local_corr/include/corr_allocator.bpf.h"
+#include "kernel/uapi/events/net_event.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
+#include "kernel/compat/include/uapi_const.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_endian.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
-#include "kernel/src/kernel_helpers.bpf.h"
-#include "kernel/src/net_event_builders.bpf.h"
-#include "kernel/src/net_event_commit.bpf.h"
-#include "kernel/src/net_maps.bpf.h"
-#include "kernel/src/socket_helpers.bpf.h"
+#include "kernel/probes/src/common/kernel_helpers.bpf.h"
+#include "kernel/probes/src/net/net_event_builders.bpf.h"
+#include "kernel/probes/src/net/net_event_commit.bpf.h"
+#include "kernel/probes/src/net/net_maps.bpf.h"
+#include "kernel/probes/src/common/socket_helpers.bpf.h"
 
 /// @brief 内核 EEXIST；BPF 程序不引入 host errno.h
 #define HNG_NET_EEXIST 17

@@ -11,13 +11,13 @@
 #include <cstdint>
 #include <optional>
 
-#include "kernel/include/event_head.h"
+#include "kernel/uapi/events/event_head.h"
 
 namespace hng {
 
 /**
  * @brief 事件的采集域，写入语义层事件头的 type。
- * @details 取值与 kernel/include/event_head.h 的 enum hng_event_type 同值，
+ * @details 取值与 kernel/uapi/events/event_head.h 的 enum hng_event_type 同值，
  * proto 的 EventType 亦取同一组数值；只增不改，1..3 未分配。
  * @note 使用强类型枚举，避免与内核侧无作用域枚举的同名成员产生歧义。
  * @see ToEventType

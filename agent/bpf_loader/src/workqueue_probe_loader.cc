@@ -10,10 +10,10 @@
 #include "agent/bpf_loader/src/compat/probe_plan.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
 #include "agent/util/include/log.hpp"
-#include "kernel/include/corr_allocator.h"
-#include "kernel/include/role_filter_types.h"
-#include "kernel/include/corr_allocator.h"
-#include "kernel/include/workqueue_event.h"
+#include "kernel/uapi/events/workqueue_event.h"
+#include "kernel/uapi/maps/corr_config.h"
+#include "kernel/uapi/maps/role_filter_types.h"
+#include "kernel/uapi/maps/workqueue_map_sizes.h"
 #include "kernel/workqueue.skel.h"
 
 #include <linux/bpf.h>
@@ -167,7 +167,7 @@ struct WorkqueueProbeLoader::Impl {
         if (stack_enabled) {
             const BpfMapSpec task_stack_spec{
                 BPF_MAP_TYPE_TASK_STORAGE, sizeof(std::uint32_t),
-                sizeof(struct hng_corr_task_stack), 0};
+                HNG_WQ_TASK_STACK_VALUE_SIZE, 0};
             const auto task_stack =
                 detail::skeleton_map_view(object, "hng_corr_task_stack");
             detail::require_map_spec(task_stack, task_stack_spec,

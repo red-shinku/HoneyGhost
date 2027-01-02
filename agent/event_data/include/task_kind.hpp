@@ -1,7 +1,7 @@
 /**
  * @file task_kind.hpp
  * @brief 事件执行主体类别：内核 ABI 的用户态镜像。
- * @details 取值与 kernel/include/task_kind_types.h 的 enum hng_task_kind
+ * @details 取值与 kernel/uapi/events/task_kind_types.h 的 enum hng_task_kind
  * 同值；proto 的 TaskKind 亦取同一组数值。
  */
 #ifndef HNG_TASK_KIND_HPP_
@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-#include "kernel/include/task_kind_types.h"
+#include "kernel/uapi/events/task_kind_types.h"
 
 namespace hng {
 

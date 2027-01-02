@@ -204,7 +204,7 @@ make agent
 make go
 ```
 
-探针使用仓库内的 `kernel/src/compat/vmlinux_x86_64.h` 构建，不依赖构建机的 BTF。
+探针使用仓库内的 `kernel/compat/src/vmlinux_x86_64.h` 构建，不依赖构建机的 BTF。
 运行时 CO-RE 重定位仍需目标内核的 BTF。
 
 CLI 服务端默认启用，因此 `make agent` 需要 userver。可以用 `-Duserver_ROOT=<prefix>`

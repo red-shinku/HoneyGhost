@@ -9,9 +9,9 @@
 #include "agent/event_data/include/event_subtype.hpp"
 #include "agent/event_data/include/event_type.hpp"
 #include "agent/event_data/include/task_kind.hpp"
-#include "kernel/include/io_uring_event.h"
-#include "kernel/include/net_event.h"
-#include "kernel/include/umh_event.h"
+#include "kernel/uapi/events/io_uring_event.h"
+#include "kernel/uapi/events/net_event.h"
+#include "kernel/uapi/events/umh_event.h"
 
 #include <cstdint>
 #include <cstdio>

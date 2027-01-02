@@ -6,8 +6,8 @@
 #include "agent/semantic/src/module_text_watch.hpp"
 #include "agent/semantic/src/semantic.hpp"
 #include "agent/util/include/event_channel.hpp"
-#include "kernel/include/corr_allocator.h"
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/workqueue_func_id.h"
+#include "kernel/uapi/events/syscall_event.h"
 
 #include <algorithm>
 #include <cstdint>

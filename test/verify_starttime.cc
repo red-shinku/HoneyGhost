@@ -35,7 +35,7 @@
 #include <thread>
 #include <unistd.h>
 
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/syscall_event.h"
 
 namespace {
 

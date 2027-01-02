@@ -4,7 +4,7 @@
  */
 #include "agent/semantic/src/function_symbolizer.hpp"
 
-#include "kernel/include/corr_allocator.h"
+#include "kernel/uapi/events/workqueue_func_id.h"
 
 #include <utility>
 

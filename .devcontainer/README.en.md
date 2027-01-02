@@ -82,7 +82,7 @@ After changing, click **Reload CMake Project**. If CLion refuses on the grounds 
 
    For IDE automatic builds, add keys of the same name in `devcontainer.json`'s `build.args`.
 
-2. **`kernel/include/vmlinux.h` is generated from the host BTF**; different host kernels produce different content, so build artifacts produced on different hosts cannot be compared byte-for-byte.
+2. **Probes build against the fixed type baseline in `kernel/compat/src/vmlinux_x86_64.h`**, without reading host BTF.
 
 3. **fmt and spdlog are provided from source, not distribution packages**: userver's `cmake/SetupFmt.cmake`
    pins fmt 11.1.4, while trixie only has fmt 10, and the system spdlog is compiled against fmt 10; mixing all three

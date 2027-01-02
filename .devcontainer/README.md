@@ -82,7 +82,7 @@ JetBrains IDE 跑在 Windows 下用不了开发容器（经 WSL 连接不识别 
 
    IDE 自动构建则在 `devcontainer.json` 的 `build.args` 里加同名键。
 
-2. **`kernel/include/vmlinux.h` 由宿主 BTF 生成**，宿主内核不同则内容不同，故不同宿主上产出的构建产物不可逐字比对。
+2. **探针从仓库内的 `kernel/compat/src/vmlinux_x86_64.h` 获取固定类型定义**，构建不读取宿主 BTF。
 
 3. **fmt 与 spdlog 由源码提供，不用发行版包**：userver 的 `cmake/SetupFmt.cmake`
    固定 fmt 11.1.4，而 trixie 只有 fmt 10，系统的 spdlog 又按 fmt 10 编译；三者混进
