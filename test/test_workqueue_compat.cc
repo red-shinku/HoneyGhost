@@ -86,7 +86,7 @@ long bpf_probe_read_kernel_str(char* dst, __u32 size, const void* src)
 #define bpf_core_field_exists(expr) ((void)sizeof(expr), field(#expr).present)
 #define bpf_core_field_offset(expr) ((void)sizeof(expr), field(#expr).offset)
 #define bpf_core_field_size(expr) ((void)sizeof(expr), field(#expr).size)
-#include "kernel/src/compat/workqueue.bpf.h"
+#include "kernel/compat/include/workqueue.bpf.h"
 #undef bpf_core_field_size
 #undef bpf_core_field_offset
 #undef bpf_core_field_exists

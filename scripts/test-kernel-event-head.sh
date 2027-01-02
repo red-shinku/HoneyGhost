@@ -15,7 +15,7 @@ def body(text, signature):
     assert signature in text, signature
     return text.split(signature, 1)[1].split('\n}', 1)[0]
 
-s = Path('kernel/src/probes/lifecycle.bpf.h').read_text()
+s = Path('kernel/probes/src/syscall/lifecycle.bpf.h').read_text()
 for signature in ('trace_process_birth(struct pt_regs *ctx)',
                   'trace_process_exit(void *ctx)'):
     part = body(s, signature)

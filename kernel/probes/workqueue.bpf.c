@@ -8,21 +8,21 @@
  * @date 2026.12.05
  */
 
-#include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/corr_task_stack.bpf.h"
-#include "kernel/include/task_kind.bpf.h"
+#include "kernel/compat/include/vmlinux.bpf.h"
+#include "kernel/local_corr/include/corr_allocator.bpf.h"
+#include "kernel/local_corr/include/corr_task_stack.bpf.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
 #include "kernel/uapi/events/workqueue_event.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
-#include "kernel/src/compat/workqueue.bpf.h"
-#include "kernel/src/kernel_helpers.bpf.h"
-#include "kernel/src/workqueue_maps.bpf.h"
-#include "kernel/src/workqueue_event_builders.bpf.h"
-#include "kernel/src/workqueue_event_commit.bpf.h"
+#include "kernel/compat/include/workqueue.bpf.h"
+#include "kernel/probes/src/common/kernel_helpers.bpf.h"
+#include "kernel/probes/src/workqueue/workqueue_maps.bpf.h"
+#include "kernel/probes/src/workqueue/workqueue_event_builders.bpf.h"
+#include "kernel/probes/src/workqueue/workqueue_event_commit.bpf.h"
 
 /// @brief 已入队项的最长保留时间
 #define HNG_WQ_STALE_NS (60ULL * 1000000000ULL)

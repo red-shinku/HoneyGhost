@@ -693,7 +693,7 @@ func payloadDetail(p model.Payload) string {
 	}
 }
 
-// 进程诞生派生位与呈现名，位值与 kernel/include/uapi_const.h 的
+// 进程诞生派生位与呈现名，位值与 kernel/uapi/events/syscall_event.h 的
 // HNG_PROCESS_DERIVED_* 一致。
 var processDerivedNames = []struct {
 	bit  uint32

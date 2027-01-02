@@ -8,17 +8,17 @@
  * @date 2026.12.04
  */
 
-#include "kernel/src/compat/vmlinux_x86_64.h"
+#include "kernel/compat/include/vmlinux.bpf.h"
 #include "kernel/uapi/events/kthread_event.h"
-#include "kernel/include/task_kind.bpf.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
-#include "kernel/src/kthread_maps.bpf.h"
-#include "kernel/src/kthread_event_builders.bpf.h"
-#include "kernel/src/kthread_event_commit.bpf.h"
+#include "kernel/probes/src/kthread/kthread_maps.bpf.h"
+#include "kernel/probes/src/kthread/kthread_event_builders.bpf.h"
+#include "kernel/probes/src/kthread/kthread_event_commit.bpf.h"
 
 /**
  * @brief 内核线程诞生事件。

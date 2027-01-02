@@ -9,19 +9,19 @@
  * @date 2026.12.10
  */
 
-#include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/task_kind.bpf.h"
+#include "kernel/compat/include/vmlinux.bpf.h"
+#include "kernel/local_corr/include/corr_allocator.bpf.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
 #include "kernel/uapi/events/umh_event.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
-#include "kernel/src/kernel_helpers.bpf.h"
-#include "kernel/src/umh_event_builders.bpf.h"
-#include "kernel/src/umh_event_commit.bpf.h"
-#include "kernel/src/umh_maps.bpf.h"
+#include "kernel/probes/src/common/kernel_helpers.bpf.h"
+#include "kernel/probes/src/umh/umh_event_builders.bpf.h"
+#include "kernel/probes/src/umh/umh_event_commit.bpf.h"
+#include "kernel/probes/src/umh/umh_maps.bpf.h"
 
 /// @brief 请求到出生的最长保留时间
 #define HNG_UMH_STALE_NS (30ULL * 1000000000ULL)

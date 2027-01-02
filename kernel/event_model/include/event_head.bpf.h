@@ -10,7 +10,7 @@
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 
-#include "kernel/include/task_kind.bpf.h"
+#include "kernel/event_model/include/task_kind.bpf.h"
 
 /**
  * @brief 填写事件头的主体字段：身份、凭据、进程名与挂载命名空间。

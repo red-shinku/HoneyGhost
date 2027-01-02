@@ -41,7 +41,7 @@ struct task_struct {
 static void* bpf_get_current_task();
 static void* bpf_map_lookup_elem(const void*, const void*);
 #define __bpf__ 1
-#include "kernel/include/role_filter.bpf.h"
+#include "kernel/probes/src/common/role_filter.bpf.h"
 
 namespace {
 task_struct leader{100, 1230000000, nullptr, nullptr, nullptr, {}, nullptr, 0, 0};
