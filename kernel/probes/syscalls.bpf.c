@@ -16,7 +16,7 @@
  */
 
 #include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/syscall_event.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"
 

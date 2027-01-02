@@ -8,7 +8,7 @@
 #define HNG_KTHREAD_MAPS_BPF_H_
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/kthread_event.h"
+#include "kernel/uapi/events/kthread_event.h"
 
 #include <bpf/bpf_helpers.h>
 

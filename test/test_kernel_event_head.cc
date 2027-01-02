@@ -45,7 +45,7 @@ static void* bpf_get_current_task();
 static __u64 bpf_ktime_get_ns();
 
 #define __bpf__ 1
-#include "kernel/include/event_head.h"
+#include "kernel/event_model/include/event_head.bpf.h"
 
 namespace {
 

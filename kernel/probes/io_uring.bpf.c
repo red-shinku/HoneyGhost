@@ -12,7 +12,7 @@
 #include "kernel/src/compat/io_uring.bpf.h"
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/io_uring_event.h"
+#include "kernel/uapi/events/io_uring_event.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"
 

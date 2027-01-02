@@ -9,7 +9,7 @@
  */
 
 #include "kernel/src/compat/vmlinux_x86_64.h"
-#include "kernel/include/kthread_event.h"
+#include "kernel/uapi/events/kthread_event.h"
 #include "kernel/include/task_kind.bpf.h"
 
 #include <bpf/bpf_core_read.h>

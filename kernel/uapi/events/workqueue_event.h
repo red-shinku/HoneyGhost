@@ -8,8 +8,8 @@
 #ifndef WORKQUEUE_EVENT_H_
 #define WORKQUEUE_EVENT_H_
 
-#include "kernel/include/event_head.h"
-#include "kernel/include/event_corr.h"
+#include "kernel/uapi/events/event_head.h"
+#include "kernel/uapi/events/event_corr.h"
 
 /**
  * @brief workqueue 事件的 SUBTYPE。
@@ -60,6 +60,7 @@ HNG_STATIC_ASSERT(sizeof(struct hng_wq_name_key) == 36,
  * @brief 入队与执行开始共用的载荷。
  * @details wq_name 由入口 tracepoint 的 __data_loc 读取；func_id 是函数指针的
  *          乘法混合值，用户态按 kallsyms 反查符号。req_cpu 只在入队事件有效。
+ * @see hng_corr_mix64
  */
 struct workqueue_lifecycle_event {
     char wq_name[32];  ///< 工作队列名

@@ -2,7 +2,7 @@
 #define HNG_SYSCALL_EVENT_BUILDERS_BPF_H_
 
 #include "kernel/include/role_filter.bpf.h"
-#include "kernel/include/syscall_event.h"
+#include "kernel/event_model/include/syscall_event_head.bpf.h"
 #include "kernel/include/uapi_const.h"
 #include "kernel/src/syscall_maps.bpf.h"
 

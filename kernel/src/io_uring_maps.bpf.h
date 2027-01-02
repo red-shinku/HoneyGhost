@@ -10,7 +10,7 @@
 #define HNG_IO_URING_MAPS_BPF_H_
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/io_uring_event.h"
+#include "kernel/uapi/events/io_uring_event.h"
 #include "kernel/include/role_filter.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
 

@@ -8,7 +8,7 @@
 #define HNG_NET_MAPS_BPF_H_
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/net_event.h"
+#include "kernel/uapi/events/net_event.h"
 #include "kernel/include/role_filter.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
 

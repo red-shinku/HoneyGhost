@@ -6,7 +6,7 @@
 #ifndef HNG_TASK_KIND_BPF_H_
 #define HNG_TASK_KIND_BPF_H_
 
-#include "kernel/include/task_kind_types.h"
+#include "kernel/uapi/events/task_kind_types.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>

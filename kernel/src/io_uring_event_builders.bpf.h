@@ -7,7 +7,8 @@
 #ifndef HNG_IO_URING_EVENT_BUILDERS_BPF_H_
 #define HNG_IO_URING_EVENT_BUILDERS_BPF_H_
 
-#include "kernel/include/io_uring_event.h"
+#include "kernel/event_model/include/event_head.bpf.h"
+#include "kernel/uapi/events/io_uring_event.h"
 #include "kernel/src/io_uring_maps.bpf.h"
 
 #include <bpf/bpf_helpers.h>

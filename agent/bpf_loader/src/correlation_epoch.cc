@@ -7,8 +7,7 @@
 #include "agent/bpf_loader/include/correlation_epoch.hpp"
 
 #include "agent/bpf_loader/include/bpf_map_writer.hpp"
-#include "kernel/include/corr_allocator.h"
-#include "kernel/src/corr_sequence.h"
+#include "kernel/uapi/maps/corr_config.h"
 
 #include <linux/bpf.h>
 

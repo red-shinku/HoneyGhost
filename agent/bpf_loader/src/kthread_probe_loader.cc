@@ -9,7 +9,7 @@
 
 #include "agent/bpf_loader/include/bpf_loader_factory.hpp"
 #include "agent/bpf_loader/src/skeleton_program_loader.hpp"
-#include "kernel/include/corr_allocator.h"
+#include "kernel/uapi/maps/corr_config.h"
 #include "kernel/kthread.skel.h"
 
 #include <linux/bpf.h>

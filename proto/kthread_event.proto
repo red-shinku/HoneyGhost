@@ -5,7 +5,7 @@ package hng;
 // ============================================================
 // 内核线程语义事件载荷
 //
-// 三条消息与 kernel/include/kthread_event.h 的三种载荷一一对应；
+// 三条消息与 kernel/uapi/events/kthread_event.h 的三种载荷一一对应；
 // 字段按内核事实重新定义，不组合任何 eBPF 侧数据结构。
 // ============================================================
 
@@ -17,7 +17,7 @@ message kthread_birth_data
 
     uint64 task_flags       = 1;  // 新内核线程的 task_struct.flags
     uint32 creator_tid      = 2;  // 创建线程的 tid
-    // 创建者类别，取值同 kernel/include/task_kind_types.h；0=user 1=kthread
+    // 创建者类别，取值同 kernel/uapi/events/task_kind_types.h；0=user 1=kthread
     uint32 creator_task_kind = 3;
     uint32 creator_source    = 5;  // 0=current 直连 1=请求者补正 2=kthreadd 代办
     string creator_comm      = 7;  // 创建者进程名

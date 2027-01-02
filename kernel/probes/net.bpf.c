@@ -13,7 +13,7 @@
 #include "kernel/src/compat/net_uapi.h"
 
 #include "kernel/include/corr_allocator.bpf.h"
-#include "kernel/include/net_event.h"
+#include "kernel/uapi/events/net_event.h"
 #include "kernel/include/task_kind.bpf.h"
 #include "kernel/include/uapi_const.h"
 

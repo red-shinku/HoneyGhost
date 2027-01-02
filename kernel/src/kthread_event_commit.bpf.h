@@ -7,7 +7,7 @@
 #ifndef HNG_KTHREAD_EVENT_COMMIT_BPF_H_
 #define HNG_KTHREAD_EVENT_COMMIT_BPF_H_
 
-#include "kernel/include/kthread_event.h"
+#include "kernel/uapi/events/kthread_event.h"
 
 #include <bpf/bpf_helpers.h>
 

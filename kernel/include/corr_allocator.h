@@ -1,16 +1,17 @@
 /**
  * @file corr_allocator.h
- * @brief 关联令牌分配器、局部表项与任务栈的共享 ABI。
+ * @brief 关联令牌分配器、局部表项与任务栈的 BPF 私有布局。
  * @details 分配器布局为 epoch(8) | cpu(8) | seq(48)，令牌 0 保留表示无关联。
- *          本头同时被 eBPF 与用户态 C++ 引用，只使用 Linux UAPI 类型。
+ *          用户态只把令牌视为不透明的关联键。
  * @author red_shinku
  * @date 2026.12.05
  */
 #ifndef HNG_CORR_ALLOCATOR_H_
 #define HNG_CORR_ALLOCATOR_H_
 
-#include "kernel/include/abi_assert.h"
-#include "kernel/include/event_corr.h"
+#include "kernel/uapi/abi_assert.h"
+#include "kernel/uapi/events/event_corr.h"
+#include "kernel/uapi/maps/workqueue_map_sizes.h"
 
 #ifndef __bpf__
 #include <linux/types.h>
@@ -30,15 +31,6 @@
 #define HNG_CORR_SEQ_MASK ((1ULL << HNG_CORR_SEQ_BITS) - 1ULL)
 /// @brief 任务本地令牌栈深度
 #define HNG_CORR_STACK_DEPTH 4
-
-/**
- * @brief 用户态在探针挂载前写入各 BPF 对象的 8 字节分配器配置。
- * @details 各对象共享本次 agent 启动的 epoch，序号轮转偏移独立生成。
- * @see hng_corr_seeded_config
- */
-struct hng_corr_config {
-    __u64 epoch;  ///< 位 0–7 为 epoch，位 8–55 为序号轮转偏移，位 56–63 为 0
-};
 
 /**
  * @brief 局部关联表项的状态。
@@ -74,8 +66,6 @@ struct corr_entry {
     __u16 pad;                   ///< 显式填充，恒 0
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_corr_config) == 8,
-                  "hng_corr_config must stay 8 bytes");
 HNG_STATIC_ASSERT(sizeof(struct corr_entry) == 56,
                   "corr_entry must stay 56 bytes");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, parent_id) == 8,
@@ -85,18 +75,6 @@ HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, initiator_start_time) ==
                   "corr_entry.initiator_start_time must stay at offset 32");
 HNG_STATIC_ASSERT(__builtin_offsetof(struct corr_entry, state) == 52,
                   "corr_entry.state must stay at offset 52");
-
-/**
- * @brief 乘法混合，生成辅助标识。
- * @param x 输入值。
- * @return 混合后的 64 位值。
- * @note 只服务 path_hash/func_id 等辅助标识；令牌唯一性不依赖它。
- */
-static inline __u64 hng_corr_mix64(__u64 x)
-{
-    x *= 0x9E3779B97F4A7C15ULL;
-    return x ^ (x >> 32);
-}
 
 /**
  * @brief 按 epoch/cpu/seq 组合令牌。
@@ -122,7 +100,8 @@ struct hng_corr_task_stack {
     struct event_corr frames[HNG_CORR_STACK_DEPTH];  ///< 由内到外的帧
 };
 
-HNG_STATIC_ASSERT(sizeof(struct hng_corr_task_stack) == 136,
+HNG_STATIC_ASSERT(sizeof(struct hng_corr_task_stack) ==
+                      HNG_WQ_TASK_STACK_VALUE_SIZE,
                   "hng_corr_task_stack must stay 136 bytes");
 
 #endif  // HNG_CORR_ALLOCATOR_H_

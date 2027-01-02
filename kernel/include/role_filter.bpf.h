@@ -5,8 +5,8 @@
 #ifndef HNG_ROLE_FILTER_BPF_H_
 #define HNG_ROLE_FILTER_BPF_H_
 
-#include "kernel/include/event_head.h"
-#include "kernel/include/role_filter_types.h"
+#include "kernel/uapi/events/event_head.h"
+#include "kernel/uapi/maps/role_filter_types.h"
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>
 

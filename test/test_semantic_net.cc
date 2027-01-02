@@ -3,7 +3,7 @@
  * @brief 网络语义转换的字段、关联透传与 UTF-8 收敛测试。
  */
 #include "agent/semantic/src/semantic.hpp"
-#include "kernel/include/net_event.h"
+#include "kernel/uapi/events/net_event.h"
 
 #include <cstdint>
 #include <cstdio>

@@ -7,7 +7,7 @@
 #ifndef HNG_EVENT_CORR_H_
 #define HNG_EVENT_CORR_H_
 
-#include "kernel/include/abi_assert.h"
+#include "kernel/uapi/abi_assert.h"
 
 #ifndef __bpf__
 #include <linux/types.h>

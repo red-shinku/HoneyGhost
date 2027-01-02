@@ -5,7 +5,8 @@
 #ifndef HNG_NET_EVENT_BUILDERS_BPF_H_
 #define HNG_NET_EVENT_BUILDERS_BPF_H_
 
-#include "kernel/include/net_event.h"
+#include "kernel/event_model/include/event_head.bpf.h"
+#include "kernel/uapi/events/net_event.h"
 #include "kernel/include/uapi_const.h"
 #include "kernel/src/net_maps.bpf.h"
 

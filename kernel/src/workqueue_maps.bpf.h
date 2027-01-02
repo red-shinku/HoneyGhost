@@ -11,7 +11,7 @@
 #include "kernel/include/corr_task_stack.bpf.h"
 #include "kernel/include/role_filter.bpf.h"
 #include "kernel/include/task_kind.bpf.h"
-#include "kernel/include/workqueue_event.h"
+#include "kernel/uapi/events/workqueue_event.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>

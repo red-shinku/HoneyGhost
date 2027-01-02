@@ -15,7 +15,7 @@ def body(text, signature):
     assert signature in text, signature
     return text.split(signature, 1)[1].split('\n}', 1)[0]
 
-s = Path('kernel/probes/syscalls.bpf.c').read_text()
+s = Path('kernel/src/probes/lifecycle.bpf.h').read_text()
 for signature in ('trace_process_birth(struct pt_regs *ctx)',
                   'trace_process_exit(void *ctx)'):
     part = body(s, signature)
@@ -23,7 +23,7 @@ for signature in ('trace_process_birth(struct pt_regs *ctx)',
     assert 'init_event_head_parent' in part, signature
     assert '.pid' not in part and '.ppid' not in part, signature
 
-h = Path('kernel/include/event_head.h').read_text()
+h = Path('kernel/event_model/include/event_head.bpf.h').read_text()
 part = body(h, 'init_event_head(struct event_head *head)')
 assert 'init_event_head_self' in part and 'init_event_head_parent' in part
 assert '.pid' not in part and '.ppid' not in part

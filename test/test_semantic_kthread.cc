@@ -4,7 +4,7 @@
  * @note 纯值转换，无通道、无 IO、无特权。
  */
 #include "agent/semantic/src/semantic.hpp"
-#include "kernel/include/kthread_event.h"
+#include "kernel/uapi/events/kthread_event.h"
 
 #include <cstdint>
 #include <cstdio>

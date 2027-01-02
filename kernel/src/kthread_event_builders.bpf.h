@@ -7,7 +7,8 @@
 #ifndef HNG_KTHREAD_EVENT_BUILDERS_BPF_H_
 #define HNG_KTHREAD_EVENT_BUILDERS_BPF_H_
 
-#include "kernel/include/kthread_event.h"
+#include "kernel/event_model/include/event_head.bpf.h"
+#include "kernel/uapi/events/kthread_event.h"
 #include "kernel/src/kthread_maps.bpf.h"
 
 #include <bpf/bpf_helpers.h>

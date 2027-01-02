@@ -1,7 +1,7 @@
 /**
  * @file event_corr.hpp
  * @brief 随事件下发的关联块：用户态镜像与窄化入口。
- * @details 取值与 kernel/include/event_corr.h 的 enum corr_kind /
+ * @details 取值与 kernel/uapi/events/event_corr.h 的 enum corr_kind /
  * enum corr_match_type 同值；proto 的同名枚举亦取同一组数值。
  */
 #ifndef HNG_EVENT_CORR_HPP_
@@ -10,7 +10,7 @@
 #include <cstdint>
 
 #include "agent/event_data/include/process_identity.hpp"
-#include "kernel/include/event_corr.h"
+#include "kernel/uapi/events/event_corr.h"
 
 namespace hng {
 

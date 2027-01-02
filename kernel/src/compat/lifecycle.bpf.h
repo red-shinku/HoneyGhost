@@ -13,7 +13,7 @@
 #else
 #define HNG_LIFECYCLE_CORE
 #endif
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/syscall_event.h"
 
 /** @brief 改名事件的定长字段视图。 */
 struct trace_event_raw_task_rename___hng {

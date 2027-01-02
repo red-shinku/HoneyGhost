@@ -5,7 +5,7 @@
 #ifndef HNG_WORKQUEUE_EVENT_COMMIT_BPF_H_
 #define HNG_WORKQUEUE_EVENT_COMMIT_BPF_H_
 
-#include "kernel/include/workqueue_event.h"
+#include "kernel/uapi/events/workqueue_event.h"
 
 #include <bpf/bpf_helpers.h>
 

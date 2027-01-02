@@ -24,7 +24,7 @@
 #include "agent/util/include/event_channel.hpp"
 #include "agent/util/include/pipeline_stats.hpp"
 #include "agent/event_data/include/event_subtype.hpp"
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/syscall_event.h"
 
 #include <grpcpp/grpcpp.h>
 #include <proto/cli_service.grpc.pb.h>

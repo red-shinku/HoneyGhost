@@ -23,8 +23,8 @@
 #ifndef IO_URING_EVENT_H_
 #define IO_URING_EVENT_H_
 
-#include "kernel/include/event_head.h"
-#include "kernel/include/event_corr.h"
+#include "kernel/uapi/events/event_head.h"
+#include "kernel/uapi/events/event_corr.h"
 
 /**
  * @brief io_uring 事件的 SUBTYPE。

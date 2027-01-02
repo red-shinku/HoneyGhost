@@ -7,7 +7,7 @@
 #ifndef HNG_IO_URING_EVENT_COMMIT_BPF_H_
 #define HNG_IO_URING_EVENT_COMMIT_BPF_H_
 
-#include "kernel/include/io_uring_event.h"
+#include "kernel/uapi/events/io_uring_event.h"
 
 #include <bpf/bpf_helpers.h>
 

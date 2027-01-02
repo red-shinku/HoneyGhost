@@ -50,7 +50,7 @@
 #include <vector>
 
 #include "agent/util/include/tracefs.hpp"
-#include "kernel/include/syscall_event.h"
+#include "kernel/uapi/events/syscall_event.h"
 #include "test/bench/bench_trace.hpp"
 
 namespace {

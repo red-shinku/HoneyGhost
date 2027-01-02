@@ -5,7 +5,7 @@
 #ifndef HNG_NET_EVENT_COMMIT_BPF_H_
 #define HNG_NET_EVENT_COMMIT_BPF_H_
 
-#include "kernel/include/net_event.h"
+#include "kernel/uapi/events/net_event.h"
 
 #include <bpf/bpf_helpers.h>
 

@@ -5,7 +5,7 @@
 #ifndef HNG_UMH_EVENT_COMMIT_BPF_H_
 #define HNG_UMH_EVENT_COMMIT_BPF_H_
 
-#include "kernel/include/umh_event.h"
+#include "kernel/uapi/events/umh_event.h"
 
 #include <bpf/bpf_helpers.h>
 

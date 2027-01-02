@@ -8,8 +8,8 @@
 #ifndef UMH_EVENT_H_
 #define UMH_EVENT_H_
 
-#include "kernel/include/event_head.h"
-#include "kernel/include/event_corr.h"
+#include "kernel/uapi/events/event_head.h"
+#include "kernel/uapi/events/event_corr.h"
 
 /**
  * @brief UMH 事件的 SUBTYPE。

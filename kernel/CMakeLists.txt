@@ -35,32 +35,37 @@ set(HNG_VMLINUX ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/vmlinux_x86_64.h)
 # 探针依赖的全部头。共用头若不在依赖里，改它不会触发重编，骨架会静默沿用旧 BTF。
 set(HNG_EBPF_HEADERS
     ${HNG_VMLINUX}
+    ${CMAKE_CURRENT_SOURCE_DIR}/event_model/include/event_head.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/event_model/include/syscall_event_head.bpf.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/workqueue_func_id.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/maps/corr_config.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/maps/workqueue_map_sizes.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/io_uring.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/lifecycle.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/net_uapi.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/compat/workqueue.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/corr_sequence.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter_types.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/maps/role_filter_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/role_filter.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/abi_assert.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/event_head.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/event_corr.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/abi_assert.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/event_head.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/event_corr.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_allocator.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/corr_task_stack.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind_types.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/task_kind_types.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/task_kind.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/kthread_event.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/io_uring_event.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/workqueue_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/kthread_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/io_uring_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/workqueue_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_builders.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_event_commit.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io_uring_lifecycle.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/net_event.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/umh_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/net_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/umh_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/path_resolver.bpf.h
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/syscall_event.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/uapi/events/syscall_event.h
     ${CMAKE_CURRENT_SOURCE_DIR}/include/uapi_const.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_maps.bpf.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/syscall_event_builders.bpf.h

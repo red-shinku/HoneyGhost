@@ -71,20 +71,6 @@
 #define BPF_PROG_DETACH 9
 #endif
 
-// 进程诞生事件的派生标志（wake_up_new_task 的字段比较结果）
-#ifndef HNG_PROCESS_DERIVED_SHARED_MM
-#define HNG_PROCESS_DERIVED_SHARED_MM (1U << 0)
-#endif
-#ifndef HNG_PROCESS_DERIVED_PARENT
-#define HNG_PROCESS_DERIVED_PARENT (1U << 1)
-#endif
-#ifndef HNG_PROCESS_DERIVED_NEW_NS
-#define HNG_PROCESS_DERIVED_NEW_NS (1U << 2)
-#endif
-#ifndef HNG_PROCESS_DERIVED_NEW_USER_NS
-#define HNG_PROCESS_DERIVED_NEW_USER_NS (1U << 3)
-#endif
-
 // prctl 与安全相关的 option（include/uapi/linux/prctl.h）
 #ifndef PR_SET_DUMPABLE
 #define PR_SET_DUMPABLE 4

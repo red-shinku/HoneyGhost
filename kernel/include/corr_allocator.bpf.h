@@ -9,8 +9,9 @@
 #ifndef HNG_CORR_ALLOCATOR_BPF_H_
 #define HNG_CORR_ALLOCATOR_BPF_H_
 
-#include "kernel/include/event_head.h"
+#include "kernel/uapi/events/event_head.h"
 #include "kernel/src/corr_sequence.h"
+#include "kernel/uapi/events/workqueue_func_id.h"
 
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_helpers.h>

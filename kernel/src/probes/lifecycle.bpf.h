@@ -9,6 +9,7 @@
 #ifndef HNG_LIFECYCLE_BPF_H_
 #define HNG_LIFECYCLE_BPF_H_
 
+#include "kernel/event_model/include/event_head.bpf.h"
 #include "kernel/src/compat/lifecycle.bpf.h"
 
 /**
